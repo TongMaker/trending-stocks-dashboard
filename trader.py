@@ -16,7 +16,7 @@ import re
 import sys
 import time
 import traceback
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as dtime, timedelta, timezone
 
 import alpaca_api as A
 import strategy as S
@@ -279,7 +279,7 @@ def main():
            "method": M.key,
            "params": {"risk_pct": P.risk_pct, "max_positions": P.max_positions, "rr": P.rr if M.key != "mr" else None,
                       "time_stop_min": P.time_stop_min, "daily_loss_halt": P.daily_loss_halt,
-                      "entry_window": f"{P.entry_start:%H:%M}–{P.entry_end:%H:%M} ET",
+                      "entry_window": f"{P.entry_start:%H:%M}–{(dtime(12, 0) if M.key == 'orb' else P.entry_end):%H:%M} ET",
                       "flatten_at": f"{P.flatten_at:%H:%M} ET"}}
     try:
         clock = A.trade("GET", "/v2/clock")
