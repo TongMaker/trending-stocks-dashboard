@@ -597,7 +597,7 @@ function renderBot(){
   const [dc,lab]=STATUS[B.status]||["",B.status||"unknown"];
   $("bdot").className="dot "+dc;$("bstat").textContent=lab;$("bstrat").textContent=B.strategy||"";
   $("btick").textContent="· last run "+agoTxt(B.as_of);$("btick").title=new Date(B.as_of).toLocaleString();
-  const P=B.params||{};$("bparams").textContent=`· live method ${(B.method||"v3").toUpperCase()} · risk ${(P.risk_pct*100||0).toFixed(1)}%/trade${P.rr?` · ${P.rr}R target`:""} · ${P.time_stop_min}m time stop · max ${P.max_positions} positions · entries ${P.entry_window||""}`;
+  const P=B.params||{};$("bparams").textContent=`· live method ${(B.method||"orb").toUpperCase()} · risk ${(P.risk_pct*100||0).toFixed(1)}%/trade${P.rr?` · ${P.rr}R target`:""} · ${P.time_stop_min}m time stop · max ${P.max_positions} positions · entries ${P.entry_window||""}`;
   $("berr").replaceChildren(...(B.error?[el("div",{class:"panel",style:"padding:12px 16px;margin-bottom:14px;border-color:var(--down)"},el("b",{class:"down",text:"Last run failed: "}),document.createTextNode(B.error))]:[]));
   const A=B.account||{},S=B.stats||{trades:0},losses=(S.trades||0)-(S.wins||0);
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));

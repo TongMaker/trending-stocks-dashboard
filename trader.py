@@ -6,7 +6,7 @@ prefixes `mp3-` (entries) and `mp3x-<reason>-` (exits). Positions it did not ope
 
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY,
      BOT_ENABLED  ("false" pauses new entries; exits still run),
-     BOT_STRATEGY (v3 | orb | mr — which method trades live; default v3).
+     BOT_STRATEGY (v3 | orb | mr — which method trades live; default orb).
 """
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ import alpaca_api as A
 import strategy as S
 
 TAG, XTAG = "mp3-", "mp3x-"
-METHOD_KEY = (os.environ.get("BOT_STRATEGY") or "v3").strip().lower()
+METHOD_KEY = (os.environ.get("BOT_STRATEGY") or "orb").strip().lower()
 if METHOD_KEY not in S.LIVE_METHODS:
-    print(f"unknown BOT_STRATEGY {METHOD_KEY!r}; using v3")
-    METHOD_KEY = "v3"
+    print(f"unknown BOT_STRATEGY {METHOD_KEY!r}; using orb")
+    METHOD_KEY = "orb"
 M = S.METHODS[METHOD_KEY]()
 P = M.p
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))

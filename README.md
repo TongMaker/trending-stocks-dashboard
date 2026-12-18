@@ -31,7 +31,7 @@ Only positions opened by the bot (client order ids `mp3-…`) are ever managed.
 
 Methods (`strategy.py`): `v3` VWAP trend pullback, `orb` 30-min opening-range breakout, `mr` RSI(2) mean
 reversion in an uptrend, plus `v2` (your legacy scalper rules) and SPY buy & hold as benchmarks. Choose the live
-method with repository variable `BOT_STRATEGY` (`v3` default, `orb` or `mr`).
+method with repository variable `BOT_STRATEGY` (`orb` default, `v3` or `mr`).
 
 Backtest (`backtest.py`, once a day): every method over the last 12 months of 5-minute bars on a fixed basket,
 with full costs on every fill — 2 bps slippage + 1 bps half-spread on market/stop fills, SEC Section 31 fee and

@@ -47,7 +47,7 @@ def pack(key, name, res, live=False):
                        for t in res["trades"][-12:]]}
 
 
-def run(live_key="v3"):
+def run(live_key="orb"):
     t0 = time.time()
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -89,13 +89,13 @@ def cached():
 
 
 if __name__ == "__main__":
-    live = (os.environ.get("BOT_STRATEGY") or "v3").strip().lower()
+    live = (os.environ.get("BOT_STRATEGY") or "orb").strip().lower()
     bt = cached() if "--if-stale" in sys.argv else None
     if bt:
         print("reusing today's backtest from", bt["as_of"])
         for s in bt["strategies"]:
             s["live"] = s["key"] == live
     else:
-        bt = run(live if live in S.LIVE_METHODS else "v3")
+        bt = run(live if live in S.LIVE_METHODS else "orb")
     with open("backtest.json", "w") as fh:
         json.dump(bt, fh, separators=(",", ":"))
