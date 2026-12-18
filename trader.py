@@ -26,7 +26,7 @@ METHOD_KEY = (os.environ.get("BOT_STRATEGY") or "orb").strip().lower()
 if METHOD_KEY not in S.LIVE_METHODS:
     print(f"unknown BOT_STRATEGY {METHOD_KEY!r}; using orb")
     METHOD_KEY = "orb"
-M = S.METHODS[METHOD_KEY]()
+M = S.make(METHOD_KEY)          # improved settings from strategy.IMPROVED
 P = M.p
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
 UNIVERSE_N = 10
@@ -184,7 +184,7 @@ def scan_and_trade(clock, account, positions, orders, enabled):
         for cand in reversed(bars[-2:]):                 # runs are ~10 min apart: look at the last two bars
             if now - cand["end"] > timedelta(minutes=11):
                 continue
-            ok, why = M.check(cand, S.spy_ok_at(spy, cand["end"]))
+            ok, why = M.check(cand, S.spy_bar_at(spy, cand["end"]))
             if ok:
                 sig_bar = cand
                 break
@@ -214,9 +214,10 @@ def scan_and_trade(clock, account, positions, orders, enabled):
         if reason:
             row["action"] = "skipped: " + reason
             continue
-        price = A.latest_trade(s)
+        limit = M.limit_price(sig_bar)
+        price = limit if limit is not None else A.latest_trade(s)
         stop, target = M.levels(price, sig_bar)
-        if price > sig_bar["c"] + 0.25 * sig_bar["atr"] or price < sig_bar["c"] - 0.5 * sig_bar["atr"]:
+        if limit is None and (price > sig_bar["c"] + 0.25 * sig_bar["atr"] or price < sig_bar["c"] - 0.5 * sig_bar["atr"]):
             row["action"] = "skipped: price moved away from signal"
             continue
         qty = M.size(equity, min(cash, f(account.get("buying_power"), cash)), price, stop)
@@ -224,16 +225,34 @@ def scan_and_trade(clock, account, positions, orders, enabled):
             row["action"] = "skipped: size rounds to 0"
             continue
         cid = f"{TAG}{M.key}-{s}-{int(time.time())}"
-        A.trade("POST", "/v2/orders", {
-            "symbol": s, "qty": str(qty), "side": "buy", "type": "market", "time_in_force": "gtc",
-            "order_class": "bracket", "client_order_id": cid,
-            "take_profit": {"limit_price": f"{target:.2f}"}, "stop_loss": {"stop_price": f"{stop:.2f}"}})
+        order = {"symbol": s, "qty": str(qty), "side": "buy", "type": "market", "time_in_force": "gtc",
+                 "order_class": "bracket", "client_order_id": cid,
+                 "take_profit": {"limit_price": f"{target:.2f}"}, "stop_loss": {"stop_price": f"{stop:.2f}"}}
+        if limit is not None:
+            order.update(type="limit", limit_price=f"{limit:.2f}")
+        A.trade("POST", "/v2/orders", order)
         slots -= 1
         held.add(s)
-        row["action"] = f"BUY {qty} · stop {stop:.2f} · target {target:.2f}"
-        act("entry", f"BUY {qty} {s} ~{price:.2f} (stop {stop:.2f}, target {target:.2f}, risk ${qty*(price-stop):,.0f})",
+        kind = f"limit {limit:.2f}" if limit is not None else "market"
+        row["action"] = f"BUY {qty} ({kind}) · stop {stop:.2f} · target {target:.2f}"
+        act("entry", f"BUY {qty} {s} {kind} ~{price:.2f} (stop {stop:.2f}, target {target:.2f}, risk ${qty*(price-stop):,.0f})",
             sym=s)
     return scanner, halted, day_pl
+
+
+def cancel_stale_entries(max_age_min=10):
+    """Limit entries that did not fill within ~one bar are cancelled (the backtest gives them one bar too)."""
+    now = now_utc()
+    for o in open_orders():
+        if ((o.get("client_order_id") or "").startswith(TAG) and f(o.get("filled_qty"), 0) == 0
+                and o.get("status") in ("new", "accepted", "pending_new")
+                and now - ts(o.get("submitted_at") or o.get("created_at")) > timedelta(minutes=max_age_min)):
+            try:
+                A.trade("DELETE", f"/v2/orders/{o['id']}")
+                act("cancel", f"cancelled unfilled {o['symbol']} limit entry", sym=o["symbol"])
+            except A.AlpacaError as e:
+                if e.status not in (404, 422):
+                    raise
 
 
 def manage_positions(clock, positions, orders):
@@ -276,7 +295,7 @@ def history(period, timeframe, **kw):
 def main():
     enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": M.name,
-           "method": M.key,
+           "method": M.key, "settings": M.describe(),
            "params": {"risk_pct": P.risk_pct, "max_positions": P.max_positions, "rr": P.rr if M.key != "mr" else None,
                       "time_stop_min": P.time_stop_min, "daily_loss_halt": P.daily_loss_halt,
                       "entry_window": f"{P.entry_start:%H:%M}–{(dtime(12, 0) if M.key == 'orb' else P.entry_end):%H:%M} ET",
@@ -287,6 +306,7 @@ def main():
         orders = recent_orders()
         positions = A.trade("GET", "/v2/positions") or []
         if clock.get("is_open"):
+            cancel_stale_entries()
             manage_positions(clock, positions, orders)
             positions = A.trade("GET", "/v2/positions") or []
             orders = recent_orders()
