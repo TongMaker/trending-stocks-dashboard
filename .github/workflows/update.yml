@@ -1,21 +1,30 @@
 name: Update market data
 on:
   schedule:
-    - cron: "*/20 13-21 * * 1-5"   # every 20 min during US market hours (UTC), weekdays
-    - cron: "30 22 * * 1-5"        # one closing snapshot
+    - cron: "*/10 13-21 * * 1-5"   # every 10 min across US market hours (UTC, covers EST and EDT)
+    - cron: "30 22 * * 1-5"        # closing snapshot
   workflow_dispatch:
 concurrency: update-data
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install huggingface_hub
-      - run: python fetch_data.py
+      - name: Paper-trading tick (v3 strategy)
+        run: python trader.py
+        continue-on-error: true
         env:
-          ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
-          ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          BOT_ENABLED: ${{ vars.BOT_ENABLED }}
+      - name: Backtest v3 vs v2 (once per day)
+        run: python backtest.py --if-stale
+        continue-on-error: true
+      - name: Build and publish dashboard
+        run: python fetch_data.py

@@ -1,0 +1,84 @@
+"""Minimal Alpaca REST client (stdlib only).
+
+Trading calls are hard-wired to the PAPER endpoint: this project can never place live (real-money) orders.
+Keys come from ALPACA_API_KEY_ID / ALPACA_API_SECRET_KEY.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+DATA = "https://data.alpaca.markets"
+PAPER = "https://paper-api.alpaca.markets"
+
+
+class AlpacaError(RuntimeError):
+    def __init__(self, status: int, msg: str):
+        super().__init__(f"HTTP {status}: {msg}")
+        self.status = status
+
+
+def _headers() -> dict:
+    return {"APCA-API-KEY-ID": os.environ.get("ALPACA_API_KEY_ID", ""),
+            "APCA-API-SECRET-KEY": os.environ.get("ALPACA_API_SECRET_KEY", ""),
+            "Accept": "application/json", "Content-Type": "application/json"}
+
+
+def _q(params: dict) -> str:
+    params = {k: v for k, v in params.items() if v is not None}
+    return "?" + urllib.parse.urlencode(params) if params else ""
+
+
+def call(method: str, url: str, body=None, retries: int = 3):
+    data = json.dumps(body).encode() if body is not None else None
+    for i in range(retries):
+        try:
+            req = urllib.request.Request(url, data=data, method=method, headers=_headers())
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read()
+                return json.loads(raw) if raw.strip() else None
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode(errors="replace")[:300]
+            if e.code in (429, 500, 502, 503, 504) and i < retries - 1:
+                time.sleep(2 * (i + 1))
+                continue
+            raise AlpacaError(e.code, msg) from None
+        except (urllib.error.URLError, TimeoutError):
+            if i < retries - 1:
+                time.sleep(2 * (i + 1))
+                continue
+            raise
+
+
+def trade(method: str, path: str, body=None, **params):
+    """Trading API call — always the paper endpoint."""
+    return call(method, PAPER + path + _q(params), body)
+
+
+def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str = "iex") -> dict:
+    """Multi-symbol historical bars, following pagination -> {symbol: [bar, ...] oldest first}."""
+    out, token = {}, None
+    while True:
+        j = call("GET", DATA + "/v2/stocks/bars" + _q({
+            "symbols": ",".join(symbols), "timeframe": timeframe, "start": start, "end": end, "limit": 10000,
+            "adjustment": "split", "feed": feed, "sort": "asc", "page_token": token}))
+        for sym, rows in (j.get("bars") or {}).items():
+            out.setdefault(sym, []).extend(rows)
+        token = j.get("next_page_token")
+        if not token:
+            return out
+
+
+def latest_trade(symbol: str, feed: str = "iex") -> float:
+    j = call("GET", f"{DATA}/v2/stocks/{symbol}/trades/latest" + _q({"feed": feed}))
+    return float(j["trade"]["p"])
+
+
+def most_active(n: int = 50) -> list[str]:
+    import re
+    j = call("GET", f"{DATA}/v1beta1/screener/stocks/most-actives" + _q({"by": "volume", "top": n}))
+    return [m["symbol"] for m in j["most_actives"] if re.fullmatch(r"[A-Z]{1,5}", m["symbol"])]

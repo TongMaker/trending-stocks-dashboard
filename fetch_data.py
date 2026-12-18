@@ -119,9 +119,14 @@ def collect():
     intra = intraday_bars(picked)
     nm = names(picked)
     stocks = build(picked, daily, intra, nm)
-    return {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · {FEED.upper()} feed",
-            "feed": FEED.upper(), "stocks": stocks}
+    payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · {FEED.upper()} feed",
+               "feed": FEED.upper(), "stocks": stocks}
+    for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json")):  # written by trader.py / backtest.py
+        if os.path.exists(fname):
+            with open(fname) as fh:
+                payload[key] = json.load(fh)
+    return payload
 
 
 def main():

@@ -117,8 +117,35 @@ button{font:inherit;color:inherit}
 .heat td.cur{box-shadow:inset 0 0 0 1.5px var(--txt)}
 .heat td:not(.l):hover{box-shadow:inset 0 0 0 1px var(--mut)}
 
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.tabs button{border:0;background:none;padding:9px 14px;font-weight:600;font-size:13.5px;color:var(--mut);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--txt);border-bottom-color:var(--acc)}
+.tabs .badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
+.bbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;color:var(--mut)}
+.bbar b{color:var(--txt);font-weight:650}
+.dot.err{background:var(--down)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:14px}
+.grid2.w{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.seg.sm button{padding:4px 10px;font-size:12px}
+.lvl{position:relative;width:84px;height:6px;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--down) 55%,transparent),var(--grid) 34%,var(--grid) 66%,color-mix(in srgb,var(--up) 55%,transparent));display:inline-block;vertical-align:middle}
+.lvl i{position:absolute;top:-3px;width:3px;height:12px;border-radius:2px;background:var(--txt);transform:translateX(-50%)}
+.lvl em{position:absolute;top:-2px;width:1px;height:10px;background:var(--faint);left:33.3%}
+.tag{display:inline-block;padding:2px 7px;border-radius:5px;font-size:11.5px;font-weight:600;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
+.tag.target{color:var(--up)}.tag.stop{color:var(--down)}
+.empty{padding:28px 16px;text-align:center;color:var(--mut)}
+.mtbl{width:100%;border-collapse:collapse;font-size:13px}
+.mtbl th,.mtbl td{padding:7px 12px;border-bottom:1px solid var(--grid);text-align:right;white-space:nowrap}
+.mtbl th{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+.mtbl td:first-child,.mtbl th:first-child{text-align:left;color:var(--mut)}
+.mtbl td.win{font-weight:700}
+.method{margin:0;padding:6px 16px 14px 34px;font-size:13px;color:var(--mut);line-height:1.55}
+.method b{color:var(--txt);font-weight:620}
+.acts{list-style:none;margin:0;padding:4px 16px 12px;font-size:12.5px}
+.acts li{padding:4px 0;border-bottom:1px dashed var(--grid);color:var(--mut)}
+.acts li b{color:var(--txt)}
+.note{font-size:12px;color:var(--faint);padding:0 16px 12px}
 footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-@media (max-width:1050px){.main,.row2{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1050px){.main,.row2,.grid2,.grid2.w{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.wrap{padding:12px}.nm{max-width:120px}.ph .r{display:none}.stats{grid-template-columns:repeat(2,1fr)}.col-hide{display:none}.dprice{font-size:23px}.hint{display:none}}
 </style>
 </head>
@@ -136,6 +163,11 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     </div>
   </header>
 
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-market" aria-selected="true" aria-controls="v-market">Market</button>
+    <button role="tab" id="tab-bot" aria-selected="false" aria-controls="v-bot">Paper trading bot<span class="badge" id="botbadge">—</span></button>
+  </nav>
+  <div id="v-market" role="tabpanel" aria-labelledby="tab-market">
   <div class="toolbar">
     <div class="seg" id="hz" role="group" aria-label="Time horizon"></div>
     <span class="hint">Keys 1–7 switch horizon · click a row to chart it · click headers to sort</span>
@@ -184,6 +216,61 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     </div>
   </section>
 
+  </div>
+
+  <div id="v-bot" role="tabpanel" aria-labelledby="tab-bot" hidden>
+    <div class="bbar">
+      <span class="chip"><span class="dot" id="bdot"></span><span id="bstat"></span></span>
+      <span><b id="bstrat"></b></span><span id="btick"></span><span id="bparams"></span>
+    </div>
+    <div id="berr"></div>
+    <section class="kpis" id="bkpis"></section>
+    <section class="grid2 w">
+      <div class="panel">
+        <div class="ph"><h2>Paper account equity</h2><div class="seg sm" id="bhz" role="group" aria-label="Equity period"></div></div>
+        <div class="chart" id="bchart"></div><div class="note" id="bnote"></div>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>Open positions</h2><span class="r">bar: stop ← price → target</span></div>
+        <div class="tscroll" id="bpos"></div>
+      </div>
+    </section>
+    <section class="grid2">
+      <div class="panel">
+        <div class="ph"><h2>Closed trades</h2><span class="r" id="btradesn"></span></div>
+        <div class="tscroll" id="btrades"></div>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>Last scan</h2><span class="r" id="bscant"></span></div>
+        <div class="tscroll" id="bscan"></div>
+        <ul class="acts" id="bacts"></ul>
+      </div>
+    </section>
+    <section class="grid2 w">
+      <div class="panel">
+        <div class="ph"><h2>Methodology check: v3 vs legacy v2 (backtest)</h2><span class="r" id="btwin"></span></div>
+        <div class="chart" id="btchart"></div>
+        <div class="legend" id="btlegend"></div>
+        <div class="tscroll"><table class="mtbl num" id="btm"></table></div>
+        <div class="note" id="btnote"></div>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>What changed from v2 → v3</h2></div>
+        <ol class="method">
+          <li><b>Decisions on completed bars only</b>, executed next bar — no repainting from a 10-second loop on a forming bar.</li>
+          <li><b>Positive payoff:</b> stop under the pullback (0.75–1.5 ATR), target 2R. v2 risked 0.3% to make 0.2%, needing &gt;60% wins before costs.</li>
+          <li><b>Trade with the trend:</b> SPY above VWAP, stock above VWAP, EMA9 &gt; EMA21 — buy pullbacks, don't catch falling knives at the lower band.</li>
+          <li><b>Coherent trigger:</b> v2 required RSI(5)&nbsp;&lt;&nbsp;25 <i>and</i> 3-bar momentum &gt; 0, which rarely coincide; v3 uses one resumption bar + RSI 45–70 + volume.</li>
+          <li><b>Risk-based sizing:</b> 0.5% of equity at risk per trade, ≤20% per position, ≤4 positions — not a fixed 20–95% of cash.</li>
+          <li><b>Broker-held brackets:</b> stop and target live at Alpaca between runs instead of being polled.</li>
+          <li><b>Time discipline:</b> entries 10:00–15:00 ET, 60-min time stop, flat by 15:50, halt after −2% on the day.</li>
+          <li><b>Honest testing:</b> next-bar fills, 3 bps slippage per side, stop assumed first when a bar hits both, same data and costs for both versions.</li>
+        </ol>
+        <div class="note">Paper trading only — orders go to Alpaca's paper endpoint, never a live account. Backtests on ~1 month of data are noisy and do not predict future results. Not financial advice.</div>
+      </div>
+    </section>
+  </div>
+
   <footer>
     <span id="src"></span>
     <span>Not financial advice. IEX feed volumes cover IEX-traded shares only.</span>
@@ -204,7 +291,7 @@ const etLong = new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",week
 const etParts = new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"numeric",minute:"numeric",hour12:false});
 const compact = new Intl.NumberFormat("en-US",{notation:"compact",maximumFractionDigits:1});
 
-const st = {h:"1M", sel:null, sort:{k:"rank",dir:1}, cmp:[], slot:{}};
+const st = {h:"1M", sel:null, sort:{k:"rank",dir:1}, cmp:[], slot:{}, v:"market", bh:"1D"};
 const $ = id => document.getElementById(id);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const money = v => "$" + v.toLocaleString("en-US",{minimumFractionDigits:v<1?4:2,maximumFractionDigits:v<1?4:2});
@@ -461,12 +548,114 @@ function renderMeta(){
   $("src").textContent=DATA.source||"";
 }
 function select(sym){st.sel=sym;update();}
-function saveHash(){history.replaceState(null,"",`#h=${st.h}&s=${st.sel}&c=${st.cmp.join(",")}`);}
-function update(){const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderCompare();renderHeat();renderMeta();saveHash();}
+function saveHash(){history.replaceState(null,"",`#v=${st.v}&h=${st.h}&s=${st.sel}&c=${st.cmp.join(",")}`);}
+function update(){
+  $("tab-market").setAttribute("aria-selected",String(st.v==="market"));$("tab-bot").setAttribute("aria-selected",String(st.v==="bot"));
+  $("v-market").hidden=st.v!=="market";$("v-bot").hidden=st.v!=="bot";
+  renderBadge();
+  if(st.v==="market"){const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderCompare();renderHeat();}
+  else renderBot();
+  renderMeta();saveHash();
+}
+/* ================= paper trading bot ================= */
+const usd=(v,d=0)=>v==null?"—":(v<0?"−":"")+"$"+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const susd=(v,d=0)=>v==null?"—":(v>=0?"+":"−")+"$"+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const etShort=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+const tET=s=>s?etShort.format(new Date(s)):"—";
+function agoTxt(s){const m=(Date.now()-new Date(s))/60000;return m<1?"just now":m<60?Math.round(m)+" min ago":m<2880?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago";}
+const STATUS={active:["on","Active — trading"],"market closed":["","Market closed — idle"],halted:["warn","Halted — daily loss limit"],disabled:["","Paused (BOT_ENABLED=false)"],error:["err","Error"]};
+function renderBadge(){const B=DATA.bot,b=$("botbadge");if(!B){b.textContent="not run";return;}
+  const n=(B.positions||[]).filter(p=>p.managed).length, pl=B.stats&&B.stats.net_pnl;
+  b.textContent=B.status==="error"?"error":(n?n+" open · ":"")+(pl!=null?susd(pl):"no trades");}
+function table(cols,rows,emptyMsg){
+  if(!rows.length) return el("div",{class:"empty",text:emptyMsg});
+  const t=el("table",{class:"tbl num"}),hr=el("tr");
+  cols.forEach(c=>hr.append(el("th",{class:c.l?"l":"",text:c.h})));t.append(el("thead",{},hr));
+  const tb=el("tbody");rows.forEach(r=>{const tr=el("tr",{style:"cursor:default"});cols.forEach(c=>{const v=c.f(r);tr.append(el("td",{class:(c.l?"l ":"")+(c.cls?c.cls(r):"")},v instanceof Node?v:document.createTextNode(v??"—")));});tb.append(tr);});
+  t.append(tb);return t;
+}
+function renderBot(){
+  const B=DATA.bot;
+  if(!B){$("bstat").textContent="Not run yet";$("bkpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The trading bot has not reported yet. It runs with the scheduled workflow during US market hours."}));return;}
+  const [dc,lab]=STATUS[B.status]||["",B.status||"unknown"];
+  $("bdot").className="dot "+dc;$("bstat").textContent=lab;$("bstrat").textContent=B.strategy||"";
+  $("btick").textContent="· last run "+agoTxt(B.as_of);$("btick").title=new Date(B.as_of).toLocaleString();
+  const P=B.params||{};$("bparams").textContent=`· risk ${(P.risk_pct*100||0).toFixed(1)}%/trade · ${P.rr}R target · ${P.time_stop_min}m time stop · max ${P.max_positions} positions · entries ${P.entry_window||""}`;
+  $("berr").replaceChildren(...(B.error?[el("div",{class:"panel",style:"padding:12px 16px;margin-bottom:14px;border-color:var(--down)"},el("b",{class:"down",text:"Last run failed: "}),document.createTextNode(B.error))]:[]));
+  const A=B.account||{},S=B.stats||{trades:0},losses=(S.trades||0)-(S.wins||0);
+  const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
+  $("bkpis").replaceChildren(
+    tile("Paper equity",usd(A.equity),"",A.day_pl!=null?`${susd(A.day_pl)} (${pct(A.day_pl_pct||0)}) today`:"—",A.day_pl!=null?cls(A.day_pl):""),
+    tile("Bot realized P&L",S.trades?susd(S.net_pnl):"$0",S.trades?cls(S.net_pnl):"",`${S.trades||0} closed trades`),
+    tile("Win rate",S.trades?Math.round(S.win_rate*100)+"%":"—","",S.trades?`${S.wins} wins · ${losses} losses`:"no closed trades yet"),
+    tile("Avg R · profit factor",S.avg_r!=null?(S.avg_r>=0?"+":"−")+Math.abs(S.avg_r).toFixed(2)+"R":"—",S.avg_r!=null?cls(S.avg_r):"",S.profit_factor!=null?"PF "+S.profit_factor.toFixed(2):"PF —"));
+  // equity chart
+  const g=$("bhz");g.replaceChildren(...["1D","3M"].map(h=>el("button",{"aria-pressed":String(h===st.bh),text:h,onclick:()=>{st.bh=h;renderBot();}})));
+  const H=(B.history||{})[st.bh]||{t:[],e:[]};
+  if(H.t.length>1){
+    const intr=st.bh==="1D", pts=H.t.map((t,i)=>({k:t,x:t*1000,y:H.e[i]})), base=pts[0].y, last=pts[pts.length-1].y;
+    const L={pts,color:last>=base?css("--up"):css("--down"),byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>intr?(long?etLong.format(new Date(p.x)):etTime.format(new Date(p.x))):(long?new Date(p.x).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"}):new Date(p.x).toLocaleDateString("en-US",{month:"short",day:"numeric"}))};
+    lineChart($("bchart"),{lines:[L],height:250,area:true,baseline:base,yFmt:v=>"$"+Math.round(v).toLocaleString("en-US"),ariaLabel:"Paper account equity "+st.bh,
+      tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("b",{text:usd(p.y,2)}),el("span",{class:cls(p.y-base),text:susd(p.y-base)})))});
+    $("bnote").textContent=`${st.bh==="1D"?"Today":"Last 3 months"}: ${susd(last-base)} (${pct((last/base-1)*100)}). Equity is account-wide (includes any other activity on this paper account).`;
+  } else {$("bchart").replaceChildren(el("div",{class:"empty",text:H.error?"Equity history unavailable: "+H.error:"No equity history for this period yet."}));$("bnote").textContent="";}
+  // positions
+  const pos=(B.positions||[]);
+  $("bpos").replaceChildren(table([
+    {h:"Symbol",l:1,f:r=>{const s=el("span",{},el("span",{class:"sym",text:r.sym}));if(!r.managed)s.append(el("span",{class:"nm",text:"not opened by bot"}));return s;}},
+    {h:"Qty",f:r=>String(r.qty)},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},
+    {h:"P&L",f:r=>susd(r.upl)+" ("+pct(r.upl_pct,1)+")",cls:r=>cls(r.upl)},
+    {h:"Stop → Target",f:r=>{if(r.stop==null||r.target==null)return "—";const span=r.target-r.stop,x=Math.max(0,Math.min(1,(r.price-r.stop)/span));
+      const b=el("span",{class:"lvl",title:`stop ${money(r.stop)} · entry ${money(r.entry)} · target ${money(r.target)}`},el("em",{style:`left:${(r.entry-r.stop)/span*100}%`}),el("i",{style:`left:${x*100}%`}));return b;}},
+    {h:"Held",f:r=>r.t0?Math.max(0,Math.round((new Date(B.as_of)-new Date(r.t0))/60000))+"m":"—"}],
+    pos,"No open positions."));
+  // trades
+  const tr=B.trades||[];$("btradesn").textContent=tr.length?`last ${Math.min(tr.length,15)} of ${S.trades}`:"";
+  $("btrades").replaceChildren(table([
+    {h:"Closed",l:1,f:r=>tET(r.t1)},{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},
+    {h:"Entry",f:r=>money(r.entry)},{h:"Exit",f:r=>money(r.exit)},
+    {h:"P&L",f:r=>susd(r.pnl),cls:r=>cls(r.pnl)},{h:"R",f:r=>r.r==null?"—":(r.r>=0?"+":"−")+Math.abs(r.r).toFixed(2),cls:r=>r.r==null?"":cls(r.r)},
+    {h:"Exit",f:r=>el("span",{class:"tag "+r.reason,text:r.reason})}],tr.slice(0,15),"No closed trades yet — the bot trades 10:00–15:00 ET on weekdays."));
+  // scanner + actions
+  const sc=B.scanner||[];$("bscant").textContent=tET(B.as_of)+" ET";
+  $("bscan").replaceChildren(table([
+    {h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Price",f:r=>money(r.price)},
+    {h:"vs VWAP",f:r=>pct(r.vs_vwap,2),cls:r=>cls(r.vs_vwap)},{h:"Trend",f:r=>r.trend?"▲ up":"▼ down",cls:r=>r.trend?"up":"down"},
+    {h:"RSI",f:r=>r.rsi==null?"—":r.rsi.toFixed(0)},
+    {h:"Setup",l:1,f:r=>r.action?el("b",{class:r.action.startsWith("BUY")?"up":"",text:r.action}):el("span",{class:r.signal?"up":"mut",text:r.signal?"signal":r.note})}],sc,"No scan this run (market closed or data unavailable)."));
+  const acts=(B.actions||[]);
+  $("bacts").replaceChildren(...acts.map(a=>el("li",{},el("b",{class:a.kind==="entry"?"up":a.kind==="error"?"down":"",text:a.kind.toUpperCase()+" "}),document.createTextNode(a.msg))));
+  renderBacktest();
+}
+function renderBacktest(){
+  const T=DATA.backtest;
+  if(!T||!T.strategies){$("btchart").replaceChildren(el("div",{class:"empty",text:"Backtest not available yet — it runs once a day with the workflow."}));$("btm").replaceChildren();return;}
+  const W=T.window||{};$("btwin").textContent=`${W.sessions||"?"} sessions · ${W.start||""} → ${W.end||""}`;
+  const leg=$("btlegend");leg.replaceChildren();
+  const lines=T.strategies.map((s,i)=>{const color=css("--s"+(i+1)),pts=s.curve.d.map((d,j)=>({k:d,x:Date.parse(d+"T12:00:00Z"),y:(s.curve.e[j]/T.capital-1)*100}));
+    leg.append(el("span",{},el("i",{style:`background:${color}`}),document.createTextNode(`${s.name}  ${pct(s.metrics.total_return*100)}`)));
+    return {sym:s.name,pts,color,byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{weekday:"short",month:"short",day:"numeric",timeZone:"UTC"}:{month:"short",day:"numeric",timeZone:"UTC"})};});
+  if(lines.some(l=>l.pts.length>1)) lineChart($("btchart"),{lines,height:220,baseline:0,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(1)+"%",ariaLabel:"Backtest equity, v3 vs v2",
+    tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("span",{},el("i",{class:"k",style:`background:${L.color}`}),document.createTextNode(L.sym.split(" ·")[0])),el("b",{class:cls(p.y),text:pct(p.y)})))});
+  else $("btchart").replaceChildren(el("div",{class:"empty",text:"Not enough backtest data."}));
+  const ms=T.strategies.map(s=>s.metrics);
+  const R=[["Trades",m=>m.trades,null,0],["Win rate",m=>m.win_rate,v=>Math.round(v*100)+"%",1],["Profit factor",m=>m.profit_factor,v=>v.toFixed(2),1],
+    ["Net return",m=>m.total_return,v=>pct(v*100),1],["Net P&L",m=>m.net_pnl,v=>susd(v),1],["Max drawdown",m=>m.max_drawdown,v=>pct(v*100),1],
+    ["Sharpe (ann.)",m=>m.sharpe,v=>v.toFixed(2),1],["Avg trade",m=>m.avg_trade,v=>susd(v,2),1],["Avg win / loss",m=>m.avg_win,(v,m)=>usd(v)+" / "+usd(m.avg_loss),0],
+    ["Exits",m=>m.exits,v=>Object.entries(v).map(([k,n])=>k+" "+n).join(" · "),0]];
+  const head=el("tr",{},el("th",{text:"Metric"}),...T.strategies.map((s,i)=>el("th",{},el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:${css("--s"+(i+1))}`}),document.createTextNode(s.name.split(" · ")[0]))));
+  const body=R.map(([lab,get,fmt,cmp])=>{const vals=ms.map(get);let best=-1;
+    if(cmp&&vals.every(v=>v!=null)){best=lab==="Max drawdown"?vals.indexOf(Math.max(...vals)):vals.indexOf(Math.max(...vals));}
+    return el("tr",{},el("td",{text:lab}),...vals.map((v,i)=>el("td",{class:i===best&&vals.length>1?"win":"",text:v==null?"—":fmt?fmt(v,ms[i]):String(v)})));});
+  $("btm").replaceChildren(el("thead",{},head),el("tbody",{},...body));
+  $("btnote").textContent=`Same ${T.universe.length}-stock basket (${T.universe.join(", ")}), $${compact.format(T.capital)} start, ${T.slippage_bps} bps slippage per side, IEX bars. v3 on 5-min bars, v2 on 1-min bars as designed. Bold = better. Run ${agoTxt(T.as_of)}.`;
+}
+$("tab-market").onclick=()=>{st.v="market";update();};$("tab-bot").onclick=()=>{st.v="bot";update();};
 function init(){
   prep();
   const q=new URLSearchParams(location.hash.slice(1)), syms=DATA.stocks.map(s=>s.sym);
   if(H.includes(q.get("h"))) st.h=q.get("h");
+  if(["market","bot"].includes(q.get("v"))) st.v=q.get("v");
   st.sel=syms.includes(q.get("s"))?q.get("s"):(syms.includes(st.sel)?st.sel:syms[0]);
   const want=(q.has("c")?q.get("c").split(","):st.cmp).filter(x=>syms.includes(x));
   st.cmp=[];st.slot={};

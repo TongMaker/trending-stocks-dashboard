@@ -17,6 +17,21 @@ A scheduled GitHub Action (`.github/workflows/update.yml`) runs `fetch_data.py`,
 
 Render locally: `python render.py data.json index.html`.
 
+## Paper-trading bot (v3 short-term strategy)
+Each workflow run also executes one tick of `trader.py` on the **Alpaca paper account** (the trading endpoint is
+hard-coded to paper — it cannot place live orders), and `backtest.py` once a day. Results appear in the
+dashboard's **Paper trading bot** tab: equity, realized P&L, win rate, R-multiples, open positions with their
+stop/target, closed trades, the latest scan, and a backtest of v3 against the legacy v2 scalper.
+
+Strategy (see `strategy.py` for the full rules): long-only VWAP trend pullback on 5-minute bars — SPY and the
+stock above VWAP, EMA9 > EMA21, pullback to EMA21/VWAP, bullish resumption bar, RSI 45–70, volume ≥ average.
+Bracket order with stop under the pullback (0.75–1.5 ATR) and 2R target; 0.5% equity risk per trade, ≤4
+positions; entries 10:00–15:00 ET, 60-min time stop, flat by 15:50 ET, halt after −2% on the day.
+Only positions opened by the bot (client order ids `mp3-…`) are ever managed.
+
+Pause new entries: set repository variable `BOT_ENABLED` to `false` (Settings → Secrets and variables →
+Actions → Variables). Exits and the dashboard keep running.
+
 ## Required repository secrets
 - `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` – keys from your Alpaca account (paper keys work)
 - `HF_TOKEN` – Hugging Face token with write access to the Space
