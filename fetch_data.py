@@ -12,6 +12,7 @@ FEED = os.environ.get("ALPACA_FEED", "iex")  # "iex" is free; "sip" needs a paid
 HEADERS = {"APCA-API-KEY-ID": os.environ.get("ALPACA_API_KEY_ID", ""),
            "APCA-API-SECRET-KEY": os.environ.get("ALPACA_API_SECRET_KEY", ""), "Accept": "application/json"}
 DATA = "https://data.alpaca.markets"
+MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
 
 
 def http_json(url, retries=3):
@@ -26,7 +27,7 @@ def http_json(url, retries=3):
     raise err
 
 
-def most_active(n=20):
+def most_active(n=50):
     j = http_json(f"{DATA}/v1beta1/screener/stocks/most-actives?by=volume&top={n}")
     return [m["symbol"] for m in j["most_actives"] if re.fullmatch(r"[A-Z]{1,5}", m["symbol"])]
 
@@ -67,6 +68,8 @@ def build(symbols, bars, nm):
             continue
         closes = [r["c"] for r in rows]
         price, prev = closes[-1], closes[-2]
+        if price < MIN_PRICE:  # skip penny stocks: share-volume rankings are dominated by them
+            continue
         stocks.append({"sym": s, "name": nm.get(s, s), "price": price, "chg": (price - prev) / prev * 100,
                        "lo": min(r["l"] for r in rows), "hi": max(r["h"] for r in rows),
                        "closes": closes[-22:], "asof": rows[-1]["t"]})
@@ -85,7 +88,7 @@ def main():
     for s in stocks:
         s["name"] = nm.get(s["sym"], s["sym"])
     payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-               "source": f"Alpaca most active by volume ({FEED.upper()} feed)", "stocks": stocks}
+               "source": f"Alpaca most active by volume, price ≥ ${MIN_PRICE:g} ({FEED.upper()} feed)", "stocks": stocks}
     from huggingface_hub import CommitOperationAdd, HfApi
     html = render_html(payload)
     HfApi().create_commit(repo_id=SPACE, repo_type="space", commit_message="Update market data " + payload["updated"],
