@@ -1,0 +1,21 @@
+name: Update market data
+on:
+  schedule:
+    - cron: "*/20 13-21 * * 1-5"   # every 20 min during US market hours (UTC), weekdays
+    - cron: "30 22 * * 1-5"        # one closing snapshot
+  workflow_dispatch:
+concurrency: update-data
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install huggingface_hub
+      - run: python fetch_data.py
+        env:
+          ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
