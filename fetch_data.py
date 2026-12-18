@@ -1,10 +1,12 @@
 """Build the dashboard from Alpaca market data and publish it to the Hugging Face Space.
 
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY (an Alpaca account's keys; paper keys work), HF_TOKEN.
-Trending list = Alpaca screener "most actives" (by volume). Prices = Alpaca daily bars (free IEX feed).
+List  = Alpaca screener "most actives" by volume (penny stocks skipped).
+Data  = ~1 year of daily bars + last 5 sessions of 15-minute bars (free IEX feed).
 """
 import io, json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from render import render_html
 
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
@@ -13,6 +15,8 @@ HEADERS = {"APCA-API-KEY-ID": os.environ.get("ALPACA_API_KEY_ID", ""),
            "APCA-API-SECRET-KEY": os.environ.get("ALPACA_API_SECRET_KEY", ""), "Accept": "application/json"}
 DATA = "https://data.alpaca.markets"
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
+ET = ZoneInfo("America/New_York")
+TOP = 10
 
 
 def http_json(url, retries=3):
@@ -32,21 +36,42 @@ def most_active(n=50):
     return [m["symbol"] for m in j["most_actives"] if re.fullmatch(r"[A-Z]{1,5}", m["symbol"])]
 
 
-def daily_bars(symbols):
-    """One multi-symbol request (follows pagination) -> {symbol: [bars oldest->newest]}."""
-    start = (datetime.now(timezone.utc) - timedelta(days=370)).strftime("%Y-%m-%d")
-    bars, token = {}, None
+def bars(symbols, timeframe, start):
+    """Multi-symbol bars request (follows pagination) -> {symbol: [bars oldest->newest]}."""
+    out, token = {}, None
     while True:
-        q = {"symbols": ",".join(symbols), "timeframe": "1Day", "start": start, "limit": 10000,
+        q = {"symbols": ",".join(symbols), "timeframe": timeframe, "start": start, "limit": 10000,
              "adjustment": "split", "feed": FEED, "sort": "asc"}
         if token:
             q["page_token"] = token
         j = http_json(f"{DATA}/v2/stocks/bars?" + urllib.parse.urlencode(q))
         for sym, rows in (j.get("bars") or {}).items():
-            bars.setdefault(sym, []).extend(rows)
+            out.setdefault(sym, []).extend(rows)
         token = j.get("next_page_token")
         if not token:
-            return bars
+            return out
+
+
+def daily_bars(symbols):
+    start = (datetime.now(timezone.utc) - timedelta(days=400)).strftime("%Y-%m-%d")
+    return bars(symbols, "1Day", start)
+
+
+def intraday_bars(symbols, sessions=5):
+    """15-minute regular-session bars for the last `sessions` trading days -> {sym: {t, c, v}}."""
+    start = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = {}
+    for sym, rows in bars(symbols, "15Min", start).items():
+        pts = []
+        for r in rows:
+            dt = datetime.fromisoformat(r["t"].replace("Z", "+00:00")).astimezone(ET)
+            m = dt.hour * 60 + dt.minute
+            if dt.weekday() < 5 and 570 <= m < 960:  # 09:30-16:00 ET
+                pts.append((dt.date().isoformat(), int(dt.timestamp()), r["c"], r["v"]))
+        keep = set(sorted({p[0] for p in pts})[-sessions:])
+        pts = [p for p in pts if p[0] in keep]
+        out[sym] = {"t": [p[1] for p in pts], "c": [round(p[2], 4) for p in pts], "v": [int(p[3]) for p in pts]}
+    return out
 
 
 def names(symbols):
@@ -60,41 +85,55 @@ def names(symbols):
     return out
 
 
-def build(symbols, bars, nm):
+def build(symbols, daily, intra, nm):
     stocks = []
     for s in symbols:
-        rows = bars.get(s) or []
+        rows = (daily.get(s) or [])[-260:]
         if len(rows) < 3:
             continue
         closes = [r["c"] for r in rows]
         price, prev = closes[-1], closes[-2]
         if price < MIN_PRICE:  # skip penny stocks: share-volume rankings are dominated by them
             continue
-        stocks.append({"sym": s, "name": nm.get(s, s), "price": price, "chg": (price - prev) / prev * 100,
-                       "lo": min(r["l"] for r in rows), "hi": max(r["h"] for r in rows),
-                       "closes": closes[-22:], "asof": rows[-1]["t"]})
-        if len(stocks) == 10:
+        yr = rows[-252:]
+        stocks.append({
+            "sym": s, "name": nm.get(s, s), "price": price, "prev": prev, "chg": (price - prev) / prev * 100,
+            "lo": min(r["l"] for r in yr), "hi": max(r["h"] for r in yr), "vol": int(rows[-1]["v"]),
+            "asof": rows[-1]["t"],
+            "daily": {"d": [r["t"][:10] for r in rows], "c": [round(r["c"], 4) for r in rows],
+                      "h": [round(r["h"], 4) for r in rows], "l": [round(r["l"], 4) for r in rows],
+                      "v": [int(r["v"]) for r in rows]},
+            "intra": intra.get(s) or {"t": [], "c": [], "v": []},
+        })
+        if len(stocks) == TOP:
             break
     return stocks
 
 
-def main():
+def collect():
     syms = most_active()
     print("most active:", syms)
-    stocks = build(syms, daily_bars(syms), {})
-    if len(stocks) < 5:
+    daily = daily_bars(syms)
+    # only fetch intraday + names for the symbols that make the cut
+    picked = [s["sym"] for s in build(syms, daily, {}, {})]
+    intra = intraday_bars(picked)
+    nm = names(picked)
+    stocks = build(picked, daily, intra, nm)
+    return {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · {FEED.upper()} feed",
+            "feed": FEED.upper(), "stocks": stocks}
+
+
+def main():
+    payload = collect()
+    if len(payload["stocks"]) < 5:
         sys.exit("too little data; keeping the previous page")
-    nm = names([s["sym"] for s in stocks])
-    for s in stocks:
-        s["name"] = nm.get(s["sym"], s["sym"])
-    payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-               "source": f"Alpaca most active by volume, price ≥ ${MIN_PRICE:g} ({FEED.upper()} feed)", "stocks": stocks}
     from huggingface_hub import CommitOperationAdd, HfApi
     html = render_html(payload)
     HfApi().create_commit(repo_id=SPACE, repo_type="space", commit_message="Update market data " + payload["updated"],
         operations=[CommitOperationAdd("index.html", io.BytesIO(html.encode())),
-                    CommitOperationAdd("data.json", io.BytesIO(json.dumps(payload).encode()))])
-    print("uploaded", len(stocks), "stocks at", payload["updated"])
+                    CommitOperationAdd("data.json", io.BytesIO(json.dumps(payload, separators=(",", ":")).encode()))])
+    print("uploaded", len(payload["stocks"]), "stocks at", payload["updated"])
 
 
 if __name__ == "__main__":
