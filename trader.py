@@ -4,7 +4,9 @@ Runs from the scheduled workflow (every ~10 min in market hours). It is stateles
 needs (its own entries, stops, targets, exits) is read back from Alpaca orders tagged with client_order_id
 prefixes `mp3-` (entries) and `mp3x-<reason>-` (exits). Positions it did not open are shown but never touched.
 
-Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED ("false" pauses new entries; exits still run).
+Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY,
+     BOT_ENABLED  ("false" pauses new entries; exits still run),
+     BOT_STRATEGY (v3 | orb | mr — which method trades live; default v3).
 """
 from __future__ import annotations
 
@@ -20,7 +22,12 @@ import alpaca_api as A
 import strategy as S
 
 TAG, XTAG = "mp3-", "mp3x-"
-P = S.V3Params()
+METHOD_KEY = (os.environ.get("BOT_STRATEGY") or "v3").strip().lower()
+if METHOD_KEY not in S.LIVE_METHODS:
+    print(f"unknown BOT_STRATEGY {METHOD_KEY!r}; using v3")
+    METHOD_KEY = "v3"
+M = S.METHODS[METHOD_KEY]()
+P = M.p
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
 UNIVERSE_N = 10
 ACTIONS: list[dict] = []
@@ -110,7 +117,9 @@ def round_trips(orders):
                 continue
             used.add(x["id"])
             px, t1, why = f(x["filled_avg_price"]), x["filled_at"], x["client_order_id"].split("-")[1]
-        trips.append({"sym": sym, "t0": t0, "t1": t1, "entry": entry, "exit": px, "qty": qty, "stop": stop,
+        parts = o["client_order_id"].split("-")
+        method = parts[1] if len(parts) > 3 and parts[1] in S.METHODS else "v3"
+        trips.append({"sym": sym, "method": method, "t0": t0, "t1": t1, "entry": entry, "exit": px, "qty": qty, "stop": stop,
                       "target": target, "pnl": (px - entry) * qty, "pct": (px / entry - 1) * 100,
                       "r": (px - entry) / (entry - stop) if stop and entry > stop else None, "reason": why})
     trips.sort(key=lambda t: t["t1"], reverse=True)
@@ -154,7 +163,7 @@ def scan_and_trade(clock, account, positions, orders, enabled):
     for s, rows in raw.items():
         bars = [b for b in S.to_bars(rows, 5) if b["end"] <= now]  # completed bars only
         if len(bars) > P.warmup_bars:
-            series[s] = S.add_v3_indicators(bars)
+            series[s] = S.add_indicators(bars)
     spy = series.pop("SPY", None)
     picked = [s for s in universe if s in series and series[s][-1]["c"] >= MIN_PRICE][:UNIVERSE_N]
 
@@ -175,7 +184,7 @@ def scan_and_trade(clock, account, positions, orders, enabled):
         for cand in reversed(bars[-2:]):                 # runs are ~10 min apart: look at the last two bars
             if now - cand["end"] > timedelta(minutes=11):
                 continue
-            ok, why = S.v3_check(cand, S.spy_ok_at(spy, cand["end"]), P)
+            ok, why = M.check(cand, S.spy_ok_at(spy, cand["end"]))
             if ok:
                 sig_bar = cand
                 break
@@ -206,15 +215,15 @@ def scan_and_trade(clock, account, positions, orders, enabled):
             row["action"] = "skipped: " + reason
             continue
         price = A.latest_trade(s)
-        stop, target = S.v3_levels(price, sig_bar, P)
+        stop, target = M.levels(price, sig_bar)
         if price > sig_bar["c"] + 0.25 * sig_bar["atr"] or price < sig_bar["c"] - 0.5 * sig_bar["atr"]:
             row["action"] = "skipped: price moved away from signal"
             continue
-        qty = S.v3_size(equity, min(cash, f(account.get("buying_power"), cash)), price, stop, P)
+        qty = M.size(equity, min(cash, f(account.get("buying_power"), cash)), price, stop)
         if qty <= 0:
             row["action"] = "skipped: size rounds to 0"
             continue
-        cid = f"{TAG}{s}-{int(time.time())}"
+        cid = f"{TAG}{M.key}-{s}-{int(time.time())}"
         A.trade("POST", "/v2/orders", {
             "symbol": s, "qty": str(qty), "side": "buy", "type": "market", "time_in_force": "gtc",
             "order_class": "bracket", "client_order_id": cid,
@@ -241,8 +250,18 @@ def manage_positions(clock, positions, orders):
             exit_position(p, "eod")
         elif t0.astimezone(S.ET).date() < now_et.date():
             exit_position(p, "overnight")
-        elif now - t0 >= timedelta(minutes=P.time_stop_min):
+        elif P.time_stop_min and now - t0 >= timedelta(minutes=P.time_stop_min):
             exit_position(p, "time")
+        else:
+            try:
+                rows = A.bars([p["symbol"]], "5Min", (now - timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+                bars = [b for b in S.to_bars(rows.get(p["symbol"], []), 5) if b["end"] <= now]
+                if len(bars) > 30:
+                    b = S.add_indicators(bars)[-1]
+                    if M.exit_signal(b, {"t0": t0.astimezone(S.ET)}) == "signal":
+                        exit_position(p, "signal")
+            except Exception as e:
+                act("error", f"{p['symbol']}: exit check failed: {e}")
 
 
 def history(period, timeframe, **kw):
@@ -256,8 +275,9 @@ def history(period, timeframe, **kw):
 
 def main():
     enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
-    out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": S.V3.name,
-           "params": {"risk_pct": P.risk_pct, "max_positions": P.max_positions, "rr": P.rr,
+    out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": M.name,
+           "method": M.key,
+           "params": {"risk_pct": P.risk_pct, "max_positions": P.max_positions, "rr": P.rr if M.key != "mr" else None,
                       "time_stop_min": P.time_stop_min, "daily_loss_halt": P.daily_loss_halt,
                       "entry_window": f"{P.entry_start:%H:%M}–{P.entry_end:%H:%M} ET",
                       "flatten_at": f"{P.flatten_at:%H:%M} ET"}}

@@ -13,6 +13,7 @@ jobs:
       ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      BOT_STRATEGY: ${{ vars.BOT_STRATEGY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,7 +24,7 @@ jobs:
         continue-on-error: true
         env:
           BOT_ENABLED: ${{ vars.BOT_ENABLED }}
-      - name: Backtest v3 vs v2 (once per day)
+      - name: Backtest all methods, 1 year, full costs (once per day)
         run: python backtest.py --if-stale
         continue-on-error: true
       - name: Build and publish dashboard

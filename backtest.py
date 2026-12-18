@@ -1,7 +1,8 @@
-"""Backtest v3 against the legacy v2 scalper on the same recent data and cost model -> backtest.json.
+"""Backtest every method over the last year with the full cost model -> backtest.json.
 
 Universe: a fixed basket of liquid large caps (not today's most-active list, which would bias the test toward
-stocks that already moved). Window: the last ~30 calendar days of IEX bars.
+stocks that already moved). Bars: 5-minute IEX bars, regular session. Benchmark: SPY buy-and-hold with the
+same costs. Each method starts with the same capital and runs independently.
 
   python backtest.py            # always recompute
   python backtest.py --if-stale # reuse today's result from the Space's data.json when present
@@ -11,38 +12,66 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 import alpaca_api as A
 import strategy as S
 
 BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO", "NFLX"]
-DAYS = int(os.environ.get("BACKTEST_DAYS", "30"))
+DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
+VERSION = 2  # bump when the backtest output format or rules change, to force a recompute
 
 
-def run():
+def monthly(curve, capital):
+    out, prev, cur_m, last = [], capital, None, None
+    for d, e in curve:
+        m = d[:7]
+        if cur_m and m != cur_m:
+            out.append({"m": cur_m, "r": last / prev - 1})
+            prev = last
+        cur_m, last = m, e
+    if cur_m:
+        out.append({"m": cur_m, "r": last / prev - 1})
+    return out
+
+
+def pack(key, name, res, live=False):
+    m = S.metrics(res)
+    return {"key": key, "name": name, "live": live, "metrics": m,
+            "curve": {"d": [d for d, _ in res["curve"]], "e": [round(e, 2) for _, e in res["curve"]]},
+            "monthly": monthly(res["curve"], res["capital"]),
+            "recent": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in t.items()}
+                       for t in res["trades"][-12:]]}
+
+
+def run(live_key="v3"):
+    t0 = time.time()
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    raw5 = A.bars(BASKET + ["SPY"], "5Min", start)
-    raw1 = A.bars(BASKET, "1Min", start)
-    s5 = {s: S.add_v3_indicators(S.to_bars(r, 5)) for s, r in raw5.items()}
-    spy = s5.pop("SPY", None)
-    s1 = {s: S.add_legacy_indicators(S.to_bars(r, 1)) for s, r in raw1.items()}
+    raw = A.bars(BASKET + ["SPY"], "5Min", start)
+    print(f"fetched {sum(len(v) for v in raw.values()):,} bars in {time.time()-t0:.0f}s")
+    series = {s: S.add_indicators(S.to_bars(r, 5)) for s, r in raw.items()}
+    spy = series.pop("SPY", None)
     out = []
-    for strat, series in ((S.V3(spy), s5), (S.LegacyV2(), s1)):
+    for key in ("v3", "orb", "mr", "v2"):
+        strat = S.METHODS[key](spy)
         res = S.simulate(series, strat, CAPITAL)
-        m = S.metrics(res)
-        out.append({"key": strat.key, "name": strat.name, "metrics": m,
-                    "curve": {"d": [d for d, _ in res["curve"]], "e": [round(e, 2) for _, e in res["curve"]]},
-                    "recent": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in t.items()}
-                               for t in res["trades"][-15:]]})
-        print(f"{strat.name}: {m['trades']} trades, return {m['total_return']*100:+.2f}%, "
-              f"PF {m['profit_factor']}, maxDD {m['max_drawdown']*100:.2f}%")
-    days = sorted({b["day"] for bars in s5.values() for b in bars})
-    return {"as_of": now.isoformat(timespec="seconds"), "as_of_day": now.astimezone(S.ET).date().isoformat(),
-            "universe": BASKET, "capital": CAPITAL, "slippage_bps": S.V3Params().slippage_bps,
+        out.append(pack(key, strat.name, res, live=key == live_key))
+        m = out[-1]["metrics"]
+        print(f"{strat.name}: {m['trades']} trades, net {m['total_return']*100:+.2f}% (gross {m['gross_return']*100:+.2f}%, "
+              f"costs ${m['cost_total']:,.0f}), PF {m['profit_factor']}, maxDD {m['max_drawdown']*100:.2f}%")
+    if spy:
+        for i, b in enumerate(spy):
+            b["last_of_day"] = i == len(spy) - 1 or spy[i + 1]["day"] != b["day"]
+        out.append(pack("spy", "SPY buy & hold (benchmark)", S.buy_and_hold(spy, S.Costs(), CAPITAL)))
+    days = sorted({b["day"] for bars in series.values() for b in bars})
+    print(f"backtest done in {time.time()-t0:.0f}s")
+    return {"version": VERSION, "as_of": now.isoformat(timespec="seconds"),
+            "as_of_day": now.astimezone(S.ET).date().isoformat(), "universe": BASKET, "capital": CAPITAL,
+            "timeframe": "5Min", "feed": "IEX", "costs": S.Costs().describe(),
             "window": {"start": days[0].isoformat() if days else None, "end": days[-1].isoformat() if days else None,
                        "sessions": len(days)}, "strategies": out}
 
@@ -52,7 +81,7 @@ def cached():
         from huggingface_hub import hf_hub_download
         path = hf_hub_download(SPACE, "data.json", repo_type="space", token=os.environ.get("HF_TOKEN"))
         bt = json.load(open(path)).get("backtest")
-        if bt and bt.get("as_of_day") == datetime.now(S.ET).date().isoformat():
+        if bt and bt.get("version") == VERSION and bt.get("as_of_day") == datetime.now(S.ET).date().isoformat():
             return bt
     except Exception as e:
         print("no cached backtest:", e)
@@ -60,10 +89,13 @@ def cached():
 
 
 if __name__ == "__main__":
+    live = (os.environ.get("BOT_STRATEGY") or "v3").strip().lower()
     bt = cached() if "--if-stale" in sys.argv else None
     if bt:
         print("reusing today's backtest from", bt["as_of"])
+        for s in bt["strategies"]:
+            s["live"] = s["key"] == live
     else:
-        bt = run()
+        bt = run(live if live in S.LIVE_METHODS else "v3")
     with open("backtest.json", "w") as fh:
         json.dump(bt, fh, separators=(",", ":"))
