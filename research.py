@@ -68,7 +68,7 @@ VARIANTS = {
 def slim(m):
     keep = ("trades", "total_return", "gross_return", "cost_total", "sharpe", "profit_factor", "max_drawdown",
             "win_rate", "avg_trade", "limit_missed")
-    return {k: (round(m[k], 5) if isinstance(m[k], float) else m[k]) for k in keep}
+    return {k: (round(m[k], 5) if isinstance(m.get(k), float) else m.get(k)) for k in keep}
 
 
 def main():
@@ -108,5 +108,70 @@ def main():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+SWING_VARIANTS = {
+    "trend": {
+        "base": {},
+        "shorts": {"shorts": True},
+        "regime": {"regime": True},
+        "shorts+regime": {"shorts": True, "regime": True},
+        "slow 55/20": {"n_entry": 55, "n_exit": 20},
+        "slow+shorts+regime": {"n_entry": 55, "n_exit": 20, "shorts": True, "regime": True},
+        "ma100": {"ma": 100},
+        "wide stop": {"stop_atr": 3.5},
+    },
+    "pullback": {
+        "base": {},
+        "shorts": {"shorts": True},
+        "regime": {"regime": True},
+        "shorts+regime": {"shorts": True, "regime": True},
+        "rsi<5": {"rsi_in": 5},
+        "rsi<5+shorts+regime": {"rsi_in": 5, "shorts": True, "regime": True},
+        "no stop": {"stop_atr": 0.0},
+        "max 5 days": {"max_days": 5},
+    },
+    "regime": {
+        "SPY 200d": {},
+        "QQQ 200d": {"sym": "QQQ"},
+        "SPY 100d": {"ma": 100},
+        "SPY 200d ±2% band": {"band": 0.02},
+    },
+}
+SWING_MIN_TRADES = {"trend": 15, "pullback": 15, "regime": 1}
+
+
+def main_swing():
+    import swing as W
+    from datetime import date
+    t0 = time.time()
+    IS = tuple(date.fromisoformat(x) for x in S.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in S.SPLIT["oos"])
+    start = (datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc) - timedelta(days=330)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    raw = A.bars(W.UNIVERSE, "1Day", start, adjustment="all")
+    series = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    print(f"daily bars {sum(len(v) for v in series.values()):,} for {len(series)} symbols | IS {IS[0]}→{IS[1]} | OOS {OOS[0]}→{OOS[1]} | fetch {time.time()-t0:.0f}s")
+    summary = {"window": {"is": [str(IS[0]), str(IS[1])], "oos": [str(OOS[0]), str(OOS[1])]}, "methods": {}}
+    for key, variants in SWING_VARIANTS.items():
+        rows = []
+        for name, cfg in variants.items():
+            r = {"method": key, "variant": name, "cfg": cfg}
+            for label, span in (("is", IS), ("oos", OOS)):
+                r[label] = slim(S.metrics(W.simulate(series, W.SWING[key](**cfg), 100_000.0, days=span)))
+            rows.append(r)
+            print("RESULT " + json.dumps(r, default=str))
+        ok = [r for r in rows if r["is"]["trades"] >= SWING_MIN_TRADES[key] and r["is"]["sharpe"] is not None]
+        best = max(ok, key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"])) if ok else rows[0]
+        summary["methods"][key] = {"chosen": best["variant"], "cfg": best["cfg"], "base_is": rows[0]["is"],
+                                   "base_oos": rows[0]["oos"], "chosen_is": best["is"], "chosen_oos": best["oos"]}
+        print(f"== {key}: chosen '{best['variant']}' | IS net {best['is']['total_return']*100:+.2f}% "
+              f"(base {rows[0]['is']['total_return']*100:+.2f}%) | OOS net {best['oos']['total_return']*100:+.2f}% "
+              f"(base {rows[0]['oos']['total_return']*100:+.2f}%)")
+    for label, span in (("is", IS), ("oos", OOS)):
+        summary[f"spy_{label}"] = slim(S.metrics(W.buy_and_hold(series, "SPY", 100_000.0, days=span)))
+        print(f"SPY buy&hold {label}: {summary[f'spy_{label}']['total_return']*100:+.2f}%")
+    print("SUMMARY " + json.dumps(summary, default=str))
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    main_swing() if "--swing" in sys.argv else main()

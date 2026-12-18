@@ -59,13 +59,14 @@ def trade(method: str, path: str, body=None, **params):
     return call(method, PAPER + path + _q(params), body)
 
 
-def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str = "iex") -> dict:
+def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str = "iex",
+         adjustment: str = "split") -> dict:
     """Multi-symbol historical bars, following pagination -> {symbol: [bar, ...] oldest first}."""
     out, token = {}, None
     while True:
         j = call("GET", DATA + "/v2/stocks/bars" + _q({
             "symbols": ",".join(symbols), "timeframe": timeframe, "start": start, "end": end, "limit": 10000,
-            "adjustment": "split", "feed": feed, "sort": "asc", "page_token": token}))
+            "adjustment": adjustment, "feed": feed, "sort": "asc", "page_token": token}))
         for sym, rows in (j.get("bars") or {}).items():
             out.setdefault(sym, []).extend(rows)
         token = j.get("next_page_token")
