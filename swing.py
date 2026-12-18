@@ -129,7 +129,7 @@ class Pullback(Swing):
 
 
 class Regime(Swing):
-    key, name = "regime", "Regime · SPY above 200-day average"
+    key, name = "regime", "Regime · SPY above its moving average"
     DEFAULTS = {"sym": "SPY", "ma": 200, "band": 0.0, "max_notional_pct": 0.99, "max_positions": 1, "stop_atr": 0.0}
 
     def universe(self):
@@ -148,8 +148,15 @@ class Regime(Swing):
 
 SWING = {m.key: m for m in (Trend, Pullback, Regime)}
 # Improved settings, chosen by research on the first 2/3 of the test year (see research.py --swing); {} = defaults
-SWING_IMPROVED: dict[str, dict] = {"trend": {}, "pullback": {}, "regime": {}}
-SWING_LABEL: dict[str, str] = {}
+# Chosen on Dec 24 2025 – Aug 20 2026 (in-sample Sharpe after costs), tested unchanged on Aug 21 – Dec 18 2026:
+#   trend    in-sample +19.15% / out-of-sample  -9.10%   (original rules +18.00% / -8.23%)
+#   pullback in-sample +15.16% / out-of-sample  -3.20%   (original rules +15.32% / -3.86%)
+#   regime   in-sample  +7.96% / out-of-sample  -3.81%   (original SPY 200d +8.04% / -7.86%)
+#   SPY buy & hold      +11.31% / -4.55%
+SWING_IMPROVED: dict[str, dict] = {"trend": {"regime": True}, "pullback": {"regime": True}, "regime": {"ma": 100}}
+SWING_LABEL: dict[str, str] = {"trend": "longs only while SPY > 200-day average",
+                               "pullback": "longs only while SPY > 200-day average",
+                               "regime": "100-day average instead of 200-day"}
 
 
 def make(key, improved=True, **override):

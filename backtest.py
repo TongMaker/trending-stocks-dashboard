@@ -22,7 +22,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 3  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 4  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -88,11 +88,47 @@ def run(live_key="orb"):
                                for k, d in split.items()}))
     days = sorted({b["day"] for bars in series.values() for b in bars})
     print(f"backtest done in {time.time()-t0:.0f}s")
-    return {"version": VERSION, "as_of": now.isoformat(timespec="seconds"),
+    return {"version": VERSION, "as_of": now.isoformat(timespec="seconds"), "min_trades": 30,
             "as_of_day": now.astimezone(S.ET).date().isoformat(), "universe": BASKET, "capital": CAPITAL,
             "timeframe": "5Min", "feed": "IEX", "costs": S.Costs().describe(), "split": S.SPLIT,
             "window": {"start": days[0].isoformat() if days else None, "end": days[-1].isoformat() if days else None,
                        "sessions": len(days)}, "strategies": out}
+
+
+def run_swing(live_key=None):
+    """Daily swing methods over the same year, original vs improved, with the same in/out-of-sample split."""
+    import swing as W
+    from datetime import date
+    t0 = time.time()
+    split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
+    full = (split["is"][0], split["oos"][1])
+    start = (datetime(full[0].year, full[0].month, full[0].day, tzinfo=timezone.utc) - timedelta(days=330))
+    raw = A.bars(W.UNIVERSE, "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+    series = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    full = (full[0], max(b["d"] for b in series["SPY"]))   # extend through the latest close
+    out = []
+    for key in ("trend", "pullback", "regime"):
+        imp = W.make(key)
+        res = W.simulate(series, imp, CAPITAL, days=full)
+        extra = {"variant": W.SWING_LABEL.get(key, ""), "cfg": W.SWING_IMPROVED.get(key, {}),
+                 "base": S.metrics(W.simulate(series, W.SWING[key](), CAPITAL, days=full)),
+                 "split": {k: {"base": slim(S.metrics(W.simulate(series, W.SWING[key](), CAPITAL, days=d))),
+                               "improved": slim(S.metrics(W.simulate(series, W.make(key), CAPITAL, days=d)))}
+                           for k, d in split.items()}}
+        out.append(pack(key, imp.name + " (improved)", res, live=key == live_key, **extra))
+        m = out[-1]["metrics"]
+        print(f"{out[-1]['name']}: {m['trades']} trades, net {m['total_return']*100:+.2f}% (gross {m['gross_return']*100:+.2f}%, "
+              f"costs ${m['cost_total']:,.0f}), maxDD {m['max_drawdown']*100:.2f}% | original {extra['base']['total_return']*100:+.2f}%")
+    out.append(pack("spy", "SPY buy & hold (benchmark)", W.buy_and_hold(series, "SPY", CAPITAL, days=full),
+                    split={k: {"base": slim(S.metrics(W.buy_and_hold(series, "SPY", CAPITAL, days=d)))}
+                           for k, d in split.items()}))
+    print(f"swing backtest done in {time.time()-t0:.0f}s")
+    return {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "min_trades": 15,
+            "universe": W.UNIVERSE, "capital": CAPITAL, "timeframe": "1Day", "feed": "IEX",
+            "costs": {**S.Costs().describe(), "borrow_rate": 0.005}, "split": S.SPLIT,
+            "window": {"start": full[0].isoformat(), "end": full[1].isoformat(),
+                       "sessions": sum(1 for b in series["SPY"] if full[0] <= b["d"] <= full[1])},
+            "strategies": out}
 
 
 def cached():
@@ -116,5 +152,9 @@ if __name__ == "__main__":
             s["live"] = s["key"] == live
     else:
         bt = run(live if live in S.LIVE_METHODS else "orb")
+        try:
+            bt["swing"] = run_swing(live)
+        except Exception as e:
+            print("swing backtest failed:", e)
     with open("backtest.json", "w") as fh:
         json.dump(bt, fh, separators=(",", ":"))
