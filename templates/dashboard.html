@@ -258,9 +258,14 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
       </div>
     </section>
     <section class="panel" style="margin-bottom:14px">
-      <div class="ph"><h2>Backtest · all methods · last 12 months · every cost included</h2><span class="r" id="btwin"></span></div>
+      <div class="ph"><h2>Backtest · improved methods · last 12 months · every cost included</h2><span class="r" id="btwin"></span></div>
       <div class="chart" id="btchart"></div>
       <div class="legend" id="btlegend"></div>
+    </section>
+    <section class="panel" style="margin-bottom:14px">
+      <div class="ph"><h2>Did the improvements hold up? Walk-forward check</h2><span class="r" id="wfwin"></span></div>
+      <div class="tscroll"><table class="mtbl num" id="wf"></table></div>
+      <div class="note" id="wfnote"></div>
     </section>
     <section class="grid2 w">
       <div class="panel">
@@ -379,7 +384,7 @@ function niceTicks(min,max,count=5){
 function stdev(a){if(a.length<2)return 0;const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/(a.length-1));}
 
 /* ---------- line chart with crosshair + tooltip (+ optional volume pane) ---------- */
-function lineChart(host,{lines,height,yFmt,tipRows,baseline,volume,area,ariaLabel}){
+function lineChart(host,{lines,height,yFmt,tipRows,baseline,volume,area,ariaLabel,marker}){
   host.replaceChildren();
   const W=Math.max(280,host.clientWidth-16), H=height, volH=volume?54:0, gap=volume?10:0;
   const m={l:8,r:58,t:12,b:24}, pw=W-m.l-m.r, ph=H-m.t-m.b-volH-gap;
@@ -395,6 +400,10 @@ function lineChart(host,{lines,height,yFmt,tipRows,baseline,volume,area,ariaLabe
   for(let j=0;j<nT;j++){const i=Math.round(j*(keys.length-1)/Math.max(1,nT-1));
     const tx=sv("text",{x:X(i),y:H-6,"text-anchor":j===0?"start":j===nT-1?"end":"middle"});tx.textContent=lab(keys[i]);ax.append(tx);}
   svg.append(ax);
+  if(marker){const mi=keys.findIndex(k=>k>=marker.k);if(mi>0){const x0=X(mi);
+    svg.append(sv("rect",{x:x0,y:m.t,width:m.l+pw-x0,height:ph,fill:css("--acc"),opacity:.06}));
+    svg.append(sv("line",{x1:x0,x2:x0,y1:m.t,y2:m.t+ph,stroke:css("--acc"),"stroke-width":1,"stroke-dasharray":"3 3",opacity:.7}));
+    const t=sv("text",{x:x0+6,y:m.t+12,fill:css("--acc"),"font-size":11,"font-weight":600});t.textContent=marker.label;svg.append(t);}}
   if(baseline!=null) svg.append(sv("line",{class:"base",x1:m.l,x2:m.l+pw,y1:Y(baseline),y2:Y(baseline)}));
   lines.forEach((L,li)=>{
     const d=L.pts.map((p,i)=>(i?"L":"M")+X(xi.get(p.k)).toFixed(1)+","+Y(p.y).toFixed(1)).join("");
@@ -661,18 +670,19 @@ function renderBacktest(){
     if(s.live) lab.append(el("span",{class:"live",text:"LIVE"}));leg.append(lab);
     return {sym:s.key==="spy"?"SPY":s.name.split(" · ")[0],pts,color,dash:s.key==="spy",byKey:new Map(pts.map(p=>[p.k,p])),
       xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{weekday:"short",month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}:{month:"short",year:"2-digit",timeZone:"UTC"})};});
-  if(lines.some(l=>l.pts.length>1)) lineChart($("btchart"),{lines,height:300,baseline:0,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"%",ariaLabel:"Backtest net equity of all methods",
+  const oos=(T.split||{}).oos;
+  if(lines.some(l=>l.pts.length>1)) lineChart($("btchart"),{lines,height:300,baseline:0,marker:oos?{k:oos[0],label:"out-of-sample →"}:null,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"%",ariaLabel:"Backtest net equity of all methods",
     tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("span",{},el("i",{class:"k",style:`background:${L.color}`}),document.createTextNode(L.sym)),el("b",{class:cls(p.y),text:pct(p.y)})))});
   else $("btchart").replaceChildren(el("div",{class:"empty",text:"Not enough backtest data."}));
   // metrics table
   const ms=S.map(s=>s.metrics);
-  const R=[["Net return",m=>m.total_return,v=>pct(v*100),"max"],["Gross return (before costs)",m=>m.gross_return,v=>pct(v*100),""],
+  const R=[["Net return",m=>m.total_return,v=>pct(v*100),"max"],["Original rules · net return",(m,s)=>s.base?s.base.total_return:null,v=>pct(v*100),""],["Gross return (before costs)",m=>m.gross_return,v=>pct(v*100),""],
     ["Total costs",m=>m.cost_total,v=>usd(v),""],["· spread + slippage",m=>m.cost_impact,v=>usd(v),""],["· SEC + FINRA fees",m=>m.cost_fees,v=>usd(v,2),""],
     ["Max drawdown",m=>m.max_drawdown,v=>pct(v*100),"max"],["Sharpe (ann.)",m=>m.sharpe,v=>v.toFixed(2),"max"],
     ["Trades",m=>m.trades,v=>v.toLocaleString(),""],["Win rate",m=>m.win_rate,v=>Math.round(v*100)+"%",""],["Profit factor",m=>m.profit_factor,v=>v.toFixed(2),"max"],
     ["Avg trade (net)",m=>m.avg_trade,v=>susd(v,2),"max"],["Avg R (net)",m=>m.avg_r,v=>(v>=0?"+":"−")+Math.abs(v).toFixed(2)+"R",""]];
   const head=el("tr",{},el("th",{text:"Metric"}),...S.map((s,i)=>{const th=el("th",{});th.append(el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;background:${seriesColor(i,s.key)}`}),document.createTextNode(s.key.toUpperCase()));if(s.live)th.append(el("span",{class:"live",text:"LIVE"}));return th;}));
-  const body=R.map(([lab,get,fmt,mode])=>{const vals=ms.map(get),ok=vals.map((v,i)=>v!=null&&S[i].key!=="spy");let best=-1;
+  const body=R.map(([lab,get,fmt,mode])=>{const vals=S.map(s=>get(s.metrics,s)),ok=vals.map((v,i)=>v!=null&&S[i].key!=="spy");let best=-1;
     if(mode==="max"){let bv=-Infinity;vals.forEach((v,i)=>{if(ok[i]&&v>bv){bv=v;best=i;}});}
     return el("tr",{},el("td",{text:lab}),...vals.map((v,i)=>el("td",{class:i===best?"win":"",text:v==null?"—":fmt(v)})));});
   $("btm").replaceChildren(el("thead",{},head),el("tbody",{},...body));
@@ -698,7 +708,9 @@ function renderBacktest(){
   $("btmonth").replaceChildren(el("thead",{},mth),el("tbody",{},...mrows));
   // method list (static, trusted descriptions)
   $("mlist").replaceChildren(...S.map((s,i)=>{const li=el("li",{});li.append(el("span",{class:"k",style:`background:${seriesColor(i,s.key)}`}));
-    const d=el("span",{});d.innerHTML=METHOD_INFO[s.key]||"";li.append(d);if(s.live)li.append(el("span",{class:"live",text:"LIVE"}));return li;}));
+    const d=el("span",{});d.innerHTML=METHOD_INFO[s.key]||"";li.append(d);if(s.live)li.append(el("span",{class:"live",text:"LIVE"}));
+    if(s.variant){li.append(el("br"),el("span",{class:"up",text:"Improved: "}),document.createTextNode(s.variant));}return li;}));
+  renderWalkForward(T);
   const items=[`<b>Fills</b> — decisions on completed 5-min bars, filled at the next bar's open; stops and targets checked against each bar's high/low, stop first if both are touched.`,
     `<b>Market & stop fills</b> pay ${C.slippage_bps} bps slippage + ${C.half_spread_bps} bps half-spread; target (limit) fills pay no slippage.`,
     `<b>Regulatory fees</b> on every sell: SEC Section 31 ($${C.sec_fee_per_million} per $1M) and FINRA TAF ($${C.taf_per_share}/share, max $${C.taf_max}). Alpaca commission: $${C.commission_per_share}.`,
@@ -706,6 +718,22 @@ function renderBacktest(){
     `<b>Universe</b> — fixed basket (${T.universe.join(", ")}) so the test is not biased toward stocks that already moved.`,
     `<b>Limits</b> — IEX volume is a fraction of the market; spreads and slippage vary by stock and time of day; no partial fills or market impact.`];
   $("costlist").replaceChildren(...items.map(h=>{const li=el("li",{});li.innerHTML=h;return li;}));
+}
+function renderWalkForward(T){
+  const sp=T.split||{}, S=T.strategies.filter(s=>s.split);
+  if(!sp.is||!S.length){$("wf").replaceChildren();$("wfnote").textContent="";return;}
+  $("wfwin").textContent=`chosen on ${sp.is[0]} → ${sp.is[1]} · tested on ${sp.oos[0]} → ${sp.oos[1]}`;
+  const head=el("tr",{},...["Method","In-sample: original","→ improved","Out-of-sample: original","→ improved","OOS trades","OOS profit factor"].map(h=>el("th",{text:h})));
+  const cell=(v,bold)=>el("td",{class:(v==null?"":cls(v))+(bold?" win":""),text:v==null?"—":pct(v*100)});
+  const rows=S.map((s,i)=>{const a=s.split.is,b=s.split.oos,col=seriesColor(T.strategies.indexOf(s),s.key);
+    const name=el("td",{},el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:${col}`}),document.createTextNode(s.key==="spy"?"SPY buy & hold":s.name.split(" · ")[1].replace(" (improved)","")));
+    if(s.live)name.append(el("span",{class:"live",text:"LIVE"}));
+    if(!a.improved) return el("tr",{},name,cell(a.base.total_return),el("td",{text:""}),cell(b.base.total_return),el("td",{text:""}),el("td",{text:String(b.base.trades)}),el("td",{text:"—"}));
+    return el("tr",{},name,cell(a.base.total_return),cell(a.improved.total_return,a.improved.total_return>a.base.total_return),
+      cell(b.base.total_return),cell(b.improved.total_return,b.improved.total_return>b.base.total_return),
+      el("td",{text:String(b.improved.trades)}),el("td",{text:b.improved.profit_factor==null?"—":b.improved.profit_factor.toFixed(2)}));});
+  $("wf").replaceChildren(el("thead",{},head),el("tbody",{},...rows));
+  $("wfnote").textContent="Each improvement was picked from a small, pre-declared set of variants using only the in-sample months (best Sharpe after costs, ≥30 trades), then run unchanged on the later out-of-sample months it never saw. Bold = improved beat the original rules. Same costs everywhere; each cell starts from $100K.";
 }
 $("tab-market").onclick=()=>{st.v="market";update();};$("tab-bot").onclick=()=>{st.v="bot";update();};
 function init(){

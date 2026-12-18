@@ -409,8 +409,20 @@ class LegacyV2(Method):
 
 METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2)}
 LIVE_METHODS = ("v3", "orb", "mr")
-# Improved settings per method (filled in from research.py's walk-forward results; {} = original rules)
-IMPROVED: dict[str, dict] = {"v3": {}, "orb": {}, "mr": {}}
+# Improved settings per method, chosen by research.py on the first 2/3 of the year (Dec 24 2025 – Aug 20 2026)
+# by in-sample Sharpe after costs, then checked on the unseen last 1/3 (Aug 21 – Dec 18 2026).
+# Out-of-sample net, original -> improved:  v3 -5.18% -> -1.10%   orb -0.71% -> -0.19%   mr -5.61% -> -1.36%
+# (SPY buy & hold over the same out-of-sample window: -5.09%.)
+IMPROVED: dict[str, dict] = {
+    "v3": {"entry": "limit", "daily_trend": True, "rel_strength": True, "rr": 3.0, "time_stop_min": 120,
+           "skip_lunch": True},
+    "orb": {"daily_trend": True, "rel_strength": True},
+    "mr": {"entry": "limit", "daily_trend": True, "rsi2_max": 5, "min_target_bps": 30},
+}
+IMPROVED_LABEL = {"v3": "limit entry + trend & RS filters + 3R + no lunch",
+                  "orb": "trend & relative-strength filters",
+                  "mr": "limit entry + trend filter + RSI(2) < 5 + ≥30 bps target"}
+SPLIT = {"is": ("2025-12-24", "2026-08-20"), "oos": ("2026-08-21", "2026-12-18")}
 
 
 def make(key, spy=None, improved=True, **override):

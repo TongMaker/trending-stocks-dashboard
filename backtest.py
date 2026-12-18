@@ -22,7 +22,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 2  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 3  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -38,9 +38,14 @@ def monthly(curve, capital):
     return out
 
 
-def pack(key, name, res, live=False):
+def slim(m):
+    keep = ("trades", "total_return", "gross_return", "cost_total", "sharpe", "profit_factor", "max_drawdown", "win_rate")
+    return {k: (round(m[k], 5) if isinstance(m[k], float) else m[k]) for k in keep}
+
+
+def pack(key, name, res, live=False, **extra):
     m = S.metrics(res)
-    return {"key": key, "name": name, "live": live, "metrics": m,
+    return {"key": key, "name": name, "live": live, "metrics": m, **extra,
             "curve": {"d": [d for d, _ in res["curve"]], "e": [round(e, 2) for _, e in res["curve"]]},
             "monthly": monthly(res["curve"], res["capital"]),
             "recent": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in t.items()}
@@ -55,23 +60,37 @@ def run(live_key="orb"):
     print(f"fetched {sum(len(v) for v in raw.values()):,} bars in {time.time()-t0:.0f}s")
     series = {s: S.add_indicators(S.to_bars(r, 5)) for s, r in raw.items()}
     spy = series.pop("SPY", None)
+    from datetime import date
+    split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
     out = []
     for key in ("v3", "orb", "mr", "v2"):
-        strat = S.METHODS[key](spy)
+        improved = key in S.IMPROVED and S.IMPROVED[key]
+        strat = S.make(key, spy) if improved else S.METHODS[key](spy)
         res = S.simulate(series, strat, CAPITAL)
-        out.append(pack(key, strat.name, res, live=key == live_key))
+        extra = {}
+        if improved:
+            base = S.METHODS[key](spy)
+            extra = {"variant": S.IMPROVED_LABEL.get(key, ""), "cfg": S.IMPROVED[key],
+                     "base": S.metrics(S.simulate(series, base, CAPITAL)),
+                     "split": {k: {"base": slim(S.metrics(S.simulate(series, S.METHODS[key](spy), CAPITAL, days=d))),
+                                   "improved": slim(S.metrics(S.simulate(series, S.make(key, spy), CAPITAL, days=d)))}
+                               for k, d in split.items()}}
+        out.append(pack(key, strat.name + (" (improved)" if improved else ""), res, live=key == live_key, **extra))
         m = out[-1]["metrics"]
-        print(f"{strat.name}: {m['trades']} trades, net {m['total_return']*100:+.2f}% (gross {m['gross_return']*100:+.2f}%, "
-              f"costs ${m['cost_total']:,.0f}), PF {m['profit_factor']}, maxDD {m['max_drawdown']*100:.2f}%")
+        print(f"{out[-1]['name']}: {m['trades']} trades, net {m['total_return']*100:+.2f}% (gross {m['gross_return']*100:+.2f}%, "
+              f"costs ${m['cost_total']:,.0f}), PF {m['profit_factor']}, maxDD {m['max_drawdown']*100:.2f}%"
+              + (f" | original rules net {extra['base']['total_return']*100:+.2f}%" if extra else ""))
     if spy:
         for i, b in enumerate(spy):
             b["last_of_day"] = i == len(spy) - 1 or spy[i + 1]["day"] != b["day"]
-        out.append(pack("spy", "SPY buy & hold (benchmark)", S.buy_and_hold(spy, S.Costs(), CAPITAL)))
+        out.append(pack("spy", "SPY buy & hold (benchmark)", S.buy_and_hold(spy, S.Costs(), CAPITAL),
+                        split={k: {"base": slim(S.metrics(S.buy_and_hold(spy, S.Costs(), CAPITAL, days=d)))}
+                               for k, d in split.items()}))
     days = sorted({b["day"] for bars in series.values() for b in bars})
     print(f"backtest done in {time.time()-t0:.0f}s")
     return {"version": VERSION, "as_of": now.isoformat(timespec="seconds"),
             "as_of_day": now.astimezone(S.ET).date().isoformat(), "universe": BASKET, "capital": CAPITAL,
-            "timeframe": "5Min", "feed": "IEX", "costs": S.Costs().describe(),
+            "timeframe": "5Min", "feed": "IEX", "costs": S.Costs().describe(), "split": S.SPLIT,
             "window": {"start": days[0].isoformat() if days else None, "end": days[-1].isoformat() if days else None,
                        "sessions": len(days)}, "strategies": out}
 
