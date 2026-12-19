@@ -51,3 +51,18 @@ Actions → Variables). Exits and the dashboard keep running.
 
 Notes: the free IEX feed covers IEX-traded volume only, so prices can differ slightly from the consolidated tape.
 Not financial advice.
+
+## Repository layout
+```
+CLAUDE.md                 project map + rules for Claude Code sessions (short on purpose)
+.claude/settings.json     allowed routine commands; blocks reading large generated files
+.claude/skills/           run-tests · walk-forward-research · add-trading-method · deploy-and-verify
+docs/PROGRESS.md          every change, result and decision so far
+strategy.py  swing.py     intraday / daily methods, costs and engines
+trader.py  swing_trader.py  live paper bots (one tick per workflow run)
+research.py  backtest.py  walk-forward selection / daily dashboard backtest
+fetch_data.py  render.py  templates/dashboard.html   market data + page build
+alpaca_api.py             REST client (trading hard-wired to the paper endpoint)
+tests/                    offline test suite (`python -I tests/run.py`), CI in .github/workflows/tests.yml
+tools/                    run_log.py (condensed Actions logs) · preview.py (offline UI preview)
+```
