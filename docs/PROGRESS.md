@@ -1,9 +1,12 @@
 # Progress log
 
 ## Current state (2026-12-19)
-- **Live (paper, 50/50 of the account):** intraday **ORB** with trend + relative-strength filters
-  (`BOT_STRATEGY=orb`), and daily **turn-of-the-month on SPY** (`SWING_STRATEGY=tom`; buy at the open of a
-  month's last session, sell at the open of session 4). First TOM trade due Dec 31, 2026 → sell Jan 7, 2027.
+- **Live (paper, one third each):** intraday **ORB** with trend + relative-strength filters (`BOT_STRATEGY=orb`),
+  daily **turn-of-the-month on SPY** (buy at the open of a month's last session, sell at the open of session 4;
+  first trade Dec 31, 2026 → Jan 7, 2027), and daily **swing-picks momentum** (top 10 of the Swing list, weekly).
+  `SWING_STRATEGY=tom,picks`.
+- **Market tab:** lists Active / Day picks / Swing / Position, pick scores with a "why" breakdown, and company
+  fundamentals from Finnhub (needs repository secret `FINNHUB_API_KEY`).
 - **Dashboard:** Market tab (top-10 most active ≥ $5, 1D–1Y) and Paper-trading tab (both bots, intraday and
   daily backtests with original vs improved rules and the walk-forward check).
 - **Evidence (1 year, all costs):** TOM +10.3% net, max DD −2.5%, out-of-sample +2.8% while SPY −4.6%.
@@ -24,6 +27,8 @@
 | 9 | New candidates: late-day momentum (intraday), ETF momentum rotation, turn-of-the-month | LDM fails; rotation OOS −6.9%; **TOM best in- and out-of-sample** |
 | 10 | Two live bots (ORB 50% + TOM 50%), swing bot panel | fixed: daily-loss check used the 50% allocation (would halt) |
 | 11 | Repo structure: CLAUDE.md, .claude skills/settings, tests/, tools/, this log | fixed: backtests did not render when no bot data existed |
+| 12 | Top-picks lists (day / swing / position), fundamentals panel, picks research | swing list works OOS; day list does not; bots on picks lists do not improve |
+| 13 | Swing-picks momentum as a third paper method; accounts split in thirds | added on request; TOM stays the rule-based best daily method |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -43,6 +48,16 @@
 | daily | pullback (max 5 days) | +13.09% | −4.22% |
 | daily | regime (100-day) | +7.96% | −3.81% |
 | benchmark | SPY buy & hold | +11.31% | −4.55% |
+
+### Top-picks lists (top 5 held, all costs) — research.py --picks
+| list | IS net | OOS net | picks up over holding period (OOS) |
+|---|---|---|---|
+| swing (top 5 / top 10) | +12.2% / +12.7% | +5.3% / +4.1% | 60% / 58% vs 50% for all stocks |
+| position (top 5 / top 10) | +5.8% / +6.6% | +5.5% / −0.1% | mixed |
+| day (top 5 / top 10) | +6.9% / +2.1% | −14.1% / −10.2% | beats the median only 46–47% |
+| all 40 stocks / SPY | +7.4% / +11.3% | −3.2% / −4.6% | |
+Bots limited to picks: ORB IS +0.1% vs +1.1% on the basket (OOS −0.5% vs −0.2%); v3 and pullback also worse →
+the intraday bot keeps its own universe (`BOT_UNIVERSE=picks` exists but is off).
 
 Re-run: Actions → "Research (walk-forward)" (`mode`: swing | intraday | both), then
 `python -I tools/run_log.py research.yml --table`.

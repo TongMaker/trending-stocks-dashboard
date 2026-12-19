@@ -22,7 +22,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 5  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 7  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -103,12 +103,14 @@ def run_swing(live_key=None):
     split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
     full = (split["is"][0], split["oos"][1])
     start = (datetime(full[0].year, full[0].month, full[0].day, tzinfo=timezone.utc) - timedelta(days=330))
-    raw = A.bars(W.UNIVERSE, "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+    import picks as P
+    raw = A.bars(sorted(set(W.UNIVERSE) | set(P.UNIVERSE)), "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
     series = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
     W.add_ranks(series)
+    P.annotate_ranks(series, "swing")
     full = (full[0], max(b["d"] for b in series["SPY"]))   # extend through the latest close
     out = []
-    for key in ("trend", "pullback", "regime", "rotation", "tom"):
+    for key in ("trend", "pullback", "regime", "rotation", "tom", "picks"):
         imp = W.make(key)
         res = W.simulate(series, imp, CAPITAL, days=full)
         extra = {"variant": W.SWING_LABEL.get(key, ""), "cfg": W.SWING_IMPROVED.get(key, {}),
@@ -117,7 +119,8 @@ def run_swing(live_key=None):
                  "split": {k: {"base": slim(S.metrics(W.simulate(series, W.SWING[key](), CAPITAL, days=d))),
                                "improved": slim(S.metrics(W.simulate(series, W.make(key), CAPITAL, days=d)))}
                            for k, d in split.items()}}
-        out.append(pack(key, imp.name + " (improved)", res, live=key == live_key, **extra))
+        out.append(pack(key, imp.name + (" (improved)" if W.SWING_IMPROVED.get(key) else ""), res,
+                        live=key in str(live_key).split(","), **extra))
         m = out[-1]["metrics"]
         print(f"{out[-1]['name']}: {m['trades']} trades, net {m['total_return']*100:+.2f}% (gross {m['gross_return']*100:+.2f}%, "
               f"costs ${m['cost_total']:,.0f}), maxDD {m['max_drawdown']*100:.2f}% | original {extra['base']['total_return']*100:+.2f}%")
@@ -131,6 +134,38 @@ def run_swing(live_key=None):
             "window": {"start": full[0].isoformat(), "end": full[1].isoformat(),
                        "sessions": sum(1 for b in series["SPY"] if full[0] <= b["d"] <= full[1])},
             "strategies": out}
+
+
+def run_picks():
+    """Track record of each picks list: top 5 held equal-weight (rebalanced per period, all costs) vs the whole
+    universe and SPY, over the full year and the in/out-of-sample halves, with hit rates."""
+    import picks as P
+    import swing as W
+    from datetime import date
+    split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
+    start = datetime(split["is"][0].year, split["is"][0].month, split["is"][0].day, tzinfo=timezone.utc) - timedelta(days=400)
+    raw = A.bars(P.UNIVERSE + ["SPY"], "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+    daily = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    prep = P.prepare(daily, P.UNIVERSE)
+    full = (split["is"][0], max(b["d"] for b in daily["SPY"]))
+    spans = {"full": full, **split}
+    uni = {k: slim(S.metrics(P.equal_weight(daily, prep, d))) for k, d in spans.items()}
+    spy = {k: slim(S.metrics(W.buy_and_hold(daily, "SPY", CAPITAL, days=d))) for k, d in spans.items()}
+    out = {}
+    for period in P.PERIODS:
+        rec = {}
+        for k, d in spans.items():
+            res = P.evaluate(daily, prep, period, d, top=5)
+            rec[k] = {**slim(S.metrics(res)), "hits": res["hits"]}
+            if k == "full":
+                rec["curve"] = {"d": [x for x, _ in res["curve"]], "e": [round(e, 2) for _, e in res["curve"]]}
+        rec["universe"], rec["spy"] = uni["full"], spy["full"]
+        rec["universe_split"], rec["spy_split"] = {k: uni[k] for k in split}, {k: spy[k] for k in split}
+        out[period] = rec
+        h = rec["full"]["hits"]
+        print(f"picks {period}: top5 {rec['full']['total_return']*100:+.2f}% vs universe {uni['full']['total_return']*100:+.2f}% "
+              f"vs SPY {spy['full']['total_return']*100:+.2f}% | beat median {h['beat']/max(1,h['n'])*100:.0f}%")
+    return out
 
 
 def cached():
@@ -155,7 +190,11 @@ if __name__ == "__main__":
     else:
         bt = run(live if live in S.LIVE_METHODS else "orb")
         try:
-            bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "tom").strip().lower())
+            bt["picks"] = run_picks()
+        except Exception as e:
+            print("picks backtest failed:", e)
+        try:
+            bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "tom,picks").strip().lower())
         except Exception as e:
             print("swing backtest failed:", e)
     with open("backtest.json", "w") as fh:

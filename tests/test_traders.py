@@ -114,7 +114,7 @@ def _swing_months(T, b, cal):
         b.now = datetime(d.year, d.month, d.day, 9, 5, tzinfo=S.ET).astimezone(timezone.utc)
         out = _tick(T, b, "swing_bot.json")
         b.fill_open(d)
-        log += [(d, a["msg"]) for a in out["actions"] if a["kind"] in ("entry", "exit")]
+        log += [(d, a["msg"].split(": ", 1)[-1]) for a in out["actions"] if a["kind"] in ("entry", "exit")]
         b.now = datetime(d.year, d.month, d.day, 11, 0, tzinfo=S.ET).astimezone(timezone.utc)
         again = _tick(T, b, "swing_bot.json")
         assert not [a for a in again["actions"] if a["kind"] in ("entry", "exit")], ("acted twice", d)
@@ -129,3 +129,29 @@ def _check_tom(log, cal, b):
         assert (msg.startswith("BUY") and d == days[-1]) or (msg.startswith("SELL") and d == days[3]), (d, msg)
     assert date(2027, 1, 7) in [d for d, m in log if m.startswith("SELL")], "Jan 1 holiday shifts day 4 to Jan 7"
     assert "AAPL" in b.pos
+
+
+def test_swing_trader_runs_two_methods_with_separate_books():
+    import picks as PK
+    os.chdir(tempfile.mkdtemp())
+    cal = sessions(date(2025, 3, 3), date(2027, 3, 31))
+    hist = [d for d in cal if d <= date(2027, 1, 29)]
+    raw = {s: daily_rows(s, hist, seed=i, drift=0.0008 * ((i % 9) - 4) / 4) for i, s in enumerate(PK.UNIVERSE + ["SPY", "QQQ"])}
+    T = _load("swing_trader", SWING_STRATEGY="tom,picks", SWING_ALLOC="0.3")
+    b = Broker(raw1d=raw, cal=cal)
+    with patched(b, clock=True):
+        for d in [x for x in cal if date(2026, 12, 1) <= x <= date(2027, 1, 22)]:
+            b.now = datetime(d.year, d.month, d.day, 9, 5, tzinfo=S.ET).astimezone(timezone.utc)
+            out = _tick(T, b, "swing_bot.json")
+            b.fill_open(d)
+    by = {}
+    for h in out["holdings"]:
+        by.setdefault(h["method"], []).append(h)
+    assert 5 <= len(by.get("picks", [])) <= 10, out["holdings"]
+    assert {h["sym"] for h in by["picks"]} <= set(PK.UNIVERSE)
+    syms = [h["sym"] for h in out["holdings"]]
+    assert len(syms) == len(set(syms)), "two methods must never hold the same symbol"
+    eq = 100_000
+    assert all(h["qty"] * h["entry"] <= eq * 0.3 / 10 * 1.2 for h in by["picks"]), "picks sized on 30% / 10 slots"
+    assert {m["key"] for m in out["methods"]} == {"tom", "picks"}
+    assert any(t["method"] == "tom" for t in out["trades"]), "TOM completed a round trip in this window"

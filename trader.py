@@ -156,7 +156,10 @@ def scan_and_trade(clock, account, positions, orders, enabled):
             if until > now:
                 cooldown[t["sym"]] = until
 
-    universe = [s for s in A.most_active(50)]
+    universe = A.most_active(50)
+    if os.environ.get("BOT_UNIVERSE", "").strip().lower() == "picks" and os.path.exists("picks.json"):
+        with open("picks.json") as fh:          # the day-trade picks list (picks.py, previous close)
+            universe = [r["sym"] for r in json.load(fh)["periods"]["day"]["top"][:UNIVERSE_N]] or universe
     start = (now - timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw = A.bars(universe + ["SPY"], "5Min", start)
     series = {}
@@ -170,7 +173,7 @@ def scan_and_trade(clock, account, positions, orders, enabled):
     held = {p["symbol"] for p in positions}
     busy = {o["symbol"] for o in open_orders()}
     bot_positions = [p for p in positions if p["symbol"] in open_entries]
-    alloc = float(os.environ.get("INTRADAY_ALLOC") or 0.5)   # the daily swing bot uses the rest
+    alloc = float(os.environ.get("INTRADAY_ALLOC") or 1 / 3)   # the daily methods use the rest
     equity, cash = f(account["equity"]) * alloc, f(account["cash"]) * alloc
     full_eq = f(account["equity"])   # daily-loss check on the whole account, not the allocation
     day_pl = full_eq / f(account["last_equity"], full_eq) - 1 if f(account.get("last_equity")) else 0.0
@@ -297,7 +300,7 @@ def history(period, timeframe, **kw):
 def main():
     enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": M.name,
-           "method": M.key, "settings": M.describe(), "alloc": float(os.environ.get("INTRADAY_ALLOC") or 0.5),
+           "method": M.key, "settings": M.describe(), "alloc": float(os.environ.get("INTRADAY_ALLOC") or 1 / 3),
            "params": {"risk_pct": P.risk_pct, "max_positions": P.max_positions, "rr": P.rr if M.key != "mr" else None,
                       "time_stop_min": P.time_stop_min, "daily_loss_halt": P.daily_loss_halt,
                       "entry_window": f"{P.entry_start:%H:%M}–{(dtime(12, 0) if M.key == 'orb' else P.entry_end):%H:%M} ET",

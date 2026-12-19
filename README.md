@@ -37,9 +37,11 @@ Backtest (`backtest.py`, once a day): every method over the last 12 months of 5-
 with full costs on every fill — 2 bps slippage + 1 bps half-spread on market/stop fills, SEC Section 31 fee and
 FINRA TAF on sells, $0 commission — reported gross and net, with drawdown, Sharpe and monthly returns.
 
-Two bots share the paper account (50% each): the **intraday bot** (`trader.py`, ORB by default) and the
-**daily swing bot** (`swing_trader.py`, turn-of-the-month on SPY by default; set `SWING_STRATEGY` to `trend`,
-`pullback`, `regime` or `rotation` to switch). The swing bot decides once a day from the previous close and submits
+Three paper methods share the account in thirds: the **intraday bot** (`trader.py`, ORB by default) and the
+**daily swing bot** (`swing_trader.py`) running turn-of-the-month on SPY and swing-picks momentum (`SWING_STRATEGY`,
+comma-separated: `tom`, `picks`, `trend`, `pullback`, `regime`, `rotation`). The market tab's **Top picks** lists
+(`picks.py`) rank 40 liquid large caps per trading period; **fundamentals** come from Finnhub (add a free
+`FINNHUB_API_KEY` repository secret). The swing bot decides once a day from the previous close and submits
 market-on-open orders before 09:28 ET. `research.py` (Actions → Research) re-runs the walk-forward selection.
 
 Pause new entries: set repository variable `BOT_ENABLED` to `false` (Settings → Secrets and variables →
@@ -59,6 +61,7 @@ CLAUDE.md                 project map + rules for Claude Code sessions (short on
 .claude/skills/           run-tests · walk-forward-research · add-trading-method · deploy-and-verify
 docs/PROGRESS.md          every change, result and decision so far
 strategy.py  swing.py     intraday / daily methods, costs and engines
+picks.py  fundamentals.py  top-picks scoring / Finnhub company fundamentals
 trader.py  swing_trader.py  live paper bots (one tick per workflow run)
 research.py  backtest.py  walk-forward selection / daily dashboard backtest
 fetch_data.py  render.py  templates/dashboard.html   market data + page build

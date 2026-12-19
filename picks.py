@@ -122,6 +122,16 @@ def rank(prep: dict, d: date, period: str, min_price: float = 5.0) -> list[dict]
     return out
 
 
+def annotate_ranks(series: dict, period: str = "swing", symbols=UNIVERSE, dates=None) -> dict:
+    """Write each symbol's pick rank (as of that bar's close) into its daily bars as `prank_<period>`
+    (only for `dates` if given — the live bot needs just the decision day)."""
+    prep = prepare(series, symbols)
+    for d in sorted(dates or {b["d"] for b in series["SPY"]}):
+        for r in rank(prep, d, period):
+            prep[r["sym"]][d][0][f"prank_{period}"] = r["rank"]
+    return series
+
+
 def allowed_by_day(prep: dict, days: list[date], period: str, top: int = 10) -> dict:
     """{trading day: set(symbols)} — the top picks as of the previous session's close."""
     out = {}
@@ -237,3 +247,39 @@ def equal_weight(series: dict, prep: dict, span: tuple, capital=100_000.0, costs
     if curve:
         curve[-1] = (curve[-1][0], cash)
     return {"trades": trades, "curve": curve, "capital": capital, "costs": tot}
+
+
+def main():
+    """Live lists for the dashboard and the bots -> picks.json (as of the latest completed session)."""
+    import json
+    from datetime import datetime, timedelta, timezone
+
+    import alpaca_api as A
+    import swing as W
+    from strategy import ET
+
+    now = datetime.now(timezone.utc)
+    et = now.astimezone(ET)
+    raw = A.bars(UNIVERSE + ["SPY"], "1Day", (now - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 adjustment="all")
+    # today's daily bar is still forming until the close: use it only after 16:15 ET
+    keep = lambda d: d < et.date() or (d == et.date() and et.time() >= __import__("datetime").time(16, 15))
+    series = {s: W.add_daily_indicators([b for b in W.daily_bars(r) if keep(b["d"])]) for s, r in raw.items()}
+    prep = prepare(series, UNIVERSE)
+    asof = max(b["d"] for b in series["SPY"])
+    out = {"as_of": now.isoformat(timespec="seconds"), "session": asof.isoformat(), "universe": UNIVERSE,
+           "periods": {}}
+    for p, cfg in PERIODS.items():
+        ranked = rank(prep, asof, p)[:15]
+        for r in ranked:
+            r["score"] = round(r["score"], 3)
+            r["parts"] = {k: round(v, 2) for k, v in r["parts"].items()}
+        out["periods"][p] = {"label": cfg["label"], "weights": cfg["weights"], "top": ranked}
+        print(f"{p}: " + ", ".join(f"{r['sym']} {r['score']:+.2f}" for r in ranked[:10]))
+    out["feature_label"] = FEATURE_LABEL
+    with open("picks.json", "w") as fh:
+        json.dump(out, fh, separators=(",", ":"))
+
+
+if __name__ == "__main__":
+    main()

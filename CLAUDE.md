@@ -1,24 +1,28 @@
 # Market Pulse — trending-stocks dashboard + Alpaca paper-trading bots
 
 Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, rebuilt by GitHub Actions every 10 min in
-market hours. Two **paper-only** bots share the Alpaca account 50/50: intraday ORB and daily turn-of-the-month.
+market hours. **Paper-only** bots share the Alpaca account in thirds: intraday ORB, daily turn-of-the-month,
+and daily swing-picks momentum.
 History, results and decisions: `docs/PROGRESS.md` (read its "Current state" first — not the whole file).
 
 ## Flow (`.github/workflows/update.yml`)
-`trader.py` (intraday tick → bot.json) → `swing_trader.py` (daily tick → swing_bot.json) →
-`backtest.py --if-stale` (once/day → backtest.json) → `fetch_data.py` (market data + the JSONs → `render.py` →
-uploads index.html + data.json to the Space).
+`picks.py` (top-picks lists → picks.json) → `trader.py` (intraday tick → bot.json) → `swing_trader.py` (daily tick,
+methods in `SWING_STRATEGY`, default `tom,picks` → swing_bot.json) →
+`backtest.py --if-stale` (once/day → backtest.json) → `fetch_data.py` (market data, picks' stocks, Finnhub
+fundamentals cached daily, the JSONs → `render.py` → uploads index.html + data.json to the Space).
 
 ## Files
 | file | what | key symbols |
 |---|---|---|
 | strategy.py | intraday 5-min methods, costs, engine | `Costs`, `add_indicators`, `Method`, `V3` `ORB` `MeanReversion` `LateMomentum` `LegacyV2`, `IMPROVED`, `make`, `simulate`, `metrics` |
-| swing.py | daily methods (long/short), engine | `Trend` `Pullback` `Regime` `Rotation` `TurnOfMonth`, `SWING_IMPROVED`, `add_ranks`, `simulate` |
+| swing.py | daily methods (long/short), engine | `Trend` `Pullback` `Regime` `Rotation` `TurnOfMonth` `PicksMomentum`, `SWING_IMPROVED`, `add_ranks`, `simulate` |
+| picks.py | day/swing/position pick scores (prev close only), list backtest + hit rates | `UNIVERSE`, `PERIODS`, `rank`, `evaluate`, `annotate_ranks`, `allowed_by_day` |
+| fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
 | trader.py / swing_trader.py | live paper ticks (stateless, read own tagged orders) | tags `mp3-`/`mp3x-` and `sw-`/`swx-` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS` |
 | backtest.py | daily full-cost backtest for the dashboard | `VERSION` (bump when rules/format change) |
 | alpaca_api.py | stdlib REST client; trading hard-wired to the PAPER endpoint | `trade`, `bars` |
-| templates/dashboard.html | whole UI (~870 lines) — grep, don't read | `renderBT`, `renderBot`, `renderSwingBot`, `METHOD_INFO`, `lineChart` |
+| templates/dashboard.html | whole UI (~950 lines) — grep, don't read | `renderBT`, `renderBot`, `renderSwingBot`, `renderLists`, `renderFund`, `renderWhy`, `METHOD_INFO`, `lineChart` |
 | tests/ | offline suite + in-memory broker | `python -I tests/run.py` |
 | tools/ | `run_log.py` (condensed Actions logs), `preview.py` (offline UI preview) | |
 

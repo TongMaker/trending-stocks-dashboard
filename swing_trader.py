@@ -7,7 +7,9 @@ Runs on every scheduled workflow tick but acts at most once per trading day:
 It reads its own history from orders tagged `sw-<method>-` (entries) and `swx-<reason>-` (exits); positions it did
 not open are never touched. It uses SWING_ALLOC (default 50%) of account equity; the intraday bot uses the rest.
 
-Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED, SWING_STRATEGY (default "tom"), SWING_ALLOC (0.5).
+Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED,
+     SWING_STRATEGY  comma-separated daily methods (default "tom,picks"), each with its own tagged orders,
+     SWING_ALLOC     share of account equity per method (default 1/3; the intraday bot uses INTRADAY_ALLOC).
 """
 from __future__ import annotations
 
@@ -23,12 +25,10 @@ import strategy as S
 import swing as W
 
 TAG, XTAG = "sw-", "swx-"
-KEY = (os.environ.get("SWING_STRATEGY") or "tom").strip().lower()
-if KEY not in W.SWING:
-    print(f"unknown SWING_STRATEGY {KEY!r}; using tom")
-    KEY = "tom"
-M = W.make(KEY)
-ALLOC = float(os.environ.get("SWING_ALLOC") or 0.5)
+KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "tom,picks").lower().split(",") if k.strip() in W.SWING] or ["tom"]
+MS = {k: W.make(k) for k in KEYS}
+KEY, M = KEYS[0], MS[KEYS[0]]          # backwards-compatible names
+ALLOC = float(os.environ.get("SWING_ALLOC") or 1 / 3)
 ACTIONS: list[dict] = []
 
 
@@ -63,16 +63,18 @@ def tagged_orders(days=400):
 def holdings_and_trips(orders):
     """FIFO-match filled swing entries and exits per symbol -> (open lots, closed round trips)."""
     fills = sorted((o for o in orders if f(o.get("filled_qty"), 0) > 0), key=lambda o: o["filled_at"])
-    lots, trips = {}, []
+    lots, trips = {}, []                       # lots keyed by (method, symbol)
     for o in fills:
         sym, qty, px, t = o["symbol"], f(o["filled_qty"]), f(o["filled_avg_price"]), o["filled_at"]
         cid = o["client_order_id"]
+        parts = cid.split("-")
         if cid.startswith(TAG) and o["side"] == "buy":
-            lots.setdefault(sym, []).append({"qty": qty, "px": px, "t0": t, "method": cid.split("-")[1]})
+            lots.setdefault((parts[1], sym), []).append({"qty": qty, "px": px, "t0": t, "method": parts[1]})
         elif cid.startswith(XTAG) and o["side"] == "sell":
-            left, reason = qty, cid.split("-")[1]
-            while left > 1e-9 and lots.get(sym):
-                lot = lots[sym][0]
+            left, reason = qty, parts[1]
+            key = parts[2] if len(parts) >= 5 else next((m for m, s_ in lots if s_ == sym and lots[(m, s_)]), None)
+            while left > 1e-9 and lots.get((key, sym)):
+                lot = lots[(key, sym)][0]
                 q = min(left, lot["qty"])
                 trips.append({"sym": sym, "method": lot["method"], "t0": lot["t0"], "t1": t, "entry": lot["px"],
                               "exit": px, "qty": q, "pnl": (px - lot["px"]) * q, "pct": (px / lot["px"] - 1) * 100,
@@ -80,9 +82,10 @@ def holdings_and_trips(orders):
                 lot["qty"] -= q
                 left -= q
                 if lot["qty"] <= 1e-9:
-                    lots[sym].pop(0)
-    held = {s: {"qty": sum(l["qty"] for l in ls), "t0": ls[0]["t0"], "entry": sum(l["qty"] * l["px"] for l in ls) /
-                max(1e-9, sum(l["qty"] for l in ls)), "method": ls[0]["method"]} for s, ls in lots.items() if ls}
+                    lots[(key, sym)].pop(0)
+    held = {(m, s): {"qty": sum(l["qty"] for l in ls), "t0": ls[0]["t0"], "method": m,
+                     "entry": sum(l["qty"] * l["px"] for l in ls) / max(1e-9, sum(l["qty"] for l in ls))}
+            for (m, s), ls in lots.items() if ls}
     trips.sort(key=lambda t: t["t1"], reverse=True)
     return held, trips
 
@@ -128,8 +131,9 @@ def next_turn(sessions, today):
 
 def main():
     enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
-    out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "method": KEY, "name": M.name,
-           "settings": M.cfg, "alloc": ALLOC}
+    out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "method": ",".join(KEYS),
+           "name": " + ".join(MS[k].name.split(" · ")[0] for k in KEYS), "settings": {k: MS[k].cfg for k in KEYS},
+           "alloc": ALLOC * len(KEYS)}
     try:
         now = now_utc()
         today = now.astimezone(S.ET).date()
@@ -137,76 +141,88 @@ def main():
         sessions = calendar(today - timedelta(days=45), today + timedelta(days=45))
         orders = tagged_orders()
         held, trips = holdings_and_trips(orders)
-        acted_today = any((o.get("submitted_at") or o.get("created_at") or "")[:10] and
-                          ts(o.get("submitted_at") or o.get("created_at")).astimezone(S.ET).date() == today
-                          for o in orders)
+        day_of = lambda o: ts(o.get("submitted_at") or o.get("created_at")).astimezone(S.ET).date()
         trading_day = today in sessions
         window = "opg" if dtime(8, 0) <= t_et <= dtime(9, 27) else ("market" if dtime(9, 31) <= t_et <= dtime(15, 30) else None)
-        plan = []
-        if trading_day and window and not acted_today:
+        todo = [k for k in KEYS if not any(day_of(o) == today and (o["client_order_id"].startswith(f"{TAG}{k}-") or
+                                                                    f"-{k}-" in o["client_order_id"][len(XTAG):])
+                                           for o in orders if o.get("submitted_at") or o.get("created_at"))]
+        if trading_day and window and todo:
             prev = [d for d in sessions if d < today]
             decision_day = prev[-1] if prev else None
-            raw = A.bars(M.universe() + (["SPY"] if "SPY" not in M.universe() else []), "1Day",
-                         (now - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+            univ = sorted({s for k in todo for s in MS[k].universe()} | {"SPY"})
+            raw = A.bars(univ, "1Day", (now - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
             series = {s: W.add_daily_indicators([b for b in W.daily_bars(r) if b["d"] <= decision_day])
                       for s, r in raw.items()}
             hist = calendar(decision_day - timedelta(days=40), today + timedelta(days=40))
             for bars in series.values():
                 apply_calendar(bars, hist)
-            if KEY == "rotation":
+            if "rotation" in todo:
                 W.add_ranks(series)
+            if "picks" in todo:
+                import picks as PK
+                PK.annotate_ranks(series, MS["picks"].cfg["period"], [s for s in PK.UNIVERSE if s in series],
+                                  dates=[decision_day])
             spy = series.get("SPY", [None])[-1]
-            # exits first
-            for s, h in held.items():
-                bars = series.get(s)
-                if not bars or bars[-1]["d"] != decision_day:
-                    continue
-                b = bars[-1]
-                i0 = next((x["i"] for x in bars if x["d"] >= ts(h["t0"]).astimezone(S.ET).date()), b["i"])
-                why = M.exit(b, {"side": "long", "t0": ts(h["t0"]).astimezone(S.ET).date(), "i0": i0})
-                if why:
-                    plan.append(("sell", s, int(h["qty"]), why))
             positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
             account = A.trade("GET", "/v2/account")
-            equity = f(account["equity"]) * ALLOC
-            slots = M.cfg["max_positions"] - (len(held) - sum(1 for p in plan if p[0] == "sell"))
-            cands = []
-            for s in M.universe():
-                bars = series.get(s)
-                if not bars or bars[-1]["d"] != decision_day or s in held:
-                    continue
-                if s in positions:   # held by the intraday bot or by hand: leave it alone
-                    continue
-                sig = M.signal(bars[-1], spy)
-                if sig and sig[0] == "long":
-                    cands.append((sig[1], s, bars[-1]))
-            for _, s, b in sorted(cands, reverse=True)[:max(0, slots)]:
-                qty = int(equity * M.cfg["max_notional_pct"] // b["c"])
-                if qty > 0:
-                    plan.append(("buy", s, qty, "signal"))
-            for side, s, qty, why in plan:
-                if side == "buy" and not enabled:
-                    act("skip", f"BUY {qty} {s} skipped: bot disabled")
-                    continue
-                cid = (f"{TAG}{KEY}-{s}-{int(time.time())}" if side == "buy" else f"{XTAG}{why.replace(' ', '_')}-{s}-{int(time.time())}")
-                A.trade("POST", "/v2/orders", {"symbol": s, "qty": str(qty), "side": side, "type": "market",
-                                               "time_in_force": "opg" if window == "opg" else "day",
-                                               "client_order_id": cid})
-                act("entry" if side == "buy" else "exit",
-                    f"{side.upper()} {qty} {s} at {'the open' if window == 'opg' else 'market'} ({why}; decided on {decision_day} close)", sym=s)
-            if not plan:
-                act("info", f"no swing orders today (decided on {decision_day} close)")
+            mine = {s for (_, s) in held}
+            for k in todo:
+                Mk, plan = MS[k], []
+                own = {s: h for (m, s), h in held.items() if m == k}
+                for s, h in own.items():
+                    bars = series.get(s)
+                    if not bars or bars[-1]["d"] != decision_day:
+                        continue
+                    b = bars[-1]
+                    i0 = next((x["i"] for x in bars if x["d"] >= ts(h["t0"]).astimezone(S.ET).date()), b["i"])
+                    why = Mk.exit(b, {"side": "long", "t0": ts(h["t0"]).astimezone(S.ET).date(), "i0": i0})
+                    if why:
+                        plan.append(("sell", s, int(h["qty"]), why))
+                equity = f(account["equity"]) * ALLOC
+                slots = Mk.cfg["max_positions"] - (len(own) - sum(1 for p in plan if p[0] == "sell"))
+                cands = []
+                for s in Mk.universe():
+                    bars = series.get(s)
+                    if not bars or bars[-1]["d"] != decision_day or s in own:
+                        continue
+                    if s in positions or s in mine:   # held by another method, the intraday bot or by hand
+                        continue
+                    sig = Mk.signal(bars[-1], spy)
+                    if sig and sig[0] == "long":
+                        cands.append((sig[1], s, bars[-1]))
+                for _, s, b in sorted(cands, reverse=True)[:max(0, slots)]:
+                    qty = int(equity * Mk.cfg["max_notional_pct"] // b["c"])
+                    if qty > 0:
+                        plan.append(("buy", s, qty, "signal"))
+                        mine.add(s)
+                for side, s, qty, why in plan:
+                    if side == "buy" and not enabled:
+                        act("skip", f"{k}: BUY {qty} {s} skipped: bot disabled")
+                        continue
+                    stamp = int(time.time())
+                    cid = f"{TAG}{k}-{s}-{stamp}" if side == "buy" else f"{XTAG}{why.replace(' ', '_').replace('-', '_')}-{k}-{s}-{stamp}"
+                    A.trade("POST", "/v2/orders", {"symbol": s, "qty": str(qty), "side": side, "type": "market",
+                                                   "time_in_force": "opg" if window == "opg" else "day",
+                                                   "client_order_id": cid})
+                    act("entry" if side == "buy" else "exit",
+                        f"{k.upper()}: {side.upper()} {qty} {s} at {'the open' if window == 'opg' else 'market'} ({why}; decided on {decision_day} close)", sym=s, method=k)
+                if not plan:
+                    act("info", f"{k.upper()}: no orders today (decided on {decision_day} close)", method=k)
         orders = tagged_orders()
         held, trips = holdings_and_trips(orders)
         positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
-        out["holdings"] = [{"sym": s, "qty": h["qty"], "entry": h["entry"], "t0": h["t0"], "method": h["method"],
+        out["holdings"] = [{"sym": s, "qty": h["qty"], "entry": h["entry"], "t0": h["t0"], "method": m,
                             "price": f(positions.get(s, {}).get("current_price")),
-                            "upl": f(positions.get(s, {}).get("unrealized_pl"))} for s, h in held.items()]
+                            "upl": f(positions.get(s, {}).get("unrealized_pl"))} for (m, s), h in held.items()]
         out["trades"], out["stats"] = trips[:60], stats(trips)
+        out["methods"] = [{"key": k, "name": MS[k].name, "alloc": ALLOC,
+                           "stats": stats([t for t in trips if t["method"] == k]),
+                           "holdings": sum(1 for (m, _) in held if m == k)} for k in KEYS]
         out["pending"] = [{"t": o.get("submitted_at"), "sym": o["symbol"], "side": o["side"], "qty": f(o.get("qty")),
                            "tif": o.get("time_in_force"), "status": o["status"]}
                           for o in orders if o["status"] in ("new", "accepted", "pending_new", "held")]
-        out["schedule"] = next_turn(sessions, today) if KEY == "tom" else None
+        out["schedule"] = next_turn(sessions, today) if "tom" in KEYS else None
         out["status"] = "disabled" if not enabled else ("trading day" if trading_day else "market closed")
     except Exception as e:
         traceback.print_exc()

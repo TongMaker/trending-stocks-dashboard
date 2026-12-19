@@ -250,7 +250,37 @@ class TurnOfMonth(Swing):
         return "month turn over" if b["tdm"] == self.cfg["exit_day"] and b["d"] > pos["t0"] else None
 
 
-SWING = {m.key: m for m in (Trend, Pullback, Regime, Rotation, TurnOfMonth)}
+class PicksMomentum(Swing):
+    """Hold the top-N of the swing picks list (picks.py: 1- and 3-month momentum, strength vs SPY, trend, volume),
+    equal weight, rebalanced weekly; a holding is sold when it drops below rank N + buffer. Needs
+    `picks.annotate_ranks(series, "swing")` first."""
+    key, name = "picks", "Picks · swing list momentum"
+    DEFAULTS = {"period": "swing", "top": 10, "buffer": 5, "stop_atr": 0.0, "max_positions": 10,
+                "max_notional_pct": 0.099}
+
+    def __init__(self, **cfg):
+        super().__init__(**cfg)
+        self.cfg["max_positions"] = self.cfg["top"]
+        self.cfg["max_notional_pct"] = round(0.99 / self.cfg["top"], 4)
+
+    def universe(self):
+        from picks import UNIVERSE as PU
+        return PU
+
+    def signal(self, b, spy):
+        r = b.get(f"prank_{self.cfg['period']}")
+        if b["wk_first"] and r is not None and r <= self.cfg["top"]:
+            return "long", -r
+        return None
+
+    def exit(self, b, pos):
+        if not b["wk_first"]:
+            return None
+        r = b.get(f"prank_{self.cfg['period']}")
+        return "dropped from picks" if r is None or r > self.cfg["top"] + self.cfg["buffer"] else None
+
+
+SWING = {m.key: m for m in (Trend, Pullback, Regime, Rotation, TurnOfMonth, PicksMomentum)}
 # Improved settings, chosen by research on the first 2/3 of the test year (see research.py --swing); {} = defaults
 # Chosen by research.py --swing on Dec 24 2025 – Aug 20 2026 (in-sample Sharpe after costs), then tested unchanged
 # on Aug 21 – Dec 18 2026. Universe: 10 large caps + 13 index/sector ETFs + TLT + GLD.
@@ -262,12 +292,13 @@ SWING = {m.key: m for m in (Trend, Pullback, Regime, Rotation, TurnOfMonth)}
 #   regime 100d     +7.96%       -3.81%
 #   SPY buy & hold +11.31%       -4.55%
 SWING_IMPROVED: dict[str, dict] = {"trend": {"regime": True}, "pullback": {"max_days": 5}, "regime": {"ma": 100},
-                                   "rotation": {"top": 4}, "tom": {}}
+                                   "rotation": {"top": 4}, "tom": {}, "picks": {}}
 SWING_LABEL: dict[str, str] = {"trend": "longs only while SPY > 200-day average",
                                "pullback": "exit after at most 5 days",
                                "regime": "100-day average instead of 200-day",
                                "rotation": "hold the top 4 instead of 3",
-                               "tom": "original rules (SPY, last day → day 4) were best"}
+                               "tom": "original rules (SPY, last day → day 4) were best",
+                               "picks": "top 10 swing picks, weekly (research: IS +12.7%, OOS +4.1%)"}
 
 
 def make(key, improved=True, **override):

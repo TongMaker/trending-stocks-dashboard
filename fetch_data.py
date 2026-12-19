@@ -85,7 +85,7 @@ def names(symbols):
     return out
 
 
-def build(symbols, daily, intra, nm):
+def build(symbols, daily, intra, nm, limit=TOP):
     stocks = []
     for s in symbols:
         rows = (daily.get(s) or [])[-260:]
@@ -105,9 +105,20 @@ def build(symbols, daily, intra, nm):
                       "v": [int(r["v"]) for r in rows]},
             "intra": intra.get(s) or {"t": [], "c": [], "v": []},
         })
-        if len(stocks) == TOP:
+        if limit and len(stocks) == limit:
             break
     return stocks
+
+
+def previous_payload():
+    """The Space's current data.json (for daily caches such as fundamentals); {} if unavailable."""
+    try:
+        from huggingface_hub import hf_hub_download
+        with open(hf_hub_download(SPACE, "data.json", repo_type="space", token=os.environ.get("HF_TOKEN"))) as fh:
+            return json.load(fh)
+    except Exception as e:
+        print("no previous data.json:", e)
+        return {}
 
 
 def collect():
@@ -115,13 +126,32 @@ def collect():
     print("most active:", syms)
     daily = daily_bars(syms)
     # only fetch intraday + names for the symbols that make the cut
-    picked = [s["sym"] for s in build(syms, daily, {}, {})]
-    intra = intraday_bars(picked)
-    nm = names(picked)
-    stocks = build(picked, daily, intra, nm)
+    active = [s["sym"] for s in build(syms, daily, {}, {})]
+    lists, extra, picks = {"active": active}, [], None
+    if os.path.exists("picks.json"):                      # written by picks.py earlier in the workflow
+        with open("picks.json") as fh:
+            picks = json.load(fh)
+        for period, v in picks["periods"].items():
+            lists[period] = [r["sym"] for r in v["top"][:10]]
+            extra += [s for s in lists[period] if s not in active and s not in extra]
+        if extra:
+            daily.update(daily_bars(extra))
+    allsyms = active + extra
+    intra = intraday_bars(allsyms)
+    nm = names(allsyms)
+    stocks = build(allsyms, daily, intra, nm, limit=None)
+    for st in stocks:
+        st["lists"] = [k for k, v in lists.items() if st["sym"] in v]
     payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · {FEED.upper()} feed",
-               "feed": FEED.upper(), "stocks": stocks}
+               "feed": FEED.upper(), "stocks": stocks, "lists": lists}
+    if picks:
+        payload["picks"] = {k: picks[k] for k in ("as_of", "session", "periods", "feature_label", "universe")}
+    import fundamentals
+    prev = previous_payload()
+    payload["fundamentals"] = fundamentals.get([s["sym"] for s in stocks], prev.get("fundamentals"),
+                                               today=datetime.now(ET).date().isoformat())
+    payload["fundamentals_enabled"] = bool(os.environ.get("FINNHUB_API_KEY"))
     for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json"), ("swing_bot", "swing_bot.json")):  # written by trader.py / backtest.py
         if os.path.exists(fname):
             with open(fname) as fh:

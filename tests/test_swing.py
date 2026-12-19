@@ -60,3 +60,22 @@ def test_rotation_holds_at_most_top_k():
         cur += d
         mx = max(mx, cur)
     assert 0 < mx <= 3 and {t["sym"] for t in res["trades"]} <= set(W.ROTATION)
+
+
+def test_picks_momentum_holds_top_of_the_list():
+    import picks as PK
+    cal = CAL
+    ser = {s: W.add_daily_indicators(W.daily_bars(daily_rows(s, cal, seed=i, drift=0.0008 * ((i % 9) - 4) / 4)))
+           for i, s in enumerate(PK.UNIVERSE + ["SPY"])}
+    PK.annotate_ranks(ser, "swing")
+    res = W.simulate(ser, W.PicksMomentum(), days=(cal[-252], cal[-1]))
+    tr = res["trades"]
+    assert tr and {t["sym"] for t in tr} <= set(PK.UNIVERSE)
+    tot = res["costs"]["impact"] + res["costs"]["fees"]
+    assert abs(sum(t["cost"] for t in tr) - tot) < 1e-6 * max(1, tot)
+    by = {(b["d"].isoformat(), s): b for s in PK.UNIVERSE for b in ser[s]}
+    prev = {d.isoformat(): p.isoformat() for p, d in zip(cal, cal[1:])}
+    for t in tr:
+        if t["reason"] == "end of test":
+            continue
+        assert by[(prev[t["t0"]], t["sym"])]["prank_swing"] <= 10, t   # bought after ranking in the top 10
