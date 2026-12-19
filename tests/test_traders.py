@@ -1,0 +1,131 @@
+"""Live traders against the in-memory broker: entries, no duplicates, exits, isolation, once-a-day swing."""
+import importlib
+import json
+import os
+import tempfile
+from datetime import date, datetime, timedelta, timezone
+
+import time
+from contextlib import contextmanager
+
+import alpaca_api as A
+from helpers import Broker, S, daily_rows, intraday_rows, sessions
+
+
+@contextmanager
+def patched(broker, clock=False):
+    """Route Alpaca calls to the in-memory broker; freeze sleep/time; always restore."""
+    saved = (A.call, time.sleep, time.time)
+    A.call, time.sleep = broker.call, (lambda *_: None)
+    if clock:
+        time.time = lambda: broker.now.timestamp()
+    try:
+        yield
+    finally:
+        A.call, time.sleep, time.time = saved
+
+
+def _load(mod, **env):
+    for k, v in env.items():
+        os.environ[k] = v
+    m = importlib.import_module(mod)
+    return importlib.reload(m)
+
+
+def _tick(T, broker, out):
+    T.ACTIONS.clear()
+    T.now_utc = lambda: broker.now
+    T.main()
+    with open(out) as fh:
+        return json.load(fh)
+
+
+def test_intraday_trader_full_day():
+    os.chdir(tempfile.mkdtemp())
+    raw = {s: intraday_rows(s, 40, seed=i, drift=0.00015 * (i - 1)) for i, s in enumerate(["AAA", "BBB", "CCC", "DDD"])}
+    raw["PNY"] = [dict(r, o=r["o"] / 40, h=r["h"] / 40, l=r["l"] / 40, c=r["c"] / 40) for r in intraday_rows("PNY", 40, seed=7)]
+    raw["SPY"] = intraday_rows("SPY", 40, seed=99, drift=0.0001)
+    T = _load("trader", BOT_STRATEGY="v3")
+    spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
+    cands = sorted((b["end"], s) for s in ["AAA", "BBB", "CCC", "DDD"]
+                   for b in S.add_indicators(S.to_bars(raw[s], 5))[-78 * 8:]
+                   if T.M.check(b, S.spy_bar_at(spy, b["end"]))[0])
+    assert cands, "fixture should contain a v3 signal"
+    end, sym = cands[len(cands) // 2]
+    b = Broker(raw5=raw)
+    b.pos["ZZZ"] = {"qty": 10, "avg": 50.0}                       # not opened by the bot
+    b.now = end.astimezone(timezone.utc) + timedelta(minutes=2)
+    with patched(b):
+        _intraday_day(T, b, sym)
+
+
+def _intraday_day(T, b, sym):
+    out = _tick(T, b, "bot.json")
+    assert "PNY" not in {r["sym"] for r in out["scanner"]}, "penny stocks are filtered"
+    assert any(a["kind"] == "entry" and a["sym"] == sym for a in out["actions"])
+    assert not any(a["kind"] == "entry" and a["sym"] == sym for a in _tick(T, b, "bot.json")["actions"]), "duplicate"
+    b.now += timedelta(minutes=T.P.time_stop_min + 5)
+    out = _tick(T, b, "bot.json")
+    assert any(a["kind"] == "exit" and "time" in a["msg"] for a in out["actions"]), out["actions"]
+    b.now = b.now.astimezone(S.ET).replace(hour=15, minute=52).astimezone(timezone.utc)
+    out = _tick(T, b, "bot.json")
+    assert not [p for p in out["positions"] if p["managed"]], "flat by 15:50"
+    assert "ZZZ" in [p["sym"] for p in out["positions"]], "never touches positions it did not open"
+    assert out["status"] in ("active", "halted") and out["stats"]["trades"] >= 1
+
+
+def test_intraday_unfilled_limit_is_cancelled():
+    os.chdir(tempfile.mkdtemp())
+    raw = {s: intraday_rows(s, 40, seed=i, drift=0.00015 * (i - 1)) for i, s in enumerate(["AAA", "BBB", "CCC", "DDD"])}
+    raw["SPY"] = intraday_rows("SPY", 40, seed=99, drift=0.0001)
+    T = _load("trader", BOT_STRATEGY="v3")
+    T.M = S.make("v3", entry="limit")
+    T.P = T.M.p
+    spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
+    end, _ = sorted((b["end"], s) for s in raw if s != "SPY"
+                    for b in S.add_indicators(S.to_bars(raw[s], 5))[-78 * 8:]
+                    if T.M.check(b, S.spy_bar_at(spy, b["end"]))[0])[0]
+    b = Broker(raw5=raw)
+    b.rest_limits = True
+    b.now = end.astimezone(timezone.utc) + timedelta(minutes=2)
+    with patched(b):
+        _tick(T, b, "bot.json")
+        assert any(o["status"] == "new" and o["type"] == "limit" for o in b.orders)
+        b.now += timedelta(minutes=12)
+        out = _tick(T, b, "bot.json")
+    assert any(a["kind"] == "cancel" for a in out["actions"])
+
+
+def test_swing_trader_turn_of_month_with_holidays():
+    os.chdir(tempfile.mkdtemp())
+    cal = sessions(date(2025, 6, 2), date(2027, 3, 31))
+    raw = {s: daily_rows(s, [d for d in cal if d <= date(2027, 2, 26)], seed=i) for i, s in enumerate(["SPY", "QQQ"])}
+    T = _load("swing_trader", SWING_STRATEGY="tom")
+    b = Broker(raw1d=raw, cal=cal)
+    b.pos["AAPL"] = {"qty": 5, "avg": 200.0}
+    with patched(b, clock=True):
+        log = _swing_months(T, b, cal)
+    _check_tom(log, cal, b)
+
+
+def _swing_months(T, b, cal):
+    log = []
+    for d in [x for x in cal if date(2026, 11, 20) <= x <= date(2027, 2, 10)]:
+        b.now = datetime(d.year, d.month, d.day, 9, 5, tzinfo=S.ET).astimezone(timezone.utc)
+        out = _tick(T, b, "swing_bot.json")
+        b.fill_open(d)
+        log += [(d, a["msg"]) for a in out["actions"] if a["kind"] in ("entry", "exit")]
+        b.now = datetime(d.year, d.month, d.day, 11, 0, tzinfo=S.ET).astimezone(timezone.utc)
+        again = _tick(T, b, "swing_bot.json")
+        assert not [a for a in again["actions"] if a["kind"] in ("entry", "exit")], ("acted twice", d)
+    return log
+
+
+def _check_tom(log, cal, b):
+    month = lambda d: [x for x in cal if (x.year, x.month) == (d.year, d.month)]
+    assert len(log) == 6, log
+    for d, msg in log:
+        days = month(d)
+        assert (msg.startswith("BUY") and d == days[-1]) or (msg.startswith("SELL") and d == days[3]), (d, msg)
+    assert date(2027, 1, 7) in [d for d, m in log if m.startswith("SELL")], "Jan 1 holiday shifts day 4 to Jan 7"
+    assert "AAPL" in b.pos

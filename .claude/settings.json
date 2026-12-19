@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -I tests/run.py:*)",
+      "Bash(python3 -m pytest tests:*)",
+      "Bash(python3 -I tools/run_log.py:*)",
+      "Bash(python3 -I tools/preview.py:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(gh api repos/TongMaker/trending-stocks-dashboard/actions/runs:*)",
+      "Bash(gh api repos/TongMaker/trending-stocks-dashboard/actions/workflows/update.yml/runs:*)",
+      "Bash(gh api repos/TongMaker/trending-stocks-dashboard/actions/workflows/research.yml/runs:*)"
+    ],
+    "deny": [
+      "Read(./data.json)",
+      "Read(./index.html)",
+      "Read(./backtest.json)",
+      "Read(./research.json)",
+      "Read(./bot.json)",
+      "Read(./swing_bot.json)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/__pycache__/**)"
+    ]
+  }
+}

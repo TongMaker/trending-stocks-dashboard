@@ -689,7 +689,7 @@ function renderSwingBot(){
 function renderBot(){
   renderSwingBot();
   const B=DATA.bot;
-  if(!B){$("bstat").textContent="Not run yet";$("bkpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The trading bot has not reported yet. It runs with the scheduled workflow during US market hours."}));return;}
+  if(!B){$("bstat").textContent="Not run yet";$("bkpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The trading bot has not reported yet. It runs with the scheduled workflow during US market hours."}));renderBacktest();return;}
   const [dc,lab]=STATUS[B.status]||["",B.status||"unknown"];
   $("ialloc").textContent=`· ${Math.round((B.alloc||0.5)*100)}% of the paper account`;
   $("bdot").className="dot "+dc;$("bstat").textContent=lab;$("bstrat").textContent=B.strategy||"";
