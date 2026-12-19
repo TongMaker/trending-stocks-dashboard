@@ -172,7 +172,8 @@ def scan_and_trade(clock, account, positions, orders, enabled):
     bot_positions = [p for p in positions if p["symbol"] in open_entries]
     alloc = float(os.environ.get("INTRADAY_ALLOC") or 0.5)   # the daily swing bot uses the rest
     equity, cash = f(account["equity"]) * alloc, f(account["cash"]) * alloc
-    day_pl = equity / f(account["last_equity"], equity) - 1 if f(account.get("last_equity")) else 0.0
+    full_eq = f(account["equity"])   # daily-loss check on the whole account, not the allocation
+    day_pl = full_eq / f(account["last_equity"], full_eq) - 1 if f(account.get("last_equity")) else 0.0
     halted = day_pl <= P.daily_loss_halt
     t_et = now_et.time()
     scanner = []
