@@ -215,6 +215,82 @@ def main_swing():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+def main_picks():
+    """Do the top-picks lists beat the universe, and do the bots trade better when limited to them?"""
+    import picks as P
+    import swing as W
+    from datetime import date
+    t0 = time.time()
+    IS = tuple(date.fromisoformat(x) for x in S.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in S.SPLIT["oos"])
+    spans = (("is", IS), ("oos", OOS))
+    start = (datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc) - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    syms = sorted(set(P.UNIVERSE) | set(W.UNIVERSE))
+    raw = A.bars(syms, "1Day", start, adjustment="all")
+    daily = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    W.add_ranks(daily)
+    prep = P.prepare(daily, P.UNIVERSE)
+    print(f"daily bars {sum(len(v) for v in daily.values()):,} for {len(daily)} symbols | fetch {time.time()-t0:.0f}s")
+
+    def emit(method, variant, run):
+        r = {"method": method, "variant": variant, "cfg": {}}
+        for label, span in spans:
+            res = run(span)
+            r[label] = slim(S.metrics(res))
+            if "hits" in res:
+                h = res["hits"]
+                r[label]["beat_median"] = h["beat"] / h["n"] if h["n"] else None
+                r[label]["pick_up"] = h["pos"] / h["n"] if h["n"] else None
+                r[label]["universe_up"] = h["uni_pos"] / h["uni_n"] if h["uni_n"] else None
+        print("RESULT " + json.dumps(r, default=str))
+        hit = lambda x: "" if x.get("beat_median") is None else f" | beat median {x['beat_median']*100:.0f}% · up {x['pick_up']*100:.0f}% (universe up {x['universe_up']*100:.0f}%)"
+        print(f"== {method} {variant}: IS {r['is']['total_return']*100:+.2f}%{hit(r['is'])} | OOS {r['oos']['total_return']*100:+.2f}%{hit(r['oos'])}")
+        return r
+
+    # 1) the lists themselves
+    for period in P.PERIODS:
+        for top in (5, 10):
+            emit(f"picks-{period}", f"top{top}", lambda span, p=period, t=top: P.evaluate(daily, prep, p, span, top=t))
+    emit("benchmark", "universe equal-weight", lambda span: P.equal_weight(daily, prep, span))
+    emit("benchmark", "SPY", lambda span: W.buy_and_hold(daily, "SPY", 100_000.0, days=span))
+    # 2) daily bots limited to the swing picks
+    all_days = sorted({b["d"] for b in daily["SPY"]})
+    for name, period, top in (("swing picks top10", "swing", 10), ("day picks top10", "day", 10)):
+        allowed = P.allowed_by_day(prep, all_days, period, top)
+        for key in ("pullback", "trend"):
+            def run(span, k=key, a=allowed):
+                m = W.make(k)
+                m.picks = a
+                return W.simulate(daily, m, 100_000.0, days=span)
+            emit(key, name, run)
+    for key in ("pullback", "trend"):
+        emit(key, "default universe", lambda span, k=key: W.simulate(daily, W.make(k), 100_000.0, days=span))
+        def run_all(span, k=key):
+            m = W.make(k)
+            m.picks = {d: set(P.UNIVERSE) for d in all_days}
+            return W.simulate(daily, m, 100_000.0, days=span)
+        emit(key, "all 40 stocks", run_all)
+    # 3) intraday bots: fixed basket vs all 40 vs the day's top-10 picks
+    raw5 = A.bars(P.UNIVERSE + ["SPY"], "5Min", (datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc)
+                                                 - timedelta(days=10)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    series = {}
+    for s in list(raw5):
+        series[s] = S.add_indicators(S.to_bars(raw5.pop(s), 5))
+    spy = series.pop("SPY")
+    print(f"5-min bars {sum(len(v) for v in series.values()):,} | elapsed {time.time()-t0:.0f}s")
+    day_allowed = P.allowed_by_day(prep, all_days, "day", 10)
+    basket = set(BASKET)
+    for key in ("orb", "v3"):
+        for variant, allowed in (("basket10", {d: basket for d in all_days}), ("all 40", None),
+                                 ("day picks top10", day_allowed)):
+            def run(span, k=key, a=allowed):
+                m = S.make(k, spy)
+                m.allowed = a
+                return S.simulate(series, m, 100_000.0, days=span)
+            emit(key, variant, run)
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 if __name__ == "__main__":
     import sys
-    main_swing() if "--swing" in sys.argv else main()
+    main_picks() if "--picks" in sys.argv else main_swing() if "--swing" in sys.argv else main()

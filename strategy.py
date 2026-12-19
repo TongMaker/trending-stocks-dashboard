@@ -267,7 +267,11 @@ class Method:
                 return False, f"target < {c['min_target_bps']:.0f} bps"
         return True, "signal"
 
-    def entry(self, b):
+    allowed: dict | None = None   # optional {date: set(symbols)} — e.g. today's top picks
+
+    def entry(self, b, sym=None):
+        if self.allowed is not None and sym not in self.allowed.get(b["day"], ()):
+            return False
         return self.check(b, spy_bar_at(self.spy, b["end"]))[0]
 
     def limit_price(self, b):
@@ -554,7 +558,7 @@ def simulate(series: dict[str, list[dict]], strat: Method, capital: float = 100_
                 elif why:
                     pend_out[s] = why
             elif (not halted and not b["last_of_day"] and entries.get(s, 0) < p.max_entries_per_day
-                  and cool.get(s, b["end"]) <= b["end"] and strat.entry(b)):
+                  and cool.get(s, b["end"]) <= b["end"] and strat.entry(b, s)):
                 pend_in[s] = (b, strat.limit_price(b))
     for s in list(pos):
         sell(s, last[s], datetime.now(ET), "end of test")

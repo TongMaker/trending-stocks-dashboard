@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "intraday (5-min methods) or swing (daily methods)"
+        description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both]
+        options: [swing, intraday, both, picks]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -18,7 +18,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - if: inputs.mode != 'intraday'
+      - if: inputs.mode == 'swing' || inputs.mode == 'both'
         run: python research.py --swing
-      - if: inputs.mode != 'swing'
+      - if: inputs.mode == 'intraday' || inputs.mode == 'both'
         run: python research.py
+      - if: inputs.mode == 'picks'
+        run: python research.py --picks

@@ -89,8 +89,10 @@ class Swing:
             raise ValueError(f"{self.key}: unknown settings {sorted(unknown)}")
         self.cfg = {**self.COMMON, **self.DEFAULTS, **cfg}
 
+    picks: dict | None = None   # optional {date: set(symbols)} — restrict entries to the day's top picks
+
     def universe(self):
-        return UNIVERSE
+        return UNIVERSE if self.picks is None else sorted(set().union(*self.picks.values()) | set(UNIVERSE))
 
     def allowed(self, side, spy):
         if side == "short" and not self.cfg["shorts"]:
@@ -366,6 +368,8 @@ def simulate(series: dict[str, list[dict]], strat: Swing, capital=100_000.0, day
         for s in univ:
             b = by[s].get(d)
             if b is None or s in pos:
+                continue
+            if strat.picks is not None and s not in strat.picks.get(d, ()):
                 continue
             sig = strat.signal(b, spy)
             if sig:
