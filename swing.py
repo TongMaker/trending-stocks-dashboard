@@ -22,7 +22,9 @@ from strategy import Costs, ET, rsi, sma
 
 STOCKS = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO", "NFLX"]
 ETFS = ["SPY", "QQQ", "IWM", "DIA", "XLK", "XLF", "XLE", "XLV", "XLY", "XLP", "XLI", "XLU", "XLB"]
-UNIVERSE = STOCKS + ETFS
+DEFENSIVE = ["TLT", "GLD"]               # long Treasuries and gold: places for rotation to hide in a sell-off
+UNIVERSE = STOCKS + ETFS + DEFENSIVE
+ROTATION = ETFS + DEFENSIVE
 
 
 def daily_bars(rows):
@@ -42,11 +44,35 @@ def add_daily_indicators(bars):
         tr = b["h"] - b["l"] if i == 0 else max(b["h"] - b["l"], abs(b["h"] - c[i - 1]), abs(b["l"] - c[i - 1]))
         a = tr if a is None else (a * 13 + tr) / 14
         atr.append(a if i >= 13 else None)
+    n = len(bars)
     for i, b in enumerate(bars):
         b.update(i=i, sma5=s5[i], sma50=s50[i], sma100=s100[i], sma200=s200[i], rsi2=r2[i], atr=atr[i])
-        for n in (10, 20, 55):  # prior n-day extremes (excluding today)
-            b[f"hh{n}"] = max(x["h"] for x in bars[i - n:i]) if i >= n else None
-            b[f"ll{n}"] = min(x["l"] for x in bars[i - n:i]) if i >= n else None
+        for lb in (63, 126):
+            b[f"mom{lb}"] = c[i] / c[i - lb] - 1 if i >= lb else None
+        prev, nxt = bars[i - 1]["d"] if i else None, bars[i + 1]["d"] if i + 1 < n else None
+        b["wk_first"] = prev is None or b["d"].isocalendar()[:2] != prev.isocalendar()[:2]
+        b["mo_first"] = prev is None or (b["d"].year, b["d"].month) != (prev.year, prev.month)
+        for w in (10, 20, 55):  # prior w-day extremes (excluding today)
+            b[f"hh{w}"] = max(x["h"] for x in bars[i - w:i]) if i >= w else None
+            b[f"ll{w}"] = min(x["l"] for x in bars[i - w:i]) if i >= w else None
+    # trading day of month, from the start (1, 2, ...) and from the end (-1 = last). The exchange calendar is
+    # known in advance (live: Alpaca /v2/calendar), so using it is not look-ahead.
+    k = 0
+    for i, b in enumerate(bars):
+        k = 1 if b["mo_first"] else k + 1
+        b["tdm"] = k
+    k = 0
+    for i in range(n - 1, -1, -1):
+        b = bars[i]
+        last = i == n - 1 or (bars[i + 1]["d"].year, bars[i + 1]["d"].month) != (b["d"].year, b["d"].month)
+        k = -1 if last else k - 1
+        b["tdm_end"] = k
+    if bars:  # the data's final month may be unfinished: its days-to-month-end are unknown from bars alone
+        ym = (bars[-1]["d"].year, bars[-1]["d"].month)
+        for b in reversed(bars):
+            if (b["d"].year, b["d"].month) != ym:
+                break
+            b["tdm_end"] = None
     return bars
 
 
@@ -146,7 +172,83 @@ class Regime(Swing):
         return "below average" if ma is not None and b["c"] < ma * (1 - self.cfg["band"]) else None
 
 
-SWING = {m.key: m for m in (Trend, Pullback, Regime)}
+def add_ranks(series: dict[str, list[dict]], symbols=ROTATION):
+    """Cross-sectional momentum rank (1 = strongest) per date among `symbols`, for each lookback."""
+    for lb in (63, 126):
+        by_day = {}
+        for s in symbols:
+            for b in series.get(s, []):
+                if b.get(f"mom{lb}") is not None:
+                    by_day.setdefault(b["d"], []).append((b[f"mom{lb}"], s, b))
+        for rows in by_day.values():
+            for r, (_, s, b) in enumerate(sorted(rows, key=lambda x: -x[0]), 1):
+                b[f"rank{lb}"] = r
+    return series
+
+
+class Rotation(Swing):
+    """Momentum rotation (relative + absolute momentum, after Antonacci's dual momentum): each week hold the top-K
+    ETFs by trailing return among index, sector, Treasury and gold ETFs — only those whose own trailing return is
+    positive; otherwise that slot stays in cash. Few trades, so costs stay small."""
+    key, name = "rotation", "Rotation · ETF momentum"
+    DEFAULTS = {"lookback": 63, "top": 3, "freq": "week", "abs_mom": True, "buffer": 1, "stop_atr": 0.0,
+                "max_positions": 3, "max_notional_pct": 0.33}
+
+    def __init__(self, **cfg):
+        super().__init__(**cfg)
+        self.cfg["max_positions"] = self.cfg["top"]
+        self.cfg["max_notional_pct"] = round(0.99 / self.cfg["top"], 4)
+
+    def universe(self):
+        return ROTATION
+
+    def rebalance(self, b):
+        return b["wk_first"] if self.cfg["freq"] == "week" else b["mo_first"]
+
+    def signal(self, b, spy):
+        lb, c = self.cfg["lookback"], self.cfg
+        r, m = b.get(f"rank{lb}"), b.get(f"mom{lb}")
+        if not self.rebalance(b) or r is None or m is None:
+            return None
+        if r <= c["top"] and (m > 0 or not c["abs_mom"]):
+            return "long", m
+        return None
+
+    def exit(self, b, pos):
+        lb, c = self.cfg["lookback"], self.cfg
+        if not self.rebalance(b):
+            return None
+        r, m = b.get(f"rank{lb}"), b.get(f"mom{lb}")
+        if r is None or r > c["top"] + c["buffer"] or (c["abs_mom"] and (m is None or m <= 0)):
+            return "rotated out"
+        return None
+
+
+class TurnOfMonth(Swing):
+    """Turn-of-the-month effect: index returns have historically clustered around the last trading day of a month
+    and the first few of the next. Buy at the open of the last trading day, sell at the open of day 4."""
+    key, name = "tom", "TOM · turn of the month"
+    DEFAULTS = {"syms": ["SPY"], "enter": -2, "exit_day": 3, "stop_atr": 0.0, "max_positions": 1,
+                "max_notional_pct": 0.99}
+
+    def __init__(self, **cfg):
+        super().__init__(**cfg)
+        n = len(self.cfg["syms"])
+        self.cfg["max_positions"], self.cfg["max_notional_pct"] = n, round(0.99 / n, 4)
+
+    def universe(self):
+        return self.cfg["syms"]
+
+    def signal(self, b, spy):
+        if b.get("tdm_end") == self.cfg["enter"]:   # decided at this close -> bought at the next open
+            return "long", 1.0
+        return None
+
+    def exit(self, b, pos):
+        return "month turn over" if b["tdm"] == self.cfg["exit_day"] and b["d"] > pos["t0"] else None
+
+
+SWING = {m.key: m for m in (Trend, Pullback, Regime, Rotation, TurnOfMonth)}
 # Improved settings, chosen by research on the first 2/3 of the test year (see research.py --swing); {} = defaults
 # Chosen on Dec 24 2025 – Aug 20 2026 (in-sample Sharpe after costs), tested unchanged on Aug 21 – Dec 18 2026:
 #   trend    in-sample +19.15% / out-of-sample  -9.10%   (original rules +18.00% / -8.23%)

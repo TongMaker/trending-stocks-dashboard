@@ -128,16 +128,20 @@ def add_indicators(bars: list[dict]) -> list[dict]:
     r2, r5, r14, a14, vs, mid = rsi(c, 2), rsi(c, 5), rsi(c, 14), atr(bars, 14), sma(v, 20), sma(c, 20)
     day, pv, vv, prev_close, last_close = None, 0.0, 0.0, None, None
     day_closes, dsma = [], None
-    orng = {}
+    orng, c10, c15 = {}, None, None
     for i, b in enumerate(bars):
         if b["day"] != day:
             if last_close is not None:
                 day_closes.append(last_close)
                 dsma = sum(day_closes[-20:]) / 20 if len(day_closes) >= 20 else None
-            day, pv, vv, prev_close, orng = b["day"], 0.0, 0.0, last_close, {}
+            day, pv, vv, prev_close, orng, c10, c15 = b["day"], 0.0, 0.0, last_close, {}, None, None
         tp = (b["h"] + b["l"] + b["c"]) / 3
         pv, vv = pv + tp * b["v"], vv + b["v"]
         t_end = b["end"].time()
+        if t_end <= dtime(10, 0):
+            c10 = b["c"]                         # last close by 10:00 (first 30 minutes)
+        if t_end <= dtime(15, 0):
+            c15 = b["c"]
         for m, end in OR_ENDS.items():           # opening ranges: bars that finish by 9:45 / 10:00 / 10:30
             if t_end <= end:
                 h, l = orng.get(m, (b["h"], b["l"]))
@@ -148,6 +152,8 @@ def add_indicators(bars: list[dict]) -> list[dict]:
                  prev_c=c[i - 1] if i else None, mom3=c[i] - c[i - 3] if i >= 3 else None,
                  day_ret=b["c"] / prev_close - 1 if prev_close else None,
                  dtrend=(prev_close > dsma) if (prev_close and dsma) else None,
+                 f30=(c10 / prev_close - 1) if (c10 and prev_close and t_end > dtime(10, 0)) else None,
+                 c1500=c15 if t_end > dtime(15, 0) else None,
                  orh={m: orng[m][0] for m, end in OR_ENDS.items() if m in orng and t_end > end},
                  orl={m: orng[m][1] for m, end in OR_ENDS.items() if m in orng and t_end > end},
                  bbl=mid[i] - 2 * sd if sd is not None else None, bbu=mid[i] + 2 * sd if sd is not None else None)
@@ -407,8 +413,36 @@ class LegacyV2(Method):
         return "signal" if b["c"] >= b["bbu"] * 0.995 and b["rsi5"] > 75 and b["v"] > b["vsma"] else None
 
 
-METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2)}
-LIVE_METHODS = ("v3", "orb", "mr")
+class LateMomentum(Method):
+    """Intraday momentum (Gao, Han, Li & Zhou, 2018): the market's first-30-minute return predicts its
+    last-30-minute return. Buy at 15:30 when SPY (and the stock) are up over the first 30 minutes; sell at the
+    close. One trade per symbol per day, ~30 minutes long."""
+    key, name, short = "ldm", "LDM · late-day momentum", "Late-day momentum"
+    DEFAULTS = {"spy_thr": 0.0, "need_stock": True, "need_late": False, "max_entries_per_day": 1, "stop_atr": 3.0}
+
+    def default_params(self):
+        return Params(entry_start=dtime(15, 30), entry_end=dtime(15, 30), flatten_at=dtime(16, 0),
+                      time_stop_min=0, max_entries_per_day=1, max_notional_pct=0.25)
+
+    def setup(self, b, sb):
+        c = self.cfg
+        if sb is None or sb.get("f30") is None:
+            return False, "no SPY first-30-minute return"
+        if sb["f30"] <= c["spy_thr"]:
+            return False, f"SPY first 30 min {sb['f30']*100:+.2f}% ≤ {c['spy_thr']*100:.2f}%"
+        if c["need_stock"] and (b["f30"] is None or b["f30"] <= 0):
+            return False, "stock not up in first 30 min"
+        if c["need_late"] and (b["c1500"] is None or b["c"] <= b["c1500"]):
+            return False, "no 15:00–15:30 follow-through"
+        return True, "signal"
+
+    def levels(self, entry, b):
+        a = b["atr"]
+        return entry - self.cfg["stop_atr"] * a, entry + 10 * a     # wide target: the plan is to exit at the close
+
+
+METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2, LateMomentum)}
+LIVE_METHODS = ("v3", "orb", "mr", "ldm")
 # Improved settings per method, chosen by research.py on the first 2/3 of the year (Dec 24 2025 – Aug 20 2026)
 # by in-sample Sharpe after costs, then checked on the unseen last 1/3 (Aug 21 – Dec 18 2026).
 # Out-of-sample net, original -> improved:  v3 -5.18% -> -1.10%   orb -0.71% -> -0.19%   mr -5.61% -> -1.36%
