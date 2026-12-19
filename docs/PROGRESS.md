@@ -29,6 +29,7 @@
 | 11 | Repo structure: CLAUDE.md, .claude skills/settings, tests/, tools/, this log | fixed: backtests did not render when no bot data existed |
 | 12 | Top-picks lists (day / swing / position), fundamentals panel, picks research | swing list works OOS; day list does not; bots on picks lists do not improve |
 | 13 | Swing-picks momentum as a third paper method; accounts split in thirds | added on request; TOM stays the rule-based best daily method |
+| 14 | Intraday engine: shorts, stop entries, exposure cap; stocks-in-play 5-min ORB; ORB with shorts | nothing beats live ORB in-sample; see below |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -58,6 +59,17 @@
 | all 40 stocks / SPY | +7.4% / +11.3% | −3.2% / −4.6% | |
 Bots limited to picks: ORB IS +0.1% vs +1.1% on the basket (OOS −0.5% vs −0.2%); v3 and pullback also worse →
 the intraday bot keeps its own universe (`BOT_UNIVERSE=picks` exists but is off).
+
+### Intraday round 2 — research.py --sip (40 stocks, 5-min IEX bars)
+| candidate | IS gross | IS net | OOS net | note |
+|---|---|---|---|---|
+| ORB improved, basket 10 (live) | +1.7% | **+1.2%** (Sharpe 1.29) | −0.2% | still best by the rule |
+| ORB + shorts, basket 10 / all 40 | +1.6% / +2.9% | +0.4% / −0.5% | −0.3% / −1.1% | shorts add trades, not edge |
+| stocks-in-play ORB (9 variants) | −33% … +15% | −3% … −49% | −9% … −32% | 11% win rate at a 10%-ATR stop |
+Why SIP fails here: its stop (~0.25% of price) is smaller than a 5-min bar, and the engine assumes the stop hits
+first when one bar contains both entry and stop — correct but punishing at this resolution. With a 20%-ATR stop the
+gross turns positive (+14.6% IS) and 1,213 trades of costs (~$17.5k) remove it. A fair test needs 1-minute
+consolidated (SIP) data.
 
 Re-run: Actions → "Research (walk-forward)" (`mode`: swing | intraday | both), then
 `python -I tools/run_log.py research.yml --table`.
