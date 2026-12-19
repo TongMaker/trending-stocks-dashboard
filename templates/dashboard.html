@@ -231,6 +231,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   </div>
 
   <div id="v-bot" role="tabpanel" aria-labelledby="tab-bot" hidden>
+    <h3 class="sect" style="margin-top:2px">Intraday bot <span class="mut" id="ialloc" style="font-weight:500;font-size:13px"></span></h3>
     <div class="bbar">
       <span class="chip"><span class="dot" id="bdot"></span><span id="bstat"></span></span>
       <span><b id="bstrat"></b></span><span id="btick"></span><span id="bparams"></span>
@@ -258,7 +259,25 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
         <ul class="acts" id="bacts"></ul>
       </div>
     </section>
-    <h3 class="sect">Intraday methods</h3>
+    <h3 class="sect">Daily swing bot <span class="mut" id="salloc" style="font-weight:500;font-size:13px"></span></h3>
+    <div class="bbar">
+      <span class="chip"><span class="dot" id="sdot"></span><span id="sstat"></span></span>
+      <span><b id="sname"></b></span><span id="stick"></span>
+    </div>
+    <div id="serr"></div>
+    <section class="kpis" id="skpis"></section>
+    <section class="grid2">
+      <div class="panel">
+        <div class="ph"><h2>Swing holdings</h2><span class="r" id="snext"></span></div>
+        <div class="tscroll" id="shold"></div>
+        <ul class="acts" id="sacts"></ul>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>Swing closed trades</h2><span class="r" id="strn"></span></div>
+        <div class="tscroll" id="strades"></div>
+      </div>
+    </section>
+    <h3 class="sect">Backtests · intraday methods</h3>
     <section class="panel" style="margin-bottom:14px">
       <div class="ph"><h2>Intraday methods (5-min bars) · last 12 months · every cost included</h2><span class="r" id="btwin"></span></div>
       <div class="chart" id="btchart"></div>
@@ -292,7 +311,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
         <ul class="mlist" id="btcostlist"></ul>
         <div class="note">Paper trading only — orders go to Alpaca's paper endpoint, never a live account. Backtests use IEX bars and simplified fills; they do not predict future results. Not financial advice.</div>
       </div>
-    </section    <h3 class="sect">Daily swing methods</h3>
+    </section    <h3 class="sect">Backtests · daily swing methods</h3>
     <section class="panel" style="margin-bottom:14px">
       <div class="ph"><h2>Daily swing methods (hold days, long &amp; short) · same 12 months · every cost included</h2><span class="r" id="swwin"></span></div>
       <div class="chart" id="swchart"></div>
@@ -637,10 +656,42 @@ function table(cols,rows,emptyMsg){
   const tb=el("tbody");rows.forEach(r=>{const tr=el("tr",{style:"cursor:default"});cols.forEach(c=>{const v=c.f(r);tr.append(el("td",{class:(c.l?"l ":"")+(c.cls?c.cls(r):"")},v instanceof Node?v:document.createTextNode(v??"—")));});tb.append(tr);});
   t.append(tb);return t;
 }
+function renderSwingBot(){
+  const W=DATA.swing_bot;
+  if(!W){$("sstat").textContent="Not run yet";$("skpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The daily swing bot has not reported yet."}));return;}
+  const ST={"trading day":["on","Trading day"],"market closed":["","Market closed — idle"],disabled:["","Paused (BOT_ENABLED=false)"],error:["err","Error"]};
+  const [dc,lab]=ST[W.status]||["",W.status||"unknown"];
+  $("sdot").className="dot "+dc;$("sstat").textContent=lab;$("sname").textContent=W.name||"";
+  $("stick").textContent="· last run "+agoTxt(W.as_of)+" · decides once a day from the previous close, orders fill at the open";
+  $("salloc").textContent=`· ${Math.round((W.alloc||0.5)*100)}% of the paper account`;
+  $("serr").replaceChildren(...(W.error?[el("div",{class:"panel",style:"padding:12px 16px;margin-bottom:14px;border-color:var(--down)"},el("b",{class:"down",text:"Last run failed: "}),document.createTextNode(W.error))]:[]));
+  const S=W.stats||{trades:0},H=W.holdings||[],upl=H.reduce((a,h)=>a+(h.upl||0),0);
+  const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
+  const fd=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
+  const sch=W.schedule, nextTxt=sch?`buy SPY at the open ${fd(sch.buy_open)} → sell at the open ${fd(sch.sell_open)}`:"—";
+  $("skpis").replaceChildren(
+    tile("Swing realized P&L",S.trades?susd(S.net_pnl):"$0",S.trades?cls(S.net_pnl):"",`${S.trades||0} closed trades`),
+    tile("Win rate",S.trades?Math.round(S.win_rate*100)+"%":"—","",S.trades?`${S.wins} wins · ${S.trades-S.wins} losses`:"no closed trades yet"),
+    tile("Open holdings",String(H.length),"",H.length?`unrealized ${susd(upl)}`:"in cash",H.length?cls(upl):""),
+    tile("Next scheduled trade",sch?fd(sch.buy_open):"—","",nextTxt));
+  $("snext").textContent=sch?"next: "+nextTxt:"";
+  $("shold").replaceChildren(table([
+    {h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Qty",f:r=>String(r.qty)},{h:"Entry",f:r=>money(r.entry)},
+    {h:"Last",f:r=>r.price!=null?money(r.price):"—"},{h:"P&L",f:r=>r.upl!=null?susd(r.upl):"—",cls:r=>r.upl!=null?cls(r.upl):""},
+    {h:"Since",f:r=>fd(String(r.t0).slice(0,10))}],H,"No swing holdings — waiting for the next signal."));
+  const tr=W.trades||[];$("strn").textContent=tr.length?`last ${Math.min(tr.length,15)} of ${S.trades}`:"";
+  $("strades").replaceChildren(table([
+    {h:"Bought",l:1,f:r=>fd(String(r.t0).slice(0,10))},{h:"Sold",l:1,f:r=>fd(String(r.t1).slice(0,10))},{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},
+    {h:"Entry",f:r=>money(r.entry)},{h:"Exit",f:r=>money(r.exit)},{h:"P&L",f:r=>susd(r.pnl)+" ("+pct(r.pct,2)+")",cls:r=>cls(r.pnl)},
+    {h:"Exit",f:r=>el("span",{class:"tag",text:(r.reason||"").replace(/_/g," ")})}],tr.slice(0,15),"No closed swing trades yet."));
+  $("sacts").replaceChildren(...(W.actions||[]).map(a=>el("li",{},el("b",{class:a.kind==="entry"?"up":a.kind==="error"?"down":"",text:a.kind.toUpperCase()+" "}),document.createTextNode(a.msg))));
+}
 function renderBot(){
+  renderSwingBot();
   const B=DATA.bot;
   if(!B){$("bstat").textContent="Not run yet";$("bkpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The trading bot has not reported yet. It runs with the scheduled workflow during US market hours."}));return;}
   const [dc,lab]=STATUS[B.status]||["",B.status||"unknown"];
+  $("ialloc").textContent=`· ${Math.round((B.alloc||0.5)*100)}% of the paper account`;
   $("bdot").className="dot "+dc;$("bstat").textContent=lab;$("bstrat").textContent=B.strategy||"";
   $("btick").textContent="· last run "+agoTxt(B.as_of);$("btick").title=new Date(B.as_of).toLocaleString();
   const P=B.params||{};$("bparams").textContent=`· live method ${(B.method||"orb").toUpperCase()} · risk ${(P.risk_pct*100||0).toFixed(1)}%/trade${P.rr?` · ${P.rr}R target`:""} · ${P.time_stop_min}m time stop · max ${P.max_positions} positions · entries ${P.entry_window||""}`;
@@ -695,7 +746,13 @@ const METHOD_INFO={
   orb:"<b>Opening-range breakout</b> — first 30 min set the range; buy the first close above it 10:00–12:00 on 1.2× volume; stop at range midpoint, 2R target, 120-min time stop.",
   mr:"<b>RSI(2) mean reversion</b> — in an uptrend (above EMA50 and yesterday's close) buy RSI(2) < 10; exit when price closes back above EMA5, 1.5-ATR stop/target, 45-min time stop.",
   v2:"<b>Legacy v2 scalper</b> — your AI_trading_bot_2 rules (lower Bollinger band + RSI(5) < 25), −0.3% stop / +0.2% target, 20% of cash, no time or end-of-day exit. Run on 5-min bars.",
-  spy:"<b>SPY buy & hold</b> — benchmark: buy once, hold the whole window, same costs."};
+  spy:"<b>SPY buy & hold</b> — benchmark: buy once, hold the whole window, same costs.",
+  ldm:"<b>Late-day momentum</b> — when SPY (and the stock) rose in the first 30 minutes, buy at 15:30 and sell at the close (after Gao, Han, Li &amp; Zhou 2018). Tested, not used live.",
+  trend:"<b>Trend breakout</b> — buy a close above the prior 20-day high while above the 50-day average; exit on a 10-day low or a 2.5-ATR stop. Holds weeks.",
+  pullback:"<b>Pullback in uptrend</b> — above the 200-day average, buy when RSI(2) < 10; sell when the close recovers above the 5-day average, after a few days, or at a 3-ATR stop.",
+  regime:"<b>Market regime</b> — hold SPY while it closes above its moving average, otherwise cash. Aims to sidestep long declines.",
+  rotation:"<b>ETF momentum rotation</b> — each week hold the strongest index/sector/Treasury/gold ETFs by 3-month return, only those with a positive return; otherwise cash.",
+  tom:"<b>Turn of the month</b> — buy SPY at the open of the month's last trading day, sell at the open of the 4th trading day of the next month. ~12 trades a year."};
 function seriesColor(i,key){return key==="spy"?css("--faint"):css("--s"+(i+1));}
 function renderBacktest(){renderBT(DATA.backtest,"bt");renderBT(DATA.backtest&&DATA.backtest.swing,"sw");}
 function renderBT(T,P){

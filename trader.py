@@ -170,7 +170,8 @@ def scan_and_trade(clock, account, positions, orders, enabled):
     held = {p["symbol"] for p in positions}
     busy = {o["symbol"] for o in open_orders()}
     bot_positions = [p for p in positions if p["symbol"] in open_entries]
-    equity, cash = f(account["equity"]), f(account["cash"])
+    alloc = float(os.environ.get("INTRADAY_ALLOC") or 0.5)   # the daily swing bot uses the rest
+    equity, cash = f(account["equity"]) * alloc, f(account["cash"]) * alloc
     day_pl = equity / f(account["last_equity"], equity) - 1 if f(account.get("last_equity")) else 0.0
     halted = day_pl <= P.daily_loss_halt
     t_et = now_et.time()
@@ -295,7 +296,7 @@ def history(period, timeframe, **kw):
 def main():
     enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": M.name,
-           "method": M.key, "settings": M.describe(),
+           "method": M.key, "settings": M.describe(), "alloc": float(os.environ.get("INTRADAY_ALLOC") or 0.5),
            "params": {"risk_pct": P.risk_pct, "max_positions": P.max_positions, "rr": P.rr if M.key != "mr" else None,
                       "time_stop_min": P.time_stop_min, "daily_loss_halt": P.daily_loss_halt,
                       "entry_window": f"{P.entry_start:%H:%M}–{(dtime(12, 0) if M.key == 'orb' else P.entry_end):%H:%M} ET",

@@ -37,6 +37,11 @@ Backtest (`backtest.py`, once a day): every method over the last 12 months of 5-
 with full costs on every fill — 2 bps slippage + 1 bps half-spread on market/stop fills, SEC Section 31 fee and
 FINRA TAF on sells, $0 commission — reported gross and net, with drawdown, Sharpe and monthly returns.
 
+Two bots share the paper account (50% each): the **intraday bot** (`trader.py`, ORB by default) and the
+**daily swing bot** (`swing_trader.py`, turn-of-the-month on SPY by default; set `SWING_STRATEGY` to `trend`,
+`pullback`, `regime` or `rotation` to switch). The swing bot decides once a day from the previous close and submits
+market-on-open orders before 09:28 ET. `research.py` (Actions → Research) re-runs the walk-forward selection.
+
 Pause new entries: set repository variable `BOT_ENABLED` to `false` (Settings → Secrets and variables →
 Actions → Variables). Exits and the dashboard keep running.
 

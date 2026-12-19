@@ -22,7 +22,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 4  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 5  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -63,7 +63,7 @@ def run(live_key="orb"):
     from datetime import date
     split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
     out = []
-    for key in ("v3", "orb", "mr", "v2"):
+    for key in ("v3", "orb", "mr", "ldm", "v2"):
         improved = key in S.IMPROVED and S.IMPROVED[key]
         strat = S.make(key, spy) if improved else S.METHODS[key](spy)
         res = S.simulate(series, strat, CAPITAL)
@@ -105,12 +105,14 @@ def run_swing(live_key=None):
     start = (datetime(full[0].year, full[0].month, full[0].day, tzinfo=timezone.utc) - timedelta(days=330))
     raw = A.bars(W.UNIVERSE, "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
     series = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    W.add_ranks(series)
     full = (full[0], max(b["d"] for b in series["SPY"]))   # extend through the latest close
     out = []
-    for key in ("trend", "pullback", "regime"):
+    for key in ("trend", "pullback", "regime", "rotation", "tom"):
         imp = W.make(key)
         res = W.simulate(series, imp, CAPITAL, days=full)
         extra = {"variant": W.SWING_LABEL.get(key, ""), "cfg": W.SWING_IMPROVED.get(key, {}),
+                 "has_base": bool(W.SWING_IMPROVED.get(key)),
                  "base": S.metrics(W.simulate(series, W.SWING[key](), CAPITAL, days=full)),
                  "split": {k: {"base": slim(S.metrics(W.simulate(series, W.SWING[key](), CAPITAL, days=d))),
                                "improved": slim(S.metrics(W.simulate(series, W.make(key), CAPITAL, days=d)))}
@@ -153,7 +155,7 @@ if __name__ == "__main__":
     else:
         bt = run(live if live in S.LIVE_METHODS else "orb")
         try:
-            bt["swing"] = run_swing(live)
+            bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "tom").strip().lower())
         except Exception as e:
             print("swing backtest failed:", e)
     with open("backtest.json", "w") as fh:

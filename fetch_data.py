@@ -122,7 +122,7 @@ def collect():
     payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · {FEED.upper()} feed",
                "feed": FEED.upper(), "stocks": stocks}
-    for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json")):  # written by trader.py / backtest.py
+    for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json"), ("swing_bot", "swing_bot.json")):  # written by trader.py / backtest.py
         if os.path.exists(fname):
             with open(fname) as fh:
                 payload[key] = json.load(fh)

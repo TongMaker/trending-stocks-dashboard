@@ -452,10 +452,12 @@ IMPROVED: dict[str, dict] = {
            "skip_lunch": True},
     "orb": {"daily_trend": True, "rel_strength": True},
     "mr": {"entry": "limit", "daily_trend": True, "rsi2_max": 5, "min_target_bps": 30},
+    "ldm": {"daily_trend": True},   # best LDM variant in-sample (+0.60%), still -2.91% out-of-sample: not used live
 }
 IMPROVED_LABEL = {"v3": "limit entry + trend & RS filters + 3R + no lunch",
                   "orb": "trend & relative-strength filters",
-                  "mr": "limit entry + trend filter + RSI(2) < 5 + ≥30 bps target"}
+                  "mr": "limit entry + trend filter + RSI(2) < 5 + ≥30 bps target",
+                  "ldm": "daily-trend filter"}
 SPLIT = {"is": ("2025-12-24", "2026-08-20"), "oos": ("2026-08-21", "2026-12-18")}
 
 

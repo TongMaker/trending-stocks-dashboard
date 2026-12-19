@@ -14,6 +14,7 @@ jobs:
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       BOT_STRATEGY: ${{ vars.BOT_STRATEGY }}
+      SWING_STRATEGY: ${{ vars.SWING_STRATEGY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,6 +22,11 @@ jobs:
       - run: pip install huggingface_hub
       - name: Paper-trading tick (v3 strategy)
         run: python trader.py
+        continue-on-error: true
+        env:
+          BOT_ENABLED: ${{ vars.BOT_ENABLED }}
+      - name: Daily swing tick (paper, once per trading day)
+        run: python swing_trader.py
         continue-on-error: true
         env:
           BOT_ENABLED: ${{ vars.BOT_ENABLED }}

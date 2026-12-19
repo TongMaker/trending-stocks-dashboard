@@ -250,15 +250,22 @@ class TurnOfMonth(Swing):
 
 SWING = {m.key: m for m in (Trend, Pullback, Regime, Rotation, TurnOfMonth)}
 # Improved settings, chosen by research on the first 2/3 of the test year (see research.py --swing); {} = defaults
-# Chosen on Dec 24 2025 – Aug 20 2026 (in-sample Sharpe after costs), tested unchanged on Aug 21 – Dec 18 2026:
-#   trend    in-sample +19.15% / out-of-sample  -9.10%   (original rules +18.00% / -8.23%)
-#   pullback in-sample +15.16% / out-of-sample  -3.20%   (original rules +15.32% / -3.86%)
-#   regime   in-sample  +7.96% / out-of-sample  -3.81%   (original SPY 200d +8.04% / -7.86%)
-#   SPY buy & hold      +11.31% / -4.55%
-SWING_IMPROVED: dict[str, dict] = {"trend": {"regime": True}, "pullback": {"regime": True}, "regime": {"ma": 100}}
+# Chosen by research.py --swing on Dec 24 2025 – Aug 20 2026 (in-sample Sharpe after costs), then tested unchanged
+# on Aug 21 – Dec 18 2026. Universe: 10 large caps + 13 index/sector ETFs + TLT + GLD.
+#                 in-sample   out-of-sample
+#   tom  (SPY)      +7.31%       +2.76%     <- best overall in-sample (Sharpe 2.15); the live daily method
+#   rotation top4  +15.58%       -6.90%
+#   trend regime   +19.92%       -9.52%
+#   pullback 5d    +13.09%       -4.22%
+#   regime 100d     +7.96%       -3.81%
+#   SPY buy & hold +11.31%       -4.55%
+SWING_IMPROVED: dict[str, dict] = {"trend": {"regime": True}, "pullback": {"max_days": 5}, "regime": {"ma": 100},
+                                   "rotation": {"top": 4}, "tom": {}}
 SWING_LABEL: dict[str, str] = {"trend": "longs only while SPY > 200-day average",
-                               "pullback": "longs only while SPY > 200-day average",
-                               "regime": "100-day average instead of 200-day"}
+                               "pullback": "exit after at most 5 days",
+                               "regime": "100-day average instead of 200-day",
+                               "rotation": "hold the top 4 instead of 3",
+                               "tom": "original rules (SPY, last day → day 4) were best"}
 
 
 def make(key, improved=True, **override):
