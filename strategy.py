@@ -129,14 +129,26 @@ def add_indicators(bars: list[dict]) -> list[dict]:
     day, pv, vv, prev_close, last_close = None, 0.0, 0.0, None, None
     day_closes, dsma = [], None
     orng, c10, c15 = {}, None, None
+    first, first_vols, d_hlc, d_trs, datr = None, [], None, [], None
     for i, b in enumerate(bars):
         if b["day"] != day:
             if last_close is not None:
                 day_closes.append(last_close)
                 dsma = sum(day_closes[-20:]) / 20 if len(day_closes) >= 20 else None
             day, pv, vv, prev_close, orng, c10, c15 = b["day"], 0.0, 0.0, last_close, {}, None, None
+            if d_hlc:                                  # close out yesterday: daily true range, opening volume
+                h_, l_, c_, pc_ = d_hlc
+                d_trs.append(max(h_ - l_, abs(h_ - pc_), abs(l_ - pc_)) if pc_ else h_ - l_)
+                datr = sum(d_trs[-14:]) / len(d_trs[-14:]) if len(d_trs) >= 5 else None
+                if first:
+                    first_vols.append(first["v"])
+            d_hlc, first = [b["h"], b["l"], b["c"], prev_close], None
         tp = (b["h"] + b["l"] + b["c"]) / 3
         pv, vv = pv + tp * b["v"], vv + b["v"]
+        d_hlc[0], d_hlc[1], d_hlc[2] = max(d_hlc[0], b["h"]), min(d_hlc[1], b["l"]), b["c"]
+        is_first = first is None and b["dt"].time() == SESSION_OPEN
+        if is_first:
+            first = {"o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"], "v": b["v"]}
         t_end = b["end"].time()
         if t_end <= dtime(10, 0):
             c10 = b["c"]                         # last close by 10:00 (first 30 minutes)
@@ -154,6 +166,9 @@ def add_indicators(bars: list[dict]) -> list[dict]:
                  dtrend=(prev_close > dsma) if (prev_close and dsma) else None,
                  f30=(c10 / prev_close - 1) if (c10 and prev_close and t_end > dtime(10, 0)) else None,
                  c1500=c15 if t_end > dtime(15, 0) else None,
+                 first=is_first, f5=first, datr=datr,
+                 f5_rvol=(first["v"] / (sum(first_vols[-14:]) / len(first_vols[-14:])))
+                 if first and len(first_vols) >= 5 and sum(first_vols[-14:]) else None,
                  orh={m: orng[m][0] for m, end in OR_ENDS.items() if m in orng and t_end > end},
                  orl={m: orng[m][1] for m, end in OR_ENDS.items() if m in orng and t_end > end},
                  bbl=mid[i] - 2 * sd if sd is not None else None, bbu=mid[i] + 2 * sd if sd is not None else None)
@@ -199,6 +214,7 @@ class Params:
     cooldown_min: int = 30
     daily_loss_halt: float = -0.02
     warmup_bars: int = 60
+    max_gross: float = 1.0          # total position value / equity (shorts and >1x need margin)
     costs: Costs = field(default_factory=Costs)
 
 
@@ -243,6 +259,7 @@ class Method:
     def check(self, b, sb=None) -> tuple[bool, str]:
         """Full entry decision for a completed bar `b`; `sb` is the SPY bar at the same time (or None)."""
         p, c = self.p, self.cfg
+        self._side = "long"                    # setup() may switch it to "short"
         if b["n"] < p.warmup_bars or b["atr"] is None or b["vsma"] is None or b["rsi"] is None:
             return False, "warming up"
         t = b["end"].time()
@@ -253,26 +270,46 @@ class Method:
         atrp = b["atr"] / b["c"]
         if not (0.0008 <= atrp <= 0.015):
             return False, f"ATR {atrp*100:.2f}% out of range"
-        if c["daily_trend"] and b["dtrend"] is False:
-            return False, "daily trend down (prev close < 20-day avg)"
-        if c["rel_strength"] and sb is not None and b["day_ret"] is not None and sb.get("day_ret") is not None \
-                and b["day_ret"] <= sb["day_ret"]:
-            return False, "weaker than SPY today"
-        ok, why = self.setup(b, sb)
+        ok, why = self.setup(b, sb)            # may set self._side = "short"
         if not ok:
             return False, why
+        long_ = self._side == "long"
+        if c["daily_trend"] and b["dtrend"] is (not long_):
+            return False, "daily trend down (prev close < 20-day avg)" if long_ else "daily trend up (no short)"
+        if c["rel_strength"] and sb is not None and b["day_ret"] is not None and sb.get("day_ret") is not None \
+                and ((b["day_ret"] <= sb["day_ret"]) if long_ else (b["day_ret"] >= sb["day_ret"])):
+            return False, "weaker than SPY today" if long_ else "stronger than SPY today (no short)"
         if c["min_target_bps"]:
-            stop, target = self.levels(b["c"], b)
-            if (target - b["c"]) / b["c"] * 1e4 < c["min_target_bps"]:
+            stop, target = self.levels_side(b["c"], b, self._side)
+            if abs(target - b["c"]) / b["c"] * 1e4 < c["min_target_bps"]:
                 return False, f"target < {c['min_target_bps']:.0f} bps"
         return True, "signal"
 
     allowed: dict | None = None   # optional {date: set(symbols)} — e.g. today's top picks
 
     def entry(self, b, sym=None):
+        return self.decide(b, sym) is not None
+
+    def decide(self, b, sym=None):
+        """'long' / 'short' when the completed bar `b` is an entry signal, else None."""
         if self.allowed is not None and sym not in self.allowed.get(b["day"], ()):
-            return False
-        return self.check(b, spy_bar_at(self.spy, b["end"]))[0]
+            return None
+        sb = spy_bar_at(self.spy, b["end"])
+        self._side = "long"
+        ok, _ = self.check(b, sb)
+        return self._side if ok else None
+
+    def order(self, b, side):
+        """How to enter on the next bars: ("market", None) | ("limit", px) | ("stop", trigger)."""
+        lim = self.limit_price(b)
+        if lim is None:
+            return ("market", None)
+        return ("limit", lim if side == "long" else b["c"] + self.cfg["limit_offset_atr"] * b["atr"])
+
+    def levels_side(self, entry, b, side):
+        if side == "long":
+            return self.levels(entry, b)
+        raise NotImplementedError(f"{self.key} has no short levels")
 
     def limit_price(self, b):
         """Limit for the next bar, or None for a market entry."""
@@ -281,11 +318,12 @@ class Method:
         return b["c"] - self.cfg["limit_offset_atr"] * b["atr"]
 
     def size(self, equity, cash, entry, stop):
-        p = self.p
-        if entry <= stop:
+        """Shares: risk_pct of equity at risk, capped per position and by `cash` (available notional)."""
+        p, d = self.p, abs(entry - stop)
+        if d <= 0:
             return 0
-        return max(0, int(math.floor(min(equity * p.risk_pct / (entry - stop), equity * p.max_notional_pct / entry,
-                                         cash / entry))))
+        return max(0, int(math.floor(min(equity * p.risk_pct / d, equity * p.max_notional_pct / entry,
+                                         max(0.0, cash) / entry))))
 
     def exit_signal(self, b, pos):
         if self.p.time_stop_min and b["end"] - pos["t0"] >= timedelta(minutes=self.p.time_stop_min):
@@ -329,7 +367,7 @@ class V3(Method):
 class ORB(Method):
     key, name, short = "orb", "ORB · opening-range breakout", "Opening range"
     DEFAULTS = {"rr": 2.0, "time_stop_min": 120, "max_entries_per_day": 1, "or_min": 30, "end": "12:00",
-                "vol_mult": 1.2, "stop": "mid"}
+                "vol_mult": 1.2, "stop": "mid", "shorts": False}
 
     def window_end(self):
         h, m = map(int, self.cfg["end"].split(":"))
@@ -343,22 +381,33 @@ class ORB(Method):
         rng = (hi - lo) / b["c"]
         if not (0.003 <= rng <= 0.03):
             return False, f"opening range {rng*100:.1f}% out of 0.3–3%"
-        if sb is not None and sb["c"] <= sb["vwap"]:
-            return False, "market filter: SPY below VWAP"
-        if not (b["c"] > hi and (b["prev_c"] or 0) <= hi):
-            return False, "no fresh breakout of range high"
-        if b["c"] <= b["vwap"]:
-            return False, "below VWAP"
         if b["v"] < c["vol_mult"] * b["vsma"]:
             return False, f"breakout volume < {c['vol_mult']}× avg"
-        return True, "signal"
+        if b["c"] > hi and (b["prev_c"] or 0) <= hi:
+            if sb is not None and sb["c"] <= sb["vwap"]:
+                return False, "market filter: SPY below VWAP"
+            if b["c"] <= b["vwap"]:
+                return False, "below VWAP"
+            return True, "signal"
+        if c["shorts"] and b["c"] < lo and (b["prev_c"] or 1e18) >= lo:
+            if sb is not None and sb["c"] >= sb["vwap"]:
+                return False, "market filter: SPY above VWAP (no short)"
+            if b["c"] >= b["vwap"]:
+                return False, "above VWAP (no short)"
+            self._side = "short"
+            return True, "signal"
+        return False, "no fresh breakout of the opening range"
 
     def levels(self, entry, b):
+        return self.levels_side(entry, b, "long")
+
+    def levels_side(self, entry, b, side):
         a, m = b["atr"], self.cfg["or_min"]
         hi, lo = b["orh"][m], b["orl"][m]
-        ref = (hi + lo) / 2 if self.cfg["stop"] == "mid" else lo
-        d = min(max(entry - ref, 0.5 * a), 1.5 * a if self.cfg["stop"] == "mid" else 3 * a)
-        return entry - d, entry + self.p.rr * d
+        mid = (hi + lo) / 2
+        ref = mid if self.cfg["stop"] == "mid" else (lo if side == "long" else hi)
+        d = min(max(abs(entry - ref), 0.5 * a), 1.5 * a if self.cfg["stop"] == "mid" else 3 * a)
+        return (entry - d, entry + self.p.rr * d) if side == "long" else (entry + d, entry - self.p.rr * d)
 
 
 class MeanReversion(Method):
@@ -445,7 +494,61 @@ class LateMomentum(Method):
         return entry - self.cfg["stop_atr"] * a, entry + 10 * a     # wide target: the plan is to exit at the close
 
 
-METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2, LateMomentum)}
+class StocksInPlayORB(Method):
+    """5-minute opening-range breakout on "stocks in play" (Zarattini, Barbon & Aziz, 2024): each day trade only the
+    stocks whose first 5-minute volume is unusually high versus their last 14 days; go in the direction of that
+    first candle with a stop-entry at its high (long) or low (short); stop at a fraction of the 14-day daily ATR;
+    hold to the close. Use `in_play(series)` as `allowed` to pick the day's top-N by relative opening volume."""
+    key, name, short = "sip", "SIP · 5-min ORB on stocks in play", "Stocks in play"
+    DEFAULTS = {"top": 10, "rvol_min": 1.0, "stop_datr": 0.10, "rr": 0.0, "shorts": True, "spy_align": False,
+                "max_entries_per_day": 1}
+
+    def default_params(self):
+        return Params(entry_start=dtime(9, 35), entry_end=dtime(9, 35), flatten_at=dtime(16, 0), time_stop_min=0,
+                      max_entries_per_day=1, max_positions=10, max_notional_pct=0.25, risk_pct=0.01, max_gross=1.0)
+
+    def check(self, b, sb=None):
+        c = self.cfg
+        if not b.get("first"):
+            return False, "not the opening 5-minute bar"
+        if b.get("datr") is None or b.get("f5_rvol") is None:
+            return False, "warming up"
+        if b["f5_rvol"] < c["rvol_min"]:
+            return False, f"opening volume {b['f5_rvol']:.1f}× < {c['rvol_min']}×"
+        d = (b["c"] > b["o"]) - (b["c"] < b["o"])
+        if d == 0:
+            return False, "flat opening candle"
+        if d < 0 and not c["shorts"]:
+            return False, "bearish opening candle (long-only)"
+        if c["spy_align"] and sb is not None and sb.get("f5"):
+            if ((sb["f5"]["c"] > sb["f5"]["o"]) - (sb["f5"]["c"] < sb["f5"]["o"])) != d:
+                return False, "against SPY's opening candle"
+        self._side = "long" if d > 0 else "short"
+        return True, "signal"
+
+    def order(self, b, side):
+        return ("stop", b["h"] if side == "long" else b["l"])
+
+    def levels(self, entry, b):
+        return self.levels_side(entry, b, "long")
+
+    def levels_side(self, entry, b, side):
+        d = self.cfg["stop_datr"] * b["datr"]
+        far = self.cfg["rr"] * d if self.cfg["rr"] else 100 * d      # rr = 0: no target, exit at the close
+        return (entry - d, entry + far) if side == "long" else (entry + d, entry - far)
+
+
+def in_play(series: dict, top: int = 10, rvol_min: float = 0.0) -> dict:
+    """{day: set(symbols)}: the `top` symbols by relative opening-bar volume that day (known at 9:35)."""
+    by_day = {}
+    for s, bars in series.items():
+        for b in bars:
+            if b.get("first") and b.get("f5_rvol") is not None and b["f5_rvol"] >= rvol_min:
+                by_day.setdefault(b["day"], []).append((b["f5_rvol"], s))
+    return {d: {s for _, s in sorted(rows, reverse=True)[:top]} for d, rows in by_day.items()}
+
+
+METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2, LateMomentum, StocksInPlayORB)}
 LIVE_METHODS = ("v3", "orb", "mr", "ldm")
 # Improved settings per method, chosen by research.py on the first 2/3 of the year (Dec 24 2025 – Aug 20 2026)
 # by in-sample Sharpe after costs, then checked on the unseen last 1/3 (Aug 21 – Dec 18 2026).
@@ -473,8 +576,11 @@ def make(key, spy=None, improved=True, **override):
 # ================================================================ engine
 def simulate(series: dict[str, list[dict]], strat: Method, capital: float = 100_000.0,
              days: tuple | None = None) -> dict:
-    """Portfolio-level, event-driven simulation over all symbols' bars, with full costs.
-    `days=(first, last)` restricts trading to that date range (indicators still use the full history)."""
+    """Portfolio-level, event-driven simulation over all symbols' bars, long and short, with full costs.
+    `days=(first, last)` restricts trading to that date range (indicators still use the full history).
+    Entries: market (next open), limit (next bar must trade through) or stop (any later bar that day reaches the
+    trigger; fills at the trigger or a worse open). Exits: stop (market) / target (limit) on each bar's range,
+    stop assumed first; time / signal exits at the next open; intraday methods flat at the day's last close."""
     p, cm = strat.p, strat.p.costs
     at = {}
     for s, bars in series.items():
@@ -488,38 +594,52 @@ def simulate(series: dict[str, list[dict]], strat: Method, capital: float = 100_
     day, day_eq, halted, entries, cool = None, capital, False, {}, {}
     tot = {"impact": 0.0, "fees": 0.0}
     n_limit_missed = 0
+    sign = lambda q: 1 if q["side"] == "long" else -1
 
     def equity():
-        return cash + sum(q["qty"] * last.get(s, q["ref_in"]) for s, q in pos.items())
+        return cash + sum(sign(q) * q["qty"] * last.get(s, q["ref_in"]) for s, q in pos.items())
 
-    def buy(s, ref, b, sig, limit):
+    def gross():
+        return sum(q["qty"] * last.get(s, q["ref_in"]) for s, q in pos.items())
+
+    def open_pos(s, ref, b, sig, side, passive):
         nonlocal cash
-        px = cm.buy_px(ref, limit)
-        stop, target = strat.levels(px, sig)
-        qty = strat.size(equity(), cash, px, stop)
-        if qty <= 0 or qty * px > cash or not (stop < px < target):
+        px = cm.buy_px(ref, passive) if side == "long" else cm.sell_px(ref, passive)
+        stop, target = strat.levels_side(px, sig, side)
+        if not ((stop < px < target) if side == "long" else (target < px < stop)):
             return
-        fee = cm.fees(qty, px, False)
-        cash -= qty * px + fee
-        tot["impact"] += qty * (px - ref)
+        eq = equity()
+        room = cash if (side == "long" and p.max_gross <= 1) else eq * p.max_gross - gross()
+        qty = strat.size(eq, room, px, stop)
+        if qty <= 0:
+            return
+        fee = cm.fees(qty, px, side == "short")          # a short sale pays the SEC/FINRA sell-side fees
+        cash += (-qty * px if side == "long" else qty * px) - fee
+        tot["impact"] += qty * abs(px - ref)
         tot["fees"] += fee
-        pos[s] = {"qty": qty, "entry": px, "ref_in": ref, "stop": stop, "target": target, "t0": b["dt"], "fee_in": fee}
+        pos[s] = {"side": side, "qty": qty, "entry": px, "ref_in": ref, "stop": stop, "target": target,
+                  "t0": b["dt"], "fee_in": fee}
         entries[s] = entries.get(s, 0) + 1
 
-    def sell(s, ref, t, reason, limit=False):
+    def close_pos(s, ref, t, reason, passive=False):
         nonlocal cash
         q = pos.pop(s)
-        px = cm.sell_px(ref, limit)
-        fee = cm.fees(q["qty"], px, True)
-        cash += q["qty"] * px - fee
-        tot["impact"] += q["qty"] * (ref - px)
+        if q["side"] == "long":
+            px = cm.sell_px(ref, passive)
+            fee = cm.fees(q["qty"], px, True)
+            cash += q["qty"] * px - fee
+            gross_, net = (ref - q["ref_in"]) * q["qty"], (px - q["entry"]) * q["qty"] - fee - q["fee_in"]
+        else:
+            px = cm.buy_px(ref, passive)
+            fee = cm.fees(q["qty"], px, False)
+            cash -= q["qty"] * px + fee
+            gross_, net = (q["ref_in"] - ref) * q["qty"], (q["entry"] - px) * q["qty"] - fee - q["fee_in"]
+        tot["impact"] += q["qty"] * abs(ref - px)
         tot["fees"] += fee
-        gross = (ref - q["ref_in"]) * q["qty"]
-        net = (px - q["entry"]) * q["qty"] - fee - q["fee_in"]
-        risk = (q["entry"] - q["stop"]) * q["qty"]
-        trades.append({"sym": s, "t0": q["t0"].isoformat(), "t1": t.isoformat(), "entry": q["entry"], "exit": px,
-                       "qty": q["qty"], "gross": gross, "pnl": net, "cost": gross - net,
-                       "r": net / risk if risk > 0 else None, "reason": reason})
+        risk = abs(q["entry"] - q["stop"]) * q["qty"]
+        trades.append({"sym": s, "side": q["side"], "t0": q["t0"].isoformat(), "t1": t.isoformat(),
+                       "entry": q["entry"], "exit": px, "qty": q["qty"], "gross": gross_, "pnl": net,
+                       "cost": gross_ - net, "r": net / risk if risk > 0 else None, "reason": reason})
         if reason == "stop":
             cool[s] = t + timedelta(minutes=p.cooldown_min)
 
@@ -530,23 +650,39 @@ def simulate(series: dict[str, list[dict]], strat: Method, capital: float = 100_
             day, day_eq, halted, entries = dt.date(), equity(), False, {}
         for s, b in at[dt]:
             if s in pend_out and s in pos:
-                sell(s, b["o"], b["dt"], pend_out[s])
+                close_pos(s, b["o"], b["dt"], pend_out[s])
             pend_out.pop(s, None)
             if s in pend_in:
-                sig, lim = pend_in.pop(s)
-                if s not in pos and len(pos) < p.max_positions and sig["day"] == b["day"]:
-                    if lim is None:
-                        buy(s, b["o"], b, sig, False)
-                    elif b["l"] < lim:                       # strictly traded through the limit
-                        buy(s, min(b["o"], lim), b, sig, True)
+                sig, side, (kind, px) = pend_in[s]
+                if sig["day"] != b["day"] or s in pos:
+                    pend_in.pop(s)
+                elif len(pos) >= p.max_positions:
+                    if kind != "stop":
+                        pend_in.pop(s)
+                elif kind == "market":
+                    pend_in.pop(s)
+                    open_pos(s, b["o"], b, sig, side, False)
+                elif kind == "limit":
+                    pend_in.pop(s)
+                    if (b["l"] < px) if side == "long" else (b["h"] > px):   # strictly traded through
+                        open_pos(s, min(b["o"], px) if side == "long" else max(b["o"], px), b, sig, side, True)
                     else:
                         n_limit_missed += 1
+                elif (b["h"] >= px) if side == "long" else (b["l"] <= px):   # stop entry triggered
+                    pend_in.pop(s)
+                    open_pos(s, max(b["o"], px) if side == "long" else min(b["o"], px), b, sig, side, False)
             if s in pos:
                 q = pos[s]
-                if b["l"] <= q["stop"]:
-                    sell(s, min(b["o"], q["stop"]), b["end"], "stop")
-                elif b["h"] >= q["target"]:
-                    sell(s, max(b["o"], q["target"]), b["end"], "target", limit=True)
+                if q["side"] == "long":
+                    if b["l"] <= q["stop"]:
+                        close_pos(s, min(b["o"], q["stop"]), b["end"], "stop")
+                    elif b["h"] >= q["target"]:
+                        close_pos(s, max(b["o"], q["target"]), b["end"], "target", passive=True)
+                else:
+                    if b["h"] >= q["stop"]:
+                        close_pos(s, max(b["o"], q["stop"]), b["end"], "stop")
+                    elif b["l"] <= q["target"]:
+                        close_pos(s, min(b["o"], q["target"]), b["end"], "target", passive=True)
             last[s] = b["c"]
         if not halted and equity() <= day_eq * (1 + p.daily_loss_halt):
             halted = True
@@ -554,14 +690,18 @@ def simulate(series: dict[str, list[dict]], strat: Method, capital: float = 100_
             if s in pos:
                 why = strat.exit_signal(b, pos[s])
                 if strat.flatten and b["last_of_day"]:
-                    sell(s, b["c"], b["end"], "eod")
+                    close_pos(s, b["c"], b["end"], "eod")
                 elif why:
                     pend_out[s] = why
-            elif (not halted and not b["last_of_day"] and entries.get(s, 0) < p.max_entries_per_day
-                  and cool.get(s, b["end"]) <= b["end"] and strat.entry(b, s)):
-                pend_in[s] = (b, strat.limit_price(b))
+            elif b["last_of_day"]:
+                pend_in.pop(s, None)
+            elif (s not in pend_in and not halted and entries.get(s, 0) < p.max_entries_per_day
+                  and cool.get(s, b["end"]) <= b["end"]):
+                side = strat.decide(b, s)
+                if side:
+                    pend_in[s] = (b, side, strat.order(b, side))
     for s in list(pos):
-        sell(s, last[s], datetime.now(ET), "end of test")
+        close_pos(s, last[s], datetime.now(ET), "end of test")
     if day is not None:
         curve.append((day.isoformat(), equity()))
     return {"trades": trades, "curve": curve, "capital": capital, "costs": tot, "limit_missed": n_limit_missed}

@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks]
+        options: [swing, intraday, both, picks, sip]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -24,3 +24,5 @@ jobs:
         run: python research.py
       - if: inputs.mode == 'picks'
         run: python research.py --picks
+      - if: inputs.mode == 'sip'
+        run: python research.py --sip

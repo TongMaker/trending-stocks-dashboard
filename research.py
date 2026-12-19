@@ -291,6 +291,76 @@ def main_picks():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+SIP_VARIANTS = {   # (method cfg, in_play top, in_play min relative volume)
+    "base: top10 · long+short · stop 10% dATR · to close": ({}, 10, 0.0),
+    "long-only": ({"shorts": False}, 10, 0.0),
+    "top 5": ({}, 5, 0.0),
+    "top 20": ({}, 20, 0.0),
+    "rel. volume ≥ 1.5×": ({}, 10, 1.5),
+    "stop 5% dATR": ({"stop_datr": 0.05}, 10, 0.0),
+    "stop 20% dATR": ({"stop_datr": 0.20}, 10, 0.0),
+    "2R target": ({"rr": 2.0}, 10, 0.0),
+    "with SPY's opening candle": ({"spy_align": True}, 10, 0.0),
+}
+
+
+def main_sip():
+    """New intraday candidates on the 40-stock universe: stocks-in-play 5-min ORB and ORB with shorts."""
+    import picks as P
+    from datetime import date
+    t0 = time.time()
+    IS = tuple(date.fromisoformat(x) for x in S.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in S.SPLIT["oos"])
+    raw5 = A.bars(P.UNIVERSE + ["SPY"], "5Min", (datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc)
+                                                 - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    series = {}
+    for s_ in list(raw5):
+        series[s_] = S.add_indicators(S.to_bars(raw5.pop(s_), 5))
+    spy = series.pop("SPY")
+    print(f"5-min bars {sum(len(v) for v in series.values()):,} | {len(series)} symbols | {time.time()-t0:.0f}s")
+    rows = []
+
+    def emit(method, variant, make):
+        r = {"method": method, "variant": variant, "cfg": {}}
+        for label, span in (("is", IS), ("oos", OOS)):
+            res = S.simulate(series, make(), 100_000.0, days=span)
+            r[label] = slim(S.metrics(res))
+            sides = {}
+            for t in res["trades"]:
+                sides[t.get("side", "long")] = sides.get(t.get("side", "long"), 0) + 1
+            r[label]["sides"] = sides
+        rows.append(r)
+        print("RESULT " + json.dumps(r, default=str))
+        print(f"== {method} {variant}: IS {r['is']['total_return']*100:+.2f}% (Sharpe {r['is']['sharpe']}, {r['is']['trades']} tr) "
+              f"| OOS {r['oos']['total_return']*100:+.2f}% (Sharpe {r['oos']['sharpe']}, {r['oos']['trades']} tr)")
+
+    for name, (cfg, top, rmin) in SIP_VARIANTS.items():
+        allowed = S.in_play(series, top=top, rvol_min=rmin)
+
+        def mk(cfg=cfg, allowed=allowed):
+            m = S.StocksInPlayORB(spy, **cfg)
+            m.allowed = allowed
+            return m
+        emit("sip", name, mk)
+    basket = set(BASKET)
+    days_all = {b["day"] for b in spy}
+    emit("orb", "live: improved, basket10", lambda: _with(S.make("orb", spy), {d: basket for d in days_all}))
+    emit("orb", "improved + shorts, basket10", lambda: _with(S.make("orb", spy, shorts=True), {d: basket for d in days_all}))
+    emit("orb", "improved + shorts, all 40", lambda: S.make("orb", spy, shorts=True))
+    emit("orb", "original + shorts, all 40", lambda: S.make("orb", spy, improved=False, shorts=True))
+    pool = [r for r in rows if r["is"]["trades"] >= MIN_TRADES and r["is"]["sharpe"] is not None]
+    win = max(pool, key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"]))
+    print(f"BEST intraday (new candidates + live): {win['method']} '{win['variant']}' | IS {win['is']['total_return']*100:+.2f}% "
+          f"Sharpe {win['is']['sharpe']} | OOS {win['oos']['total_return']*100:+.2f}% Sharpe {win['oos']['sharpe']}")
+    print(f"done in {time.time()-t0:.0f}s")
+
+
+def _with(m, allowed):
+    m.allowed = allowed
+    return m
+
+
 if __name__ == "__main__":
     import sys
-    main_picks() if "--picks" in sys.argv else main_swing() if "--swing" in sys.argv else main()
+    (main_picks() if "--picks" in sys.argv else main_swing() if "--swing" in sys.argv
+     else main_sip() if "--sip" in sys.argv else main())
