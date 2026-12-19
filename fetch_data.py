@@ -152,6 +152,9 @@ def collect():
     payload["fundamentals"] = fundamentals.get([s["sym"] for s in stocks], prev.get("fundamentals"),
                                                today=datetime.now(ET).date().isoformat())
     payload["fundamentals_enabled"] = bool(os.environ.get("FINNHUB_API_KEY"))
+    f = payload["fundamentals"]
+    print(f"fundamentals: key {'set' if payload['fundamentals_enabled'] else 'MISSING'} | {len(f)} symbols | "
+          f"with P/E {sum(1 for v in f.values() if v.get('pe') is not None)} | ETFs {sum(1 for v in f.values() if v.get('etf'))}")
     for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json"), ("swing_bot", "swing_bot.json")):  # written by trader.py / backtest.py
         if os.path.exists(fname):
             with open(fname) as fh:

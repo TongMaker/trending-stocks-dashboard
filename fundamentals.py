@@ -84,7 +84,7 @@ def get(symbols, cache: dict | None = None, today: str | None = None, budget_s: 
         try:
             out[s] = one(s, today)
         except Exception as e:
-            print("fundamentals failed for", s, e)
+            print("fundamentals failed for", s, str(e)[:120])
             if c:
                 out[s] = c
     return out
