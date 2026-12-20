@@ -14,6 +14,7 @@ Split dates: `strategy.SPLIT` (IS Dec 24 2025 – Aug 20 2026, OOS Aug 21 – De
 | `both` | intraday + swing | |
 | `picks` | picks lists vs universe/SPY + hit rates; bots limited to picks | `main_picks()` |
 | `sip` | stocks-in-play ORB variants, ORB with shorts vs live ORB (40 stocks, 5-min, ~5 min run) | `SIP_VARIANTS` |
+| `blend` | best daily model: fixed and trailing-winner mixes of the six daily methods (~1 min) | `blend.RULES` |
 
 1. **Declare variants first** (≈5–10 per method, meaningful, no wide sweeps).
 2. `python3 -I tests/run.py`; commit; push.
@@ -23,7 +24,7 @@ Split dates: `strategy.SPLIT` (IS Dec 24 2025 – Aug 20 2026, OOS Aug 21 – De
      -f ref=main -f "inputs[mode]=swing"
    sleep 120; python3 -I tools/run_log.py research.yml --table      # or --grep '^== |BEST'
    ```
-   `== <method>: chosen …` and `BEST …` lines are the rule-based picks (best IS Sharpe after costs with the
+   `== <method>: chosen …` and `BEST …` lines (blend: `* ` marks the chosen rule) are the rule-based picks (best IS Sharpe after costs with the
    minimum trades: 30 intraday, 15 trend/pullback, 10 rotation, 5 TOM).
 4. **Adopt only the in-sample pick** — never by looking at OOS. Update `IMPROVED` / `SWING_IMPROVED` (+ labels)
    and the comment block above them with IS and OOS numbers; bump `backtest.VERSION`.

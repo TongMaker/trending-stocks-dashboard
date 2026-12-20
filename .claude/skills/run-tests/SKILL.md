@@ -5,7 +5,7 @@ description: Run and extend the offline test suite (engines, every method, both 
 # Run tests
 
 ```bash
-python3 -I tests/run.py            # all 21 tests (~35 s, no network, no keys)
+python3 -I tests/run.py            # all 26 tests (~35 s, no network, no keys)
 python3 -I tests/run.py -k swing   # subset by test-function name
 python3 -m pytest tests -q         # same tests under pytest; CI runs tests/run.py on push and PRs
 ```
@@ -22,6 +22,8 @@ Coverage
 - `test_traders.py` — intraday bot vs in-memory broker (entry, no duplicate, time stop, 15:50 flatten, never
   touches unmanaged positions, stale limit cancel); swing bot: TOM over 3 months with holidays (once per day;
   Jan 1 → sells Jan 7); **two daily methods** (tom + picks) with separate books, no shared symbols, sizing.
+- `test_blend.py` — best daily model: fixed weights reproduce a method, switching is charged, weights use only
+  past returns, IS/OOS windows re-base. `test_traders.py` also checks the defaults (TOM, 90%).
 - `test_render.py` — single `__DATA__` placeholder; `</script>` escaping.
 
 Engine changes: before/after regression — run the old `strategy.py` (`git show HEAD:strategy.py`) and the new one
