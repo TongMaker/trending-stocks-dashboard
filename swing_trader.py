@@ -9,7 +9,7 @@ not open are never touched. It uses SWING_ALLOC (default 50%) of account equity;
 
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED,
      SWING_STRATEGY  comma-separated daily methods (default "tom,picks"), each with its own tagged orders,
-     SWING_ALLOC     share of account equity per method (default 1/3; the intraday bot uses INTRADAY_ALLOC).
+     SWING_ALLOC     share of account equity per method (default 0.45; the intraday bot uses INTRADAY_ALLOC, default 0.10).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ TAG, XTAG = "sw-", "swx-"
 KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "tom,picks").lower().split(",") if k.strip() in W.SWING] or ["tom"]
 MS = {k: W.make(k) for k in KEYS}
 KEY, M = KEYS[0], MS[KEYS[0]]          # backwards-compatible names
-ALLOC = float(os.environ.get("SWING_ALLOC") or 1 / 3)
+ALLOC = float(os.environ.get("SWING_ALLOC") or 0.45)
 ACTIONS: list[dict] = []
 
 

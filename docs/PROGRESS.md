@@ -1,9 +1,9 @@
 # Progress log
 
 ## Current state (2026-12-19)
-- **Live (paper, one third each):** intraday **ORB** with trend + relative-strength filters (`BOT_STRATEGY=orb`),
-  daily **turn-of-the-month on SPY** (buy at the open of a month's last session, sell at the open of session 4;
-  first trade Dec 31, 2026 → Jan 7, 2027), and daily **swing-picks momentum** (top 10 of the Swing list, weekly).
+- **Live (paper):** 10% intraday **ORB** with trend + relative-strength filters (`BOT_STRATEGY=orb`),
+  45% daily **turn-of-the-month on SPY** (buy at the open of a month's last session, sell at the open of session 4;
+  first trade Dec 31, 2026 → Jan 7, 2027), and 45% daily **swing-picks momentum** (top 10 of the Swing list, weekly).
   `SWING_STRATEGY=tom,picks`.
 - **Market tab:** lists Active / Day picks / Swing / Position, pick scores with a "why" breakdown, and company
   fundamentals from Finnhub (needs repository secret `FINNHUB_API_KEY`).
@@ -30,6 +30,7 @@
 | 12 | Top-picks lists (day / swing / position), fundamentals panel, picks research | swing list works OOS; day list does not; bots on picks lists do not improve |
 | 13 | Swing-picks momentum as a third paper method; accounts split in thirds | added on request; TOM stays the rule-based best daily method |
 | 14 | Intraday engine: shorts, stop entries, exposure cap; stocks-in-play 5-min ORB; ORB with shorts | nothing beats live ORB in-sample; see below |
+| 15 | Capital re-weighted to the methods that held up: intraday 10%, TOM 45%, swing picks 45% | intraday kept as a small live test |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

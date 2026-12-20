@@ -1,8 +1,8 @@
 # Market Pulse — trending-stocks dashboard + Alpaca paper-trading bots
 
 Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, rebuilt by GitHub Actions every 10 min in
-market hours. **Paper-only** bots share the Alpaca account in thirds: intraday ORB, daily turn-of-the-month,
-and daily swing-picks momentum.
+market hours. **Paper-only** bots share the Alpaca account: intraday ORB 10% (`INTRADAY_ALLOC`), daily
+turn-of-the-month 45% and daily swing-picks momentum 45% (`SWING_ALLOC`, per daily method).
 History, results and decisions: `docs/PROGRESS.md` (read its "Current state" first — not the whole file).
 
 ## Flow (`.github/workflows/update.yml`)
