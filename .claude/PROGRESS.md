@@ -5,7 +5,7 @@
   relative-strength filters (`BOT_STRATEGY=orb`) and 90% daily **best model = turn-of-the-month on SPY** (buy at the
   open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
   Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
-  A repository variable `SWING_STRATEGY` would override the default (verified: none set — Space shows TOM 90%).
+  A repository variable `SWING_STRATEGY` would override the default (checked Dec 20: the Space shows TOM 90%, so it is empty or `tom`).
 - **Dashboard:** Market tab (Active / Day / Swing / Position lists, 1D–1Y, pick scores + "why", Finnhub
   fundamentals) and Paper-trading tab (intraday bot, daily bot, intraday + daily backtests, walk-forward checks).
 - **Evidence (1 year, all costs):** TOM +10.3% net, max DD −2.5%, OOS +2.8% (SPY −4.6%). Swing picks +9.7%
