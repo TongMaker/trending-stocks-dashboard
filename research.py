@@ -360,7 +360,56 @@ def _with(m, allowed):
     return m
 
 
+def main_blend():
+    """Best daily model: which way of spreading the daily capital across the daily methods holds up?"""
+    import blend as B
+    import picks as P
+    import swing as W
+    from datetime import date
+    t0 = time.time()
+    IS = tuple(date.fromisoformat(x) for x in S.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in S.SPLIT["oos"])
+    start = datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc) - timedelta(days=560)
+    raw = A.bars(sorted(set(W.UNIVERSE) | set(P.UNIVERSE)), "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+    series = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    W.add_ranks(series)
+    P.annotate_ranks(series, "swing")
+    sessions = sorted(b["d"] for b in series["SPY"])
+    # methods start trading one 6-month lookback (+ a margin) before the in-sample start
+    warm = [d for d in sessions if d < IS[0]][-(B.LOOKBACK_MAX + 10)]
+    end = min(OOS[1], sessions[-1])
+    results = {k: W.simulate(series, W.make(k), 100_000.0, days=(warm, end)) for k in B.POOL}
+    print(f"daily bars for {len(series)} symbols from {sessions[0]} | methods from {warm} | IS {IS[0]}→{IS[1]} | "
+          f"OOS {OOS[0]}→{OOS[1]} | {time.time()-t0:.0f}s")
+    for k, r in results.items():
+        for label, span in (("is", IS), ("oos", OOS)):
+            m = S.metrics(B.window(B.blend(results, {"kind": "fixed", "w": {k: 1.0}}, sessions, warm, end), *span))
+            print(f"  method {k:9s} {label}: {m['total_return']*100:+6.2f}%  Sharpe {m['sharpe'] or 0:5.2f}")
+    rows = []
+    for name, rule in B.RULES.items():
+        full = B.blend(results, rule, sessions, warm, end)
+        r = {"method": "blend", "variant": name, "cfg": rule}
+        for label, span in (("is", IS), ("oos", OOS)):
+            r[label] = slim(S.metrics(B.window(full, *span)))
+        r["months"] = [{"m": t["t0"][:7], "w": {k: round(v, 2) for k, v in t["weights"].items()},
+                        "r": round(t["pnl"] / t["e0"], 4)} for t in full["trades"] if t["t0"] >= IS[0].isoformat()]
+        rows.append(r)
+        print("RESULT " + json.dumps(r, default=str))
+    ok = [r for r in rows if r["is"]["sharpe"] is not None]
+    win = max(ok, key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"]))
+    for r in rows:
+        print(f"{'*' if r is win else ' '} {r['variant']:34s} IS {r['is']['total_return']*100:+6.2f}% "
+              f"Sharpe {r['is']['sharpe'] or 0:5.2f} DD {r['is']['max_drawdown']*100:6.2f}% | OOS "
+              f"{r['oos']['total_return']*100:+6.2f}% Sharpe {r['oos']['sharpe'] or 0:5.2f} DD {r['oos']['max_drawdown']*100:6.2f}%")
+    print(f"BEST blend: '{win['variant']}' | IS net {win['is']['total_return']*100:+.2f}% Sharpe {win['is']['sharpe']:.2f}"
+          f" | OOS net {win['oos']['total_return']*100:+.2f}% Sharpe {win['oos']['sharpe']}")
+    for label, span in (("is", IS), ("oos", OOS)):
+        print(f"SPY buy&hold {label}: {S.metrics(W.buy_and_hold(series, 'SPY', 100_000.0, days=span))['total_return']*100:+.2f}%")
+    print("SUMMARY " + json.dumps({"best": win, "rows": rows}, default=str))
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 if __name__ == "__main__":
     import sys
     (main_picks() if "--picks" in sys.argv else main_swing() if "--swing" in sys.argv
-     else main_sip() if "--sip" in sys.argv else main())
+     else main_sip() if "--sip" in sys.argv else main_blend() if "--blend" in sys.argv else main())
