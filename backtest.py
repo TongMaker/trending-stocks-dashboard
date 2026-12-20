@@ -22,7 +22,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 7  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 8  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -194,7 +194,7 @@ if __name__ == "__main__":
         except Exception as e:
             print("picks backtest failed:", e)
         try:
-            bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "tom,picks").strip().lower())
+            bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "tom").strip().lower())
         except Exception as e:
             print("swing backtest failed:", e)
     with open("backtest.json", "w") as fh:

@@ -1,13 +1,13 @@
 # Market Pulse — trending-stocks dashboard + Alpaca paper-trading bots
 
 Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, rebuilt by GitHub Actions every 10 min in
-market hours. **Paper-only** bots share the Alpaca account: intraday ORB 10% (`INTRADAY_ALLOC`), daily
-turn-of-the-month 45% and daily swing-picks momentum 45% (`SWING_ALLOC`, per daily method).
+market hours. **Paper-only** bots share the Alpaca account: intraday ORB 10% (`INTRADAY_ALLOC`) and the best daily model,
+turn-of-the-month on SPY, 90% (`SWING_ALLOC` per daily method; default = the rest split evenly).
 History, results and decisions: `.claude/PROGRESS.md` (read its "Current state" first — not the whole file).
 
 ## Flow (`.github/workflows/update.yml`)
 `picks.py` (top-picks lists → picks.json) → `trader.py` (intraday tick → bot.json) → `swing_trader.py` (daily tick,
-methods in `SWING_STRATEGY`, default `tom,picks` → swing_bot.json) →
+methods in `SWING_STRATEGY`, default `tom` → swing_bot.json) →
 `backtest.py --if-stale` (once/day → backtest.json) → `fetch_data.py` (market data, picks' stocks, Finnhub
 fundamentals cached daily, the JSONs → `render.py` → uploads index.html + data.json to the Space).
 
@@ -19,7 +19,8 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 | picks.py | day/swing/position pick scores (prev close only), list backtest + hit rates | `UNIVERSE`, `PERIODS`, `rank`, `evaluate`, `annotate_ranks`, `allowed_by_day` |
 | fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
 | trader.py / swing_trader.py | live paper ticks (stateless, read own tagged orders) | tags `mp3-`/`mp3x-` and `sw-`/`swx-` |
-| research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS` |
+| research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
+| blend.py | best daily model: fixed / trailing-performance mixes of the daily methods | `RULES`, `blend`, `weights` |
 | backtest.py | daily full-cost backtest for the dashboard | `VERSION` (bump when rules/format change) |
 | alpaca_api.py | stdlib REST client; trading hard-wired to the PAPER endpoint | `trade`, `bars` |
 | templates/dashboard.html | whole UI (~950 lines) — grep, don't read | `renderBT`, `renderBot`, `renderSwingBot`, `renderLists`, `renderFund`, `renderWhy`, `METHOD_INFO`, `lineChart` |

@@ -291,6 +291,18 @@ SWING = {m.key: m for m in (Trend, Pullback, Regime, Rotation, TurnOfMonth, Pick
 #   pullback 5d    +13.09%       -4.22%
 #   regime 100d     +7.96%       -3.81%
 #   SPY buy & hold +11.31%       -4.55%
+#
+# Best daily model (research.py --blend, Dec 20 2026): ten pre-declared ways to spread the daily capital across
+# these methods — fixed mixes and monthly "best recent performer" selectors (trailing 3/6-month Sharpe), with the
+# methods traded exactly as above. Chosen by in-sample Sharpe; TOM alone won and is the only one positive OOS:
+#                                   in-sample (Sharpe)   out-of-sample (Sharpe)
+#   tom only                  <-     +7.33% (2.15)         +2.76% (1.68)     live daily model (90% of the account)
+#   tom 50 + picks 50 (previous)    +10.05% (1.51)         -0.77% (-0.29)
+#   picks only                      +12.38% (1.06)         -4.27% (-0.95)
+#   equal weight, all six           +11.85% (1.71)         -3.51% (-1.28)
+#   best 2 by 3-month Sharpe        +11.40% (1.26)         -0.08% (0.00)
+#   best 1 by 3-month Sharpe         +1.45% (0.22)         -3.73% (-0.99)
+# Picking the recent winner does not help here (the methods' good and bad stretches do not persist month to month).
 SWING_IMPROVED: dict[str, dict] = {"trend": {"regime": True}, "pullback": {"max_days": 5}, "regime": {"ma": 100},
                                    "rotation": {"top": 4}, "tom": {}, "picks": {}}
 SWING_LABEL: dict[str, str] = {"trend": "longs only while SPY > 200-day average",

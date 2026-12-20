@@ -1,14 +1,16 @@
 # Progress log
 
 ## Current state (2026-12-20)
-- **Live (paper):** 10% intraday **ORB** with trend + relative-strength filters (`BOT_STRATEGY=orb`),
-  45% daily **turn-of-the-month on SPY** (buy at the open of a month's last session, sell at the open of session 4;
-  first trade Dec 31, 2026 → Jan 7, 2027) and 45% daily **swing-picks momentum** (top 10 of the Swing list,
-  weekly). `SWING_STRATEGY=tom,picks`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC=0.45` (per daily method).
+- **Live (paper), on merge of branch `claude/fervent-hypatia-3atoo1`:** 10% intraday **ORB** with trend +
+  relative-strength filters (`BOT_STRATEGY=orb`) and 90% daily **best model = turn-of-the-month on SPY** (buy at the
+  open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
+  Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
+  A repository variable `SWING_STRATEGY` overrides the default — it must be empty or `tom`.
 - **Dashboard:** Market tab (Active / Day / Swing / Position lists, 1D–1Y, pick scores + "why", Finnhub
   fundamentals) and Paper-trading tab (intraday bot, daily bot, intraday + daily backtests, walk-forward checks).
-- **Evidence (1 year, all costs):** TOM +10.3% net, max DD −2.5%, OOS +2.8% (SPY −4.6%). Swing picks +9.7%,
-  OOS +4–5%. Intraday ORB +0.9%, OOS −0.2%; no intraday method beats costs reliably on 5-min IEX data.
+- **Evidence (1 year, all costs):** TOM +10.3% net, max DD −2.5%, OOS +2.8% (SPY −4.6%). Swing picks +9.7%
+  but OOS −4.3% when traded as the bot trades it (weekly, buffer 5); the +4–5% OOS came from picks.evaluate's simpler
+  rebalance. Intraday ORB +0.9%, OOS −0.2%; no intraday method beats costs reliably on 5-min IEX data.
 - **Open items:** small samples (TOM ~12 trades/yr); IEX-only data (a fair test of tight-stop intraday methods
   needs 1-min SIP data); GitHub cron can run late.
 
@@ -31,6 +33,7 @@
 | 14 | Intraday engine: shorts, stop entries, exposure cap; stocks-in-play 5-min ORB; ORB with shorts | nothing beats live ORB in-sample; see below |
 | 15 | Capital re-weighted to the methods that held up: intraday 10%, TOM 45%, swing picks 45% | intraday kept as a small live test |
 | 16 | Progress log moved to `.claude/PROGRESS.md`; skills updated (+ progress-log skill) | one place for session memory |
+| 17 | Best daily model research (`blend.py`, `research.py --blend`): 10 fixed / trailing-winner mixes of the six daily methods | **TOM alone** best IS and only one positive OOS; daily bot → TOM 90%, picks sleeve dropped |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -50,6 +53,18 @@
 | daily | pullback (max 5 days) | +13.09% | −4.22% |
 | daily | regime (100-day) | +7.96% | −3.81% |
 | benchmark | SPY buy & hold | +11.31% | −4.55% |
+
+### Best daily model — research.py --blend (methods traded as live; monthly re-weight, switching charged)
+| rule | IS net (Sharpe) | OOS net (Sharpe) |
+|---|---|---|
+| **tom only — adopted** | **+7.33% (2.15)** | **+2.76% (1.68)** |
+| tom 50 + picks 50 (previous live) | +10.05% (1.51) | −0.77% (−0.29) |
+| picks only | +12.38% (1.06) | −4.27% (−0.95) |
+| equal weight, all six | +11.85% (1.71) | −3.51% (−1.28) |
+| best 1 / 2 / 3 by 3-month Sharpe | +1.45% / +11.40% / +11.89% | −3.73% / −0.08% / −2.38% |
+| best 2 by 6-month Sharpe | +9.29% (1.28) | −1.48% |
+| tom 50 + best other · tom 34 + best 2 others | +4.61% · +9.60% | −0.08% · −2.33% |
+Chasing the recent winner does not work here; TOM's edge is small-sample (~12 trades/yr) but the most consistent.
 
 ### Top-picks lists (top 5 held, all costs) — research.py --picks
 | list | IS net | OOS net | picks up over holding period (OOS) |

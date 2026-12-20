@@ -155,3 +155,12 @@ def test_swing_trader_runs_two_methods_with_separate_books():
     assert all(h["qty"] * h["entry"] <= eq * 0.3 / 10 * 1.2 for h in by["picks"]), "picks sized on 30% / 10 slots"
     assert {m["key"] for m in out["methods"]} == {"tom", "picks"}
     assert any(t["method"] == "tom" for t in out["trades"]), "TOM completed a round trip in this window"
+
+
+def test_swing_defaults_are_the_best_daily_model():
+    T = _load("swing_trader", SWING_STRATEGY="", SWING_ALLOC="", INTRADAY_ALLOC="")
+    assert T.KEYS == ["tom"] and abs(T.ALLOC - 0.90) < 1e-9          # TOM gets what the intraday bot leaves
+    T = _load("swing_trader", SWING_STRATEGY="tom,picks", SWING_ALLOC="", INTRADAY_ALLOC="0.2")
+    assert abs(T.ALLOC - 0.40) < 1e-9                                 # split evenly per daily method
+    for k in ("SWING_STRATEGY", "SWING_ALLOC", "INTRADAY_ALLOC"):
+        os.environ.pop(k, None)

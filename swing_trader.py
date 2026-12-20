@@ -5,11 +5,13 @@ Runs on every scheduled workflow tick but acts at most once per trading day:
     backtest assumes (next day's open).
   * if the morning window was missed (delayed runs), it submits regular market orders until 15:30 ET instead.
 It reads its own history from orders tagged `sw-<method>-` (entries) and `swx-<reason>-` (exits); positions it did
-not open are never touched. It uses SWING_ALLOC (default 50%) of account equity; the intraday bot uses the rest.
+not open are never touched. Each method uses SWING_ALLOC of account equity; the intraday bot uses INTRADAY_ALLOC.
 
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED,
-     SWING_STRATEGY  comma-separated daily methods (default "tom,picks"), each with its own tagged orders,
-     SWING_ALLOC     share of account equity per method (default 0.45; the intraday bot uses INTRADAY_ALLOC, default 0.10).
+     SWING_STRATEGY  comma-separated daily methods (default "tom" — the best daily model by walk-forward research,
+                     research.py --blend), each with its own tagged orders,
+     SWING_ALLOC     share of account equity per method (default: what the intraday bot leaves, INTRADAY_ALLOC
+                     default 0.10, split evenly across the daily methods -> TOM alone gets 90%).
 """
 from __future__ import annotations
 
@@ -25,10 +27,10 @@ import strategy as S
 import swing as W
 
 TAG, XTAG = "sw-", "swx-"
-KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "tom,picks").lower().split(",") if k.strip() in W.SWING] or ["tom"]
+KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "tom").lower().split(",") if k.strip() in W.SWING] or ["tom"]
 MS = {k: W.make(k) for k in KEYS}
 KEY, M = KEYS[0], MS[KEYS[0]]          # backwards-compatible names
-ALLOC = float(os.environ.get("SWING_ALLOC") or 0.45)
+ALLOC = float(os.environ.get("SWING_ALLOC") or (1 - float(os.environ.get("INTRADAY_ALLOC") or 0.10)) / len(KEYS))
 ACTIONS: list[dict] = []
 
 

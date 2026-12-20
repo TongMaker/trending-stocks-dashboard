@@ -37,9 +37,10 @@ Backtest (`backtest.py`, once a day): every method over the last 12 months of 5-
 with full costs on every fill — 2 bps slippage + 1 bps half-spread on market/stop fills, SEC Section 31 fee and
 FINRA TAF on sells, $0 commission — reported gross and net, with drawdown, Sharpe and monthly returns.
 
-Three paper methods share the account — intraday 10%, each daily method 45% (`INTRADAY_ALLOC`, `SWING_ALLOC`): the **intraday bot** (`trader.py`, ORB by default) and the
-**daily swing bot** (`swing_trader.py`) running turn-of-the-month on SPY and swing-picks momentum (`SWING_STRATEGY`,
-comma-separated: `tom`, `picks`, `trend`, `pullback`, `regime`, `rotation`). The market tab's **Top picks** lists
+Two paper bots share the account — intraday 10% (`INTRADAY_ALLOC`), daily 90% (`SWING_ALLOC`, per daily method;
+default: the rest split evenly): the **intraday bot** (`trader.py`, ORB by default) and the **daily swing bot**
+(`swing_trader.py`) running the best daily model, turn-of-the-month on SPY (`SWING_STRATEGY`, comma-separated:
+`tom`, `picks`, `trend`, `pullback`, `regime`, `rotation`; `research.py --blend` compares mixes of them). The market tab's **Top picks** lists
 (`picks.py`) rank 40 liquid large caps per trading period; **fundamentals** come from Finnhub (add a free
 `FINNHUB_API_KEY` repository secret). The swing bot decides once a day from the previous close and submits
 market-on-open orders before 09:28 ET. `research.py` (Actions → Research) re-runs the walk-forward selection.
