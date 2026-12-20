@@ -3,7 +3,7 @@
 Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, rebuilt by GitHub Actions every 10 min in
 market hours. **Paper-only** bots share the Alpaca account: intraday ORB 10% (`INTRADAY_ALLOC`), daily
 turn-of-the-month 45% and daily swing-picks momentum 45% (`SWING_ALLOC`, per daily method).
-History, results and decisions: `docs/PROGRESS.md` (read its "Current state" first — not the whole file).
+History, results and decisions: `.claude/PROGRESS.md` (read its "Current state" first — not the whole file).
 
 ## Flow (`.github/workflows/update.yml`)
 `picks.py` (top-picks lists → picks.json) → `trader.py` (intraday tick → bot.json) → `swing_trader.py` (daily tick,
@@ -29,6 +29,7 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 ## Rules
 - Paper trading only. Never put keys in code, commits, logs or chat; they live in repo secrets.
 - This sandbox cannot reach Alpaca: test with `tests/` mocks; run research/backtests via Actions.
+- After every meaningful change update `.claude/PROGRESS.md` (`.claude/skills/progress-log`).
 - Change rules only through walk-forward (`.claude/skills/walk-forward-research`): choose on in-sample, report
   out-of-sample, record both in the comment above `IMPROVED` / `SWING_IMPROVED`, bump `backtest.VERSION`.
 - Run `python -I tests/run.py` before every push. Generated JSON/HTML is gitignored — never commit it.

@@ -1,17 +1,16 @@
 # Progress log
 
-## Current state (2026-12-19)
+## Current state (2026-12-20)
 - **Live (paper):** 10% intraday **ORB** with trend + relative-strength filters (`BOT_STRATEGY=orb`),
   45% daily **turn-of-the-month on SPY** (buy at the open of a month's last session, sell at the open of session 4;
-  first trade Dec 31, 2026 → Jan 7, 2027), and 45% daily **swing-picks momentum** (top 10 of the Swing list, weekly).
-  `SWING_STRATEGY=tom,picks`.
-- **Market tab:** lists Active / Day picks / Swing / Position, pick scores with a "why" breakdown, and company
-  fundamentals from Finnhub (needs repository secret `FINNHUB_API_KEY`).
-- **Dashboard:** Market tab (top-10 most active ≥ $5, 1D–1Y) and Paper-trading tab (both bots, intraday and
-  daily backtests with original vs improved rules and the walk-forward check).
-- **Evidence (1 year, all costs):** TOM +10.3% net, max DD −2.5%, out-of-sample +2.8% while SPY −4.6%.
-  Intraday ORB +0.9%, out-of-sample −0.2%. No intraday method is reliably profitable after costs.
-- **Open items:** only ~12 TOM trades/year → small sample; IEX-only data; GitHub cron can run late.
+  first trade Dec 31, 2026 → Jan 7, 2027) and 45% daily **swing-picks momentum** (top 10 of the Swing list,
+  weekly). `SWING_STRATEGY=tom,picks`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC=0.45` (per daily method).
+- **Dashboard:** Market tab (Active / Day / Swing / Position lists, 1D–1Y, pick scores + "why", Finnhub
+  fundamentals) and Paper-trading tab (intraday bot, daily bot, intraday + daily backtests, walk-forward checks).
+- **Evidence (1 year, all costs):** TOM +10.3% net, max DD −2.5%, OOS +2.8% (SPY −4.6%). Swing picks +9.7%,
+  OOS +4–5%. Intraday ORB +0.9%, OOS −0.2%; no intraday method beats costs reliably on 5-min IEX data.
+- **Open items:** small samples (TOM ~12 trades/yr); IEX-only data (a fair test of tight-stop intraday methods
+  needs 1-min SIP data); GitHub cron can run late.
 
 ## Timeline
 | # | change | result / decision |
@@ -31,6 +30,7 @@
 | 13 | Swing-picks momentum as a third paper method; accounts split in thirds | added on request; TOM stays the rule-based best daily method |
 | 14 | Intraday engine: shorts, stop entries, exposure cap; stocks-in-play 5-min ORB; ORB with shorts | nothing beats live ORB in-sample; see below |
 | 15 | Capital re-weighted to the methods that held up: intraday 10%, TOM 45%, swing picks 45% | intraday kept as a small live test |
+| 16 | Progress log moved to `.claude/PROGRESS.md`; skills updated (+ progress-log skill) | one place for session memory |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

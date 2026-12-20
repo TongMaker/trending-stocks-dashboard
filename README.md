@@ -58,8 +58,8 @@ Not financial advice.
 ```
 CLAUDE.md                 project map + rules for Claude Code sessions (short on purpose)
 .claude/settings.json     allowed routine commands; blocks reading large generated files
-.claude/skills/           run-tests · walk-forward-research · add-trading-method · deploy-and-verify
-docs/PROGRESS.md          every change, result and decision so far
+.claude/skills/           run-tests · walk-forward-research · add-trading-method · deploy-and-verify · progress-log
+.claude/PROGRESS.md       every change, result and decision so far
 strategy.py  swing.py     intraday / daily methods, costs and engines
 picks.py  fundamentals.py  top-picks scoring / Finnhub company fundamentals
 trader.py  swing_trader.py  live paper bots (one tick per workflow run)

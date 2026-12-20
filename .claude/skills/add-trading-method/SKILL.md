@@ -1,24 +1,30 @@
 ---
 name: add-trading-method
-description: Checklist for adding a new intraday or daily trading method end to end (strategy class, indicators, research variants, backtest, dashboard text, tests, optional live use).
+description: Checklist for adding a new intraday or daily trading method end to end (class, indicators, sides and order types, research variants, backtest, dashboard text, tests, optional live use).
 ---
 # Add a trading method
 
-Intraday (5-min) → `strategy.py`; daily → `swing.py`.
+Intraday (5-min) → `strategy.py`; daily → `swing.py`; ranked lists → `picks.py`.
 
 1. **Class**
-   - Intraday: subclass `Method`; set `key`, `name`, `short`, `DEFAULTS` (any key is a tunable `cfg`);
-     implement `setup(b, spy_bar) -> (ok, reason)` and `levels(entry, b) -> (stop, target)`; override
-     `default_params()` / `window_end()` / `exit_signal()` if needed. Shared filters come from `COMMON`.
+   - Intraday: subclass `Method`; set `key`, `name`, `short`, `DEFAULTS` (every key is a tunable `cfg`; shared
+     filters come from `COMMON`). Implement `setup(b, spy_bar) -> (ok, reason)` and `levels(entry, b)`.
+     Shorts: set `self._side = "short"` in `setup` and implement `levels_side(entry, b, side)`.
+     Entry type: override `order(b, side)` → `("market", None)` | `("limit", px)` | `("stop", trigger)`.
+     Override `default_params()` (window, flatten, time stop, `max_gross` for leverage/shorts) as needed;
+     a full custom `check()` is fine (see `StocksInPlayORB`). Per-day universes: set `.allowed = {day: set}`
+     (`in_play()`, `picks.allowed_by_day()`).
    - Daily: subclass `Swing`; implement `signal(b, spy) -> ("long"|"short", score) | None` and
-     `exit(b, pos) -> reason | None`; override `universe()` if not the default list.
-2. **Indicators** in `add_indicators` / `add_daily_indicators` using only data up to that bar (the look-ahead
-   test must keep passing). Cross-sectional features: see `add_ranks`.
-3. **Register**: `METHODS` (+ `LIVE_METHODS` if it may trade live) or `SWING`.
-4. **Research**: add variants (walk-forward-research skill). Adopt via `IMPROVED` / `SWING_IMPROVED`.
-5. **Backtest**: add the key to the loop in `backtest.run` or `backtest.run_swing`; bump `VERSION`.
-   Charts have 5 colour slots + SPY — keep ≤ 5 methods per section.
-6. **Dashboard**: one-line description in `METHOD_INFO` (template; grep `METHOD_INFO`).
-7. **Tests**: the engine tests iterate over all registered methods automatically; add a rule-specific test.
-8. **Live** (optional): intraday via `BOT_STRATEGY`, daily via `SWING_STRATEGY` repo variables; client order
-   id tags must keep their prefixes (`mp3-`/`sw-`) so the bots can find their own trades.
+     `exit(b, pos) -> reason | None`; override `universe()`; per-day lists via `.picks = {day: set}`.
+2. **Indicators** only from data up to that bar (`add_indicators`, `add_daily_indicators`, `add_ranks`,
+   `picks.annotate_ranks`). The look-ahead tests must keep passing.
+3. **Register**: `METHODS` (+ `LIVE_METHODS`) or `SWING`.
+4. **Research**: add variants (walk-forward-research skill); adopt via `IMPROVED` / `SWING_IMPROVED`.
+5. **Backtest**: add the key to `backtest.run` / `backtest.run_swing`; bump `VERSION`. Chart colours: 6 slots
+   (`--s1`…`--s6`) + SPY per section.
+6. **Dashboard**: one-line description in `METHOD_INFO` (grep it in the template).
+7. **Tests**: engine tests iterate all registered methods automatically; add a rule-specific test.
+8. **Live** (optional): intraday `BOT_STRATEGY`; daily `SWING_STRATEGY` (comma-separated, each gets
+   `SWING_ALLOC`). Client order ids keep their prefixes (`mp3-<key>-`, `sw-<key>-`, exits `mp3x-`/`swx-<reason>-<key>-`)
+   so each bot finds only its own trades. The live intraday trader is long-only today — shorts/stop entries
+   in `trader.py` need work before an intraday short method can go live.
