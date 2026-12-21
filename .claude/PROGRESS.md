@@ -1,18 +1,22 @@
 # Progress log
 
-## Current state (2026-12-20)
+## Current state (2026-12-21)
 - **Live (paper, deployed and verified on the Space Dec 20):** 10% intraday **ORB** with trend +
   relative-strength filters (`BOT_STRATEGY=orb`) and 90% daily **best model = turn-of-the-month on SPY** (buy at the
   open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
   Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
   A repository variable `SWING_STRATEGY` would override the default (checked Dec 20: the Space shows TOM 90%, so it is empty or `tom`).
+- **Runner:** `live.py` keeps one Actions run up through market hours — bots every 60 s, Space rebuilt every ~2 min
+  (verified Dec 21), page polls every 60 s, successor dispatched at 330 min. GitHub cron fired once in 3 days, so
+  several odd-minute starts + backstops kick it off. Cost: ~7 h of Actions minutes per trading day (private repo).
 - **Dashboard:** Market tab (Active / Day / Swing / Position lists, 1D–1Y, pick scores + "why", Finnhub
   fundamentals) and Paper-trading tab (intraday bot, daily bot, intraday + daily backtests, walk-forward checks).
 - **Evidence (1 year, all costs):** TOM +10.3% net, max DD −2.5%, OOS +2.8% (SPY −4.6%). Swing picks +9.7%
   but OOS −4.3% when traded as the bot trades it (weekly, buffer 5); the +4–5% OOS came from picks.evaluate's simpler
   rebalance. Intraday ORB +0.9%, OOS −0.2%; no intraday method beats costs reliably on 5-min IEX data.
 - **Open items:** small samples (TOM ~12 trades/yr); IEX-only data (a fair test of tight-stop intraday methods
-  needs 1-min SIP data); GitHub cron can run late.
+  needs 1-min SIP data); Actions minutes on a private repo (public repo = free, or `LIVE_LOOP=off`); if no cron start
+  fires on a morning the loop only begins at the first backstop.
 
 ## Timeline
 | # | change | result / decision |
@@ -34,6 +38,7 @@
 | 15 | Capital re-weighted to the methods that held up: intraday 10%, TOM 45%, swing picks 45% | intraday kept as a small live test |
 | 16 | Progress log moved to `.claude/PROGRESS.md`; skills updated (+ progress-log skill) | one place for session memory |
 | 17 | Best daily model research (`blend.py`, `research.py --blend`): 10 fixed / trailing-winner mixes of the six daily methods | **TOM alone** best IS and only one positive OOS; daily bot → TOM 90%, picks sleeve dropped |
+| 18 | Bots never ran on Dec 21 (cron dropped) → `live.py` market-hours loop, data every 2 min, page polls 60 s | Space updated 18:05:50 → 18:07:41 UTC; ORB only enters 10:00–12:00 ET, TOM next on Dec 31 |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
