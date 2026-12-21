@@ -687,7 +687,7 @@ function renderMeta(){
   const age=(now-new Date(DATA.updated))/60000;
   $("age").textContent="Updated "+(age<1?"just now":age<60?Math.round(age)+" min ago":age<2880?Math.round(age/60)+" h ago":Math.round(age/1440)+" d ago");
   $("age").parentElement.title="Data built "+new Date(DATA.updated).toLocaleString();
-  $("agedot").className="dot"+(age<45?" on":open?" warn":"");
+  $("agedot").className="dot"+(age<(open?10:45)?" on":open?" warn":"");
   $("src").textContent=DATA.source||"";
 }
 function select(sym){st.sel=sym;update();}
@@ -921,7 +921,7 @@ async function poll(){
     if(r.ok){const d=await r.json();if(d.updated&&d.updated!==DATA.updated&&d.stocks&&d.stocks.length&&d.stocks[0].daily){DATA=d;init();return;}}}catch(e){}
   renderMeta();
 }
-init(); setInterval(poll,3*60000);
+init(); setInterval(poll,60000);   // the Space is rebuilt every ~2 min in market hours (live.py)
 </script>
 </body>
 </html>

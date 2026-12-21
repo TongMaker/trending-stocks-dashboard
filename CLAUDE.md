@@ -1,11 +1,11 @@
 # Market Pulse — trending-stocks dashboard + Alpaca paper-trading bots
 
-Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, rebuilt by GitHub Actions every 10 min in
-market hours. **Paper-only** bots share the Alpaca account: intraday ORB 10% (`INTRADAY_ALLOC`) and the best daily model,
+Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, rebuilt by GitHub Actions every ~2 min in
+market hours (`live.py` keeps one run alive through the session; bots tick every 60 s). **Paper-only** bots share the Alpaca account: intraday ORB 10% (`INTRADAY_ALLOC`) and the best daily model,
 turn-of-the-month on SPY, 90% (`SWING_ALLOC` per daily method; default = the rest split evenly).
 History, results and decisions: `.claude/PROGRESS.md` (read its "Current state" first — not the whole file).
 
-## Flow (`.github/workflows/update.yml`)
+## Flow (`.github/workflows/update.yml` → `live.py`: start → loop every 60 s / data every 120 s → successor run)
 `picks.py` (top-picks lists → picks.json) → `trader.py` (intraday tick → bot.json) → `swing_trader.py` (daily tick,
 methods in `SWING_STRATEGY`, default `tom` → swing_bot.json) →
 `backtest.py --if-stale` (once/day → backtest.json) → `fetch_data.py` (market data, picks' stocks, Finnhub
@@ -25,6 +25,7 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 | alpaca_api.py | stdlib REST client; trading hard-wired to the PAPER endpoint | `trade`, `bars` |
 | templates/dashboard.html | whole UI (~950 lines) — grep, don't read | `renderBT`, `renderBot`, `renderSwingBot`, `renderLists`, `renderFund`, `renderWhy`, `METHOD_INFO`, `lineChart` |
 | tests/ | offline suite + in-memory broker | `python -I tests/run.py` |
+| live.py | market-hours loop: bots every `BOT_EVERY` s, dashboard every `DATA_EVERY` s, dispatches its successor | `LIVE_LOOP=off` |
 | tools/ | `run_log.py` (condensed Actions logs), `preview.py` (offline UI preview) | |
 
 ## Rules

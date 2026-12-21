@@ -1,0 +1,73 @@
+"""live.py: loops through the session on a fake clock, publishes every DATA_EVERY, hands over at its budget."""
+import os
+from datetime import datetime, timedelta, timezone
+
+from helpers import S  # noqa: F401  (puts the repo on sys.path)
+import live as L
+
+
+def _fake(start, open_at, close_at):
+    t = {"now": start}
+    calls, dispatched = [], []
+
+    def clock():
+        n = t["now"]
+        is_open = open_at <= n < close_at
+        nxt_open = open_at if n < open_at else open_at + timedelta(days=1)
+        return {"is_open": is_open, "next_open": nxt_open.isoformat(), "next_close": close_at.isoformat()}
+
+    def run(script, *args):
+        calls.append((t["now"], script))
+        t["now"] += timedelta(seconds=10)       # each step takes a little time
+        return True
+
+    def sleep(sec):
+        t["now"] += timedelta(seconds=sec)
+
+    L.now_utc, L.clock, L.run, L.sleep = (lambda: t["now"]), clock, run, sleep
+    L.dispatch_next = lambda: dispatched.append(t["now"])
+    return calls, dispatched
+
+
+def _day():
+    d = datetime(2026, 12, 21, tzinfo=timezone.utc)
+    return d + timedelta(hours=14, minutes=30), d + timedelta(hours=21)     # 09:30–16:00 EST
+
+
+def test_loops_through_the_session_and_takes_a_closing_snapshot():
+    os.environ.pop("LIVE_LOOP", None)
+    open_at, close_at = _day()
+    calls, dispatched = _fake(open_at - timedelta(minutes=60), open_at, close_at)
+    L.main(["--budget", "600"])
+    bots = [t for t, s in calls if s == "trader.py"]
+    data = [t for t, s in calls if s == "fetch_data.py"]
+    assert [s for _, s in calls[:2]] == ["picks.py", "backtest.py"]
+    in_session = [t for t in bots if open_at <= t < close_at]
+    assert len(in_session) > 300                                    # ~ every 60-70 s for 6.5 h
+    gaps = [(b - a).total_seconds() for a, b in zip(in_session, in_session[1:])]
+    assert max(gaps) <= 90
+    pubs = [t for t in data if open_at <= t < close_at]
+    assert 150 <= len(pubs) <= 200                                  # ~ every 2 minutes
+    assert max(t for t, _ in calls) >= close_at                     # closing snapshot after the bell
+    assert not dispatched
+
+
+def test_hands_over_to_a_new_run_at_its_budget():
+    os.environ.pop("LIVE_LOOP", None)
+    open_at, close_at = _day()
+    calls, dispatched = _fake(open_at + timedelta(minutes=5), open_at, close_at)
+    L.main(["--budget", "120"])
+    assert len(dispatched) == 1
+    assert max(t for t, _ in calls) <= open_at + timedelta(minutes=127)
+
+
+def test_outside_the_session_runs_one_cycle():
+    open_at, close_at = _day()
+    calls, dispatched = _fake(close_at + timedelta(hours=1, minutes=37), open_at, close_at)
+    L.main([])
+    assert [s for _, s in calls] == ["picks.py", "backtest.py", "trader.py", "swing_trader.py", "fetch_data.py"]
+    os.environ["LIVE_LOOP"] = "off"
+    calls, _ = _fake(open_at + timedelta(minutes=5), open_at, close_at)
+    L.main([])
+    assert len([s for _, s in calls if s == "trader.py"]) == 1
+    os.environ.pop("LIVE_LOOP", None)

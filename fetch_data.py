@@ -74,14 +74,30 @@ def intraday_bars(symbols, sessions=5):
     return out
 
 
+NAMES_CACHE = ".names_cache.json"   # live.py refreshes every 2 minutes: look each name up once per run
+
+
 def names(symbols):
     """Company names from the Alpaca trading API (paper endpoint works with any account's keys); best effort."""
+    try:
+        with open(NAMES_CACHE) as fh:
+            cache = json.load(fh)
+    except Exception:
+        cache = {}
     out = {}
     for s in symbols:
+        if s in cache:
+            out[s] = cache[s]
+            continue
         try:
-            out[s] = http_json(f"https://paper-api.alpaca.markets/v2/assets/{s}", retries=1).get("name", s)
+            out[s] = cache[s] = http_json(f"https://paper-api.alpaca.markets/v2/assets/{s}", retries=1).get("name", s)
         except Exception:
             out[s] = s
+    try:
+        with open(NAMES_CACHE, "w") as fh:
+            json.dump(cache, fh)
+    except OSError:
+        pass
     return out
 
 

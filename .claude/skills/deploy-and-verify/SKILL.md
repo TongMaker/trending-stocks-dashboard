@@ -4,8 +4,8 @@ description: Publish changes and confirm the live pipeline and Space are healthy
 ---
 # Deploy and verify
 
-Workflow order (`update.yml`, every 10 min in market hours): `picks.py` → `trader.py` → `swing_trader.py` →
-`backtest.py --if-stale` → `fetch_data.py` (+ Finnhub fundamentals, cached daily) → Space upload.
+Workflow (`update.yml` → `live.py`): `picks.py` + `backtest.py --if-stale` once, then in market hours a loop —
+`trader.py` + `swing_trader.py` every 60 s, `fetch_data.py` (+ Finnhub fundamentals, cached daily) → Space upload.
 
 1. `python3 -I tests/run.py` → commit → push to `main` (or PR → CI → merge).
 2. UI changes: `python3 -I tools/preview.py /tmp/p.html` (fake data incl. picks + fundamentals) and one
@@ -21,6 +21,10 @@ Workflow order (`update.yml`, every 10 min in market hours): `picks.py` → `tra
 4. Space spot-check (HF MCP): `hf_fs stat …/data.json` (~600 KB), then `cat --offset N --max-bytes 1500`.
    Rough layout: stocks (0–~400 KB) → lists/picks → fundamentals (~430 KB) → bot → backtest → swing_bot.
    Never cat the whole file.
+   A dispatched run in market hours stays up (loop) until the close or its 330-min budget, then dispatches the next:
+   read it while it runs with `gh api repos/TongMaker/trending-stocks-dashboard/actions/runs/<id>/jobs` (logs come
+   only when it ends) or just check the Space's `updated` time. `[live] …` lines summarise each step.
 5. Repository variables that change live behaviour without code: `BOT_ENABLED`, `BOT_STRATEGY`,
-   `BOT_UNIVERSE`, `SWING_STRATEGY`, `INTRADAY_ALLOC`, `SWING_ALLOC`.
+   `BOT_UNIVERSE`, `SWING_STRATEGY`, `INTRADAY_ALLOC`, `SWING_ALLOC`, `LIVE_LOOP` (off = one cycle per run),
+   `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120).
 6. Live page: https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard

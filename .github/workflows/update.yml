@@ -1,42 +1,41 @@
 name: Update market data
 on:
   schedule:
-    - cron: "*/10 13-21 * * 1-5"   # every 10 min across US market hours (UTC, covers EST and EDT)
-    - cron: "30 22 * * 1-5"        # closing snapshot
+    # GitHub drops many schedule events (this repo got 1 scheduled run in its first 3 days), so several odd-minute
+    # starts around the open: the first one that fires starts live.py, which stays up through the session and
+    # dispatches its own successor. Runs that fire meanwhile wait in the concurrency queue, then do one cycle or
+    # restart the loop if it died.
+    - cron: "7,23,41,53 12-14 * * 1-5"   # 07:07–09:53 ET in winter (EST), 08:07–10:53 ET in summer (EDT)
+    - cron: "17,47 15-20 * * 1-5"        # backstops during the session
+    - cron: "37 22 * * 1-5"              # closing snapshot
   workflow_dispatch:
 concurrency: update-data
+permissions:
+  contents: read
+  actions: write          # live.py dispatches the next run when it reaches its time budget
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 350
     env:
       ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      BOT_ENABLED: ${{ vars.BOT_ENABLED }}
       BOT_STRATEGY: ${{ vars.BOT_STRATEGY }}
       SWING_STRATEGY: ${{ vars.SWING_STRATEGY }}
       BOT_UNIVERSE: ${{ vars.BOT_UNIVERSE }}
-      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      INTRADAY_ALLOC: ${{ vars.INTRADAY_ALLOC }}
+      SWING_ALLOC: ${{ vars.SWING_ALLOC }}
+      LIVE_LOOP: ${{ vars.LIVE_LOOP }}
+      BOT_EVERY: ${{ vars.BOT_EVERY }}
+      DATA_EVERY: ${{ vars.DATA_EVERY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install huggingface_hub
-      - name: Top picks lists (day / swing / position)
-        run: python picks.py
-        continue-on-error: true
-      - name: Paper-trading tick (intraday)
-        run: python trader.py
-        continue-on-error: true
-        env:
-          BOT_ENABLED: ${{ vars.BOT_ENABLED }}
-      - name: Daily swing tick (paper, once per trading day)
-        run: python swing_trader.py
-        continue-on-error: true
-        env:
-          BOT_ENABLED: ${{ vars.BOT_ENABLED }}
-      - name: Backtest all methods, 1 year, full costs (once per day)
-        run: python backtest.py --if-stale
-        continue-on-error: true
-      - name: Build and publish dashboard
-        run: python fetch_data.py
+      - name: Bots + dashboard through the session (bots every 60 s, market data every 120 s)
+        run: python -u live.py --budget 330
