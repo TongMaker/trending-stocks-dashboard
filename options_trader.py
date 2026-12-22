@@ -235,7 +235,13 @@ def main():
                     why = "21 days left"
                 elif pnl_ps <= -2 * credit:
                     why = "2x loss"
-            out["position"] = {"legs": [{"symbol": s, "side": sd, **(parse(s) or {})} for s, sd, _ in cur["legs"]],
+            def leg_info(s):
+                sn = snaps.get(s) or {}
+                g = sn.get("greeks") or {}
+                m_, b_, a_ = mid(sn)
+                return {"iv": f(sn.get("impliedVolatility")), "delta": f(g.get("delta")), "theta": f(g.get("theta")),
+                        "mid": m_, "bid": b_, "ask": a_}
+            out["position"] = {"legs": [{"symbol": s, "side": sd, **(parse(s) or {}), **leg_info(s)} for s, sd, _ in cur["legs"]],
                                "qty": cur["qty"], "open": cur["open"], "value": val, "t0": cur["t0"],
                                "exp": cur["exp"].isoformat(), "dte": (cur["exp"] - today).days,
                                "upl": None if val is None else (val - cur["open"]) * 100 * cur["qty"]}

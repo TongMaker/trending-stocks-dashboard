@@ -84,11 +84,16 @@ bt["options"] = {"live": "csp_atm_30", "rows": _rows, "spy": {lab: BT.slim(S.met
                                                               for lab, sp in _spans.items()},
                  "curves": {"csp_atm_30": {"d": [d for d, _ in _live["curve"]], "e": [e for _, e in _live["curve"]]},
                             "spy": {"d": [d for d, _ in _h["curve"]], "e": [e for _, e in _h["curve"]]}},
-                 "calibration": {"n": 222, "atm_mult": 0.98, "skew_a": 0.15, "err": 0.076, "half_spread": 0.006}}
+                 "calibration": {"n": 222, "atm_mult": 0.98, "skew_a": 0.15, "err": 0.076, "half_spread": 0.006},
+                 "cycles": [{"t0": t["t0"], "t1": t["t1"], "pnl": t["pnl"], "reason": t["reason"], "ret": t["pnl"] / 100_000}
+                            for t in _live["trades"]],
+                 "examples": {k: {"legs": O.open_legs(sp, 100.0, sp.dte / 365, 0.18),
+                                  "net": O.value(O.open_legs(sp, 100.0, sp.dte / 365, 0.18), 100.0, sp.dte / 365, 0.18),
+                                  "shares": bool(sp.shares), "dte": sp.dte} for k, sp in O.SPECS.items()}}
 opt_bot = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "enabled": True, "strategy": "csp_atm_30",
            "name": O.SPECS["csp_atm_30"].name, "alloc": 0.75, "dte": 30, "spot": 731.2, "status": "trading day",
            "position": {"legs": [{"symbol": "SPY270122P00731000", "side": "sell", "kind": "put", "k": 731.0,
-                                  "exp": "2027-01-22"}], "qty": 1, "open": -11.4, "value": -9.8, "exp": "2027-01-22",
+                                  "exp": "2027-01-22", "iv": 0.165, "delta": -0.48, "theta": -0.21, "mid": 9.8}], "qty": 1, "open": -11.4, "value": -9.8, "exp": "2027-01-22",
                         "dte": 31, "upl": 160.0, "t0": "2026-12-22T15:10:00Z"},
            "trades": [{"t0": "2026-11-20T15:00:00Z", "t1": "2026-12-18T21:00:00Z", "open": -10.2, "close": 0.0, "qty": 1,
                        "pnl": 1020.0, "reason": "expired"}],

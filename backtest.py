@@ -23,7 +23,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 11  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 12  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -216,10 +216,23 @@ def run_options(live_key="csp_atm_30"):
     for key in {live_key}:
         res = O.simulate(O.SPECS[key], days, spy, vix, oos)
         curves[key] = {"d": [d for d, _ in res["curve"]], "e": [round(e, 2) for _, e in res["curve"]]}
+        eq = dict(res["curve"])
+        prev = {d: e for d, e in zip([d for d, _ in res["curve"]][1:], [e for _, e in res["curve"]][:-1])}
+        cycles = [{"t0": t["t0"], "t1": t["t1"], "pnl": round(t["pnl"], 2), "reason": t["reason"],
+                   "ret": round(t["pnl"] / (prev.get(t["t0"]) or eq.get(t["t0"]) or res["capital"]), 5)}
+                  for t in res["trades"]]
+    # payoff shapes for the strategy table: each spec opened at SPY 100, 30-ish days, ATM vol 18%
+    examples = {}
+    for key, spec in O.SPECS.items():
+        t = spec.dte / 365
+        legs = O.open_legs(spec, 100.0, t, 0.18)
+        examples[key] = {"legs": legs, "net": round(O.value(legs, 100.0, t, 0.18), 3), "shares": bool(spec.shares),
+                         "dte": spec.dte}
     h = O.spy_hold(days, spy, oos)
     curves["spy"] = {"d": [d for d, _ in h["curve"]], "e": [round(e, 2) for _, e in h["curve"]]}
     print(f"options backtest: {len(rows)} strategies, calibration {calib} | {time.time()-t0:.0f}s")
     return {"live": live_key, "rows": rows, "spy": spy_rows, "curves": curves, "calibration": calib,
+            "cycles": cycles, "examples": examples,
             "split": O.SPLIT, "window": [str(days[0]), str(days[-1])]}
 
 

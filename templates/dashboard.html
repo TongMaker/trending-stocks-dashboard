@@ -144,6 +144,16 @@ button{font:inherit;color:inherit}
 .acts li{padding:4px 0;border-bottom:1px dashed var(--grid);color:var(--mut)}
 .acts li b{color:var(--txt)}
 .note{font-size:12px;color:var(--faint);padding:0 16px 12px}
+.how{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:4px 16px 14px}
+.how .st{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+.how .n{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;font-size:12px;font-weight:700;margin-bottom:6px}
+.how b{display:block;font-size:13.5px;margin-bottom:4px}.how p{margin:0;font-size:12.5px;color:var(--mut);line-height:1.45}
+.how .out{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.how .ok{border-color:color-mix(in srgb,var(--up) 45%,var(--line))}.how .bad{border-color:color-mix(in srgb,var(--down) 45%,var(--line))}
+.gbar{height:8px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);margin-top:8px;overflow:hidden;position:relative}
+.gbar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--acc)}
+.opay text{font-size:11px;fill:var(--mut)}.opay .lbl{font-weight:600}
+@media (max-width:700px){.how{grid-template-columns:1fr}.how .out{grid-template-columns:1fr}}
 .score{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);vertical-align:middle}
 .fund{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border-top:1px solid var(--line)}
 .fund div{background:var(--panel);padding:9px 14px}
@@ -374,6 +384,12 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     <div id="oerr"></div>
     <section class="kpis" id="okpis"></section>
     <section class="grid2 w">
+      <div class="panel"><div class="ph"><h2>How this trade works</h2></div><div id="ohow"></div></div>
+      <div class="panel"><div class="ph"><h2>Profit or loss at expiry vs SPY price</h2><span class="mut" id="opayn"></span></div>
+        <div class="chart" id="opay"></div><div class="note" id="opaynote"></div></div>
+    </section>
+    <section class="kpis" id="ogauges"></section>
+    <section class="grid2 w">
       <div class="panel"><div class="ph"><h2>Open position</h2></div><div id="opos" style="overflow-x:auto"></div></div>
       <div class="panel"><div class="ph"><h2>Closed trades</h2><span class="mut" id="otrn"></span></div><div id="otrades" style="overflow-x:auto"></div></div>
     </section>
@@ -381,6 +397,12 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     <section class="panel" style="margin-bottom:16px">
       <div class="ph"><h2>Live strategy vs SPY · 2024 → today (not used to choose)</h2></div>
       <div class="chart" id="ochart"></div><div class="note" id="onote"></div>
+    </section>
+    <section class="grid2 w">
+      <div class="panel"><div class="ph"><h2>Risk vs return · 2024 → 2026</h2></div><div class="chart" id="oscatter"></div>
+        <div class="note">Each dot is a strategy: further up = more return, further right = deeper worst drop. Up-and-left is best.</div></div>
+      <div class="panel"><div class="ph"><h2>Every trade of the live strategy · 2024 → today</h2></div><div class="chart" id="ocycles"></div>
+        <div class="note" id="ocyclesn"></div></div>
     </section>
     <section class="panel" style="margin-bottom:16px">
       <div class="ph"><h2>All strategies · 2018–2023 (choose) vs 2024–2026 (test)</h2></div>
@@ -774,6 +796,118 @@ function renderSwingBot(){
     {h:"Exit",f:r=>el("span",{class:"tag",text:(r.reason||"").replace(/_/g," ")})}],tr.slice(0,15),"No closed swing trades yet."));
   $("sacts").replaceChildren(...(W.actions||[]).map(a=>el("li",{},el("b",{class:a.kind==="entry"?"up":a.kind==="error"?"down":"",text:a.kind.toUpperCase()+" "}),document.createTextNode(a.msg))));
 }
+/* ---- options visuals */
+function ncdf(x){const t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2),p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p;}
+function bsPx(kind,S,K,T,v){if(T<=0)return kind==="call"?Math.max(0,S-K):Math.max(0,K-S);const r=0.04,q=0.013,sq=v*Math.sqrt(T),d1=(Math.log(S/K)+(r-q+v*v/2)*T)/sq,d2=d1-sq;
+  return kind==="call"?S*Math.exp(-q*T)*ncdf(d1)-K*Math.exp(-r*T)*ncdf(d2):K*Math.exp(-r*T)*ncdf(-d2)-S*Math.exp(-q*T)*ncdf(-d1);}
+/* legs: [{kind, side (+1 long / -1 short), k, iv}]; open = net per share paid at the open (credit < 0) */
+function optPnl(legs,open,S,T,shares,s0){let v=0;for(const l of legs)v+=l.side*bsPx(l.kind,S,l.k,T,l.iv||0.18);return v-open+(shares?S-s0:0);}
+function payoffChart(host,{legs,open,qty,spot,T,shares,s0,height}){
+  host.replaceChildren();
+  const W=640,H=height||260,m={l:58,r:14,t:16,b:30},pw=W-m.l-m.r,ph=H-m.t-m.b,N=160,lo=spot*0.88,hi=spot*1.12,mult=100*qty;
+  const xs=[...Array(N+1)].map((_,i)=>lo+(hi-lo)*i/N), ye=xs.map(S=>optPnl(legs,open,S,0,shares,s0)*mult), yt=T>0?xs.map(S=>optPnl(legs,open,S,T,shares,s0)*mult):null;
+  let y0=Math.min(...ye,...(yt||[])),y1=Math.max(...ye,...(yt||[]));const pad=(y1-y0)*0.12||1;y0-=pad;y1+=pad;
+  const X=S=>m.l+(S-lo)/(hi-lo)*pw, Y=v=>m.t+(y1-v)/(y1-y0)*ph;
+  const svg=sv("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",class:"opay",role:"img","aria-label":"Option payoff at expiry"});
+  for(let g=0;g<=4;g++){const v=y0+(y1-y0)*g/4;svg.append(sv("line",{x1:m.l,x2:W-m.r,y1:Y(v),y2:Y(v),stroke:css("--grid")}));
+    const tx=sv("text",{x:m.l-6,y:Y(v)+4,"text-anchor":"end"});tx.textContent=(v<0?"−$":"$")+Math.abs(Math.round(v)).toLocaleString("en-US");svg.append(tx);}
+  const area=(sign,color)=>{let d=`M${X(xs[0])},${Y(0)}`;xs.forEach((S,i)=>{const v=sign>0?Math.max(0,ye[i]):Math.min(0,ye[i]);d+=` L${X(S)},${Y(v)}`;});d+=` L${X(xs[N])},${Y(0)} Z`;
+    svg.append(sv("path",{d,fill:color,opacity:.18}));};
+  area(1,css("--up"));area(-1,css("--down"));
+  svg.append(sv("line",{x1:m.l,x2:W-m.r,y1:Y(0),y2:Y(0),stroke:css("--faint")}));
+  const path=ys=>"M"+xs.map((S,i)=>`${X(S).toFixed(1)},${Y(ys[i]).toFixed(1)}`).join(" L");
+  if(yt)svg.append(sv("path",{d:path(yt),fill:"none",stroke:css("--s1"),"stroke-width":1.6,"stroke-dasharray":"5 4"}));
+  svg.append(sv("path",{d:path(ye),fill:"none",stroke:css("--txt"),"stroke-width":2.2}));
+  const vline=(S,color,label,dy,dash)=>{if(S<lo||S>hi)return;svg.append(sv("line",{x1:X(S),x2:X(S),y1:m.t,y2:H-m.b,stroke:color,"stroke-dasharray":dash||"","stroke-width":1.2}));
+    const tx=sv("text",{x:Math.min(W-m.r-4,Math.max(m.l+4,X(S)+4)),y:m.t+10+dy,class:"lbl",fill:color});tx.textContent=label;tx.setAttribute("style",`fill:${color}`);svg.append(tx);};
+  const ks=[...new Set(legs.map(l=>l.k))];ks.forEach((k,i)=>vline(k,css("--faint"),`strike $${k}`,14*(i+1)+14,"3 3"));
+  for(let i=1;i<=N;i++)if((ye[i-1]<0)!==(ye[i]<0)){const S=xs[i-1]+(xs[i]-xs[i-1])*(0-ye[i-1])/(ye[i]-ye[i-1]);vline(S,css("--s4"),`break-even $${S.toFixed(2)}`,28*0+60+i%2*14,"2 2");}
+  vline(spot,css("--acc"),`SPY now $${spot.toFixed(2)}`,0);
+  [0,0.25,0.5,0.75,1].forEach(f=>{const S=lo+(hi-lo)*f,tx=sv("text",{x:X(S),y:H-10,"text-anchor":f===0?"start":f===1?"end":"middle"});tx.textContent="$"+S.toFixed(0);svg.append(tx);});
+  const hov=sv("g",{opacity:0}),hl=sv("line",{y1:m.t,y2:H-m.b,stroke:css("--mut")}),ht=sv("text",{y:H-m.b-8,class:"lbl"});hov.append(hl,ht);svg.append(hov);
+  svg.addEventListener("mousemove",ev=>{const r=svg.getBoundingClientRect(),x=(ev.clientX-r.left)*W/r.width,i=Math.max(0,Math.min(N,Math.round((x-m.l)/pw*N)));
+    hl.setAttribute("x1",X(xs[i]));hl.setAttribute("x2",X(xs[i]));ht.setAttribute("x",Math.min(W-200,X(xs[i])+6));
+    ht.textContent=`SPY $${xs[i].toFixed(0)} → at expiry ${ye[i]<0?"−":"+"}$${Math.abs(Math.round(ye[i])).toLocaleString("en-US")}`+(yt?` · today ${yt[i]<0?"−":"+"}$${Math.abs(Math.round(yt[i])).toLocaleString("en-US")}`:"");hov.setAttribute("opacity",1);});
+  svg.addEventListener("mouseleave",()=>hov.setAttribute("opacity",0));
+  host.append(svg);
+  return {maxProfit:Math.max(...ye),maxLossShown:Math.min(...ye)};
+}
+function miniPayoff(ex){
+  const W=96,H=30,N=48,lo=80,hi=120,legs=ex.legs.map(l=>({kind:l.kind,side:l.side,k:l.k,iv:0.18}));
+  const ys=[...Array(N+1)].map((_,i)=>optPnl(legs,ex.net,lo+(hi-lo)*i/N,0,ex.shares,100));
+  const a=Math.max(...ys.map(Math.abs))||1,X=i=>2+i/N*(W-4),Y=v=>H/2-v/a*(H/2-3);
+  const svg=sv("svg",{viewBox:`0 0 ${W} ${H}`,width:W,height:H,role:"img","aria-label":"payoff shape"});
+  svg.append(sv("line",{x1:0,x2:W,y1:H/2,y2:H/2,stroke:css("--grid")}));
+  for(const sign of[1,-1]){let d=`M${X(0)},${H/2}`;ys.forEach((v,i)=>{d+=` L${X(i)},${Y(sign>0?Math.max(0,v):Math.min(0,v))}`;});d+=` L${X(N)},${H/2} Z`;
+    svg.append(sv("path",{d,fill:css(sign>0?"--up":"--down"),opacity:.3}));}
+  svg.append(sv("path",{d:"M"+ys.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" L"),fill:"none",stroke:css("--txt"),"stroke-width":1.4}));
+  return svg;
+}
+function riskReturn(host,pts){
+  host.replaceChildren();const W=640,H=300,m={l:52,r:16,t:26,b:34},pw=W-m.l-m.r,ph=H-m.t-m.b;
+  const xm=Math.max(...pts.map(p=>p.x))*1.1||1,ylo=Math.min(0,...pts.map(p=>p.y))*1.15,yhi=Math.max(...pts.map(p=>p.y))*1.15||1;
+  const X=v=>m.l+v/xm*pw,Y=v=>m.t+(yhi-v)/(yhi-ylo)*ph,svg=sv("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",class:"opay",role:"img","aria-label":"Risk versus return"});
+  svg.append(sv("line",{x1:m.l,x2:W-m.r,y1:Y(0),y2:Y(0),stroke:css("--faint")}));
+  const t=(x,y,s,anchor,cls_)=>{const e=sv("text",{x,y,"text-anchor":anchor||"start",class:cls_||""});e.textContent=s;svg.append(e);};
+  t(W-m.r,H-8,"worst drop (max drawdown) →","end");t(m.l-48,12,"return ↑","start");
+  for(let g=0;g<=4;g++){const v=ylo+(yhi-ylo)*g/4;t(m.l-6,Y(v)+4,(v*100).toFixed(0)+"%","end");}
+  for(let g=1;g<=4;g++){const v=xm*g/4;t(X(v),H-m.b+14,"−"+(v*100).toFixed(0)+"%","middle");}
+  const placed=[];   // label only where there is room (live and SPY first); hover any dot for its name
+  [...pts].sort((a,b)=>(b.live||b.spy?1:0)-(a.live||a.spy?1:0)).forEach(p=>{p._show=p.live||p.spy||!placed.some(q=>Math.abs(X(q.x)-X(p.x))<70&&Math.abs(Y(q.y)-Y(p.y))<14);if(p._show)placed.push(p);});
+  pts.forEach(p=>{const c=p.live?css("--s1"):p.spy?css("--mut"):p.y>=0?css("--up"):css("--down");
+    const g=sv("g",{}),ttl=sv("title",{});ttl.textContent=`${p.name}: return ${(p.y*100).toFixed(1)}%, worst drop −${(p.x*100).toFixed(1)}%`;
+    g.append(ttl,sv("circle",{cx:X(p.x),cy:Y(p.y),r:p.live?7:p.spy?6:4.5,fill:c,stroke:p.live||p.spy?css("--txt"):"none","stroke-width":1.5,opacity:.95}));
+    if(p._show||p.live||p.spy){const lb=sv("text",{x:X(p.x)+(p.live||p.spy?-4:8),y:Y(p.y)+(p.live?-11:p.spy?18:4),class:p.live||p.spy?"lbl":""});lb.textContent=p.label;g.append(lb);}svg.append(g);});
+  host.append(svg);
+}
+function cycleBars(host,cyc){
+  host.replaceChildren();if(!cyc.length)return;const W=640,H=220,m={l:46,r:10,t:12,b:22},pw=W-m.l-m.r,ph=H-m.t-m.b;
+  const ys=cyc.map(c=>c.ret*100),a=Math.max(...ys.map(Math.abs))*1.1||1,bw=pw/cyc.length,Y=v=>m.t+(a-v)/(2*a)*ph;
+  const svg=sv("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",class:"opay",role:"img","aria-label":"Profit or loss of every trade"});
+  [-a,-a/2,0,a/2,a].forEach(v=>{svg.append(sv("line",{x1:m.l,x2:W-m.r,y1:Y(v),y2:Y(v),stroke:v===0?css("--faint"):css("--grid")}));
+    const e=sv("text",{x:m.l-6,y:Y(v)+4,"text-anchor":"end"});e.textContent=(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(1)+"%";svg.append(e);});
+  cyc.forEach((c,i)=>{const v=ys[i],g=sv("g",{}),ttl=sv("title",{});ttl.textContent=`${c.t0} → ${c.t1}: ${v>=0?"+":"−"}${Math.abs(v).toFixed(2)}% (${c.reason})`;
+    g.append(ttl,sv("rect",{x:m.l+i*bw+bw*0.15,y:Math.min(Y(v),Y(0)),width:Math.max(1,bw*0.7),height:Math.max(1,Math.abs(Y(v)-Y(0))),fill:v>=0?css("--up"):css("--down"),rx:1.5}));svg.append(g);});
+  const yr=[...new Set(cyc.map(c=>c.t1.slice(0,4)))];yr.forEach(y=>{const i=cyc.findIndex(c=>c.t1.startsWith(y)),e=sv("text",{x:m.l+i*bw,y:H-6});e.textContent=y;svg.append(e);});
+  host.append(svg);
+}
+function optVisuals(O,B){
+  const P=O.position, ex=B&&B.examples&&B.examples[O.strategy], spot=O.spot||(P&&P.legs[0].k)||0;
+  let legs,open,qty,T,label;
+  if(P){legs=P.legs.map(l=>({kind:l.kind,side:l.side==="sell"?-1:1,k:l.k,iv:l.iv||0.18}));open=P.open;qty=P.qty;T=Math.max(0,P.dte)/365;label="open position";}
+  else if(ex&&spot){const f=spot/100;legs=ex.legs.map(l=>({kind:l.kind,side:l.side,k:Math.round(l.k*f),iv:0.18}));open=ex.net*f;qty=1;T=ex.dte/365;label="example: what the next trade would look like";}
+  else{$("ohow").replaceChildren(el("div",{class:"empty",text:"Waiting for the first option position."}));$("opay").replaceChildren();$("ogauges").replaceChildren();return;}
+  $("opayn").textContent=label;
+  const credit=-open*100*qty, sp=legs.filter(l=>l.side<0&&l.kind==="put"), single=legs.length===1&&sp.length===1;
+  const r=payoffChart($("opay"),{legs,open,qty,spot,T,shares:false,s0:spot});
+  const pnlAt=S=>optPnl(legs,open,S,0,false,spot)*100*qty, usd0=v=>(v<0?"−$":"$")+Math.abs(Math.round(v)).toLocaleString("en-US");
+  $("opaynote").textContent=`Solid line: result if held to expiry. Dashed: value today (model, using the option's implied volatility). Green = profit, red = loss. Hover to read any SPY price.`;
+  if(single){
+    const K=sp[0].k,be=K-(-open),drop=spot*0.95,exp=P?P.exp:"in ~30 days";
+    $("ohow").replaceChildren(el("div",{class:"how"},
+      el("div",{class:"st"},el("span",{class:"n",text:"1"}),el("b",{text:`Sell ${qty} SPY put${qty>1?"s":""} at $${K}`}),el("p",{text:`Someone pays the bot ${usd0(credit)} now for the right to sell SPY to it at $${K} until ${exp}. That premium is the most the trade can make.`})),
+      el("div",{class:"st"},el("span",{class:"n",text:"2"}),el("b",{text:"Set aside the cash"}),el("p",{text:`${usd0(K*100*qty)} of the account backs the promise (cash-secured). Each day the option loses time value, which is the bot's gain while SPY holds up.`})),
+      el("div",{class:"st"},el("span",{class:"n",text:"3"}),el("b",{text:"Settle near expiry"}),el("p",{text:`On expiry day the bot buys back anything still worth more than 5¢, so it never has to take SPY shares.`})),
+      el("div",{class:"out"},
+        el("div",{class:"st ok"},el("b",{class:"up",text:`SPY at or above $${K}: keep ${usd0(credit)}`}),el("p",{text:`That is +${(credit/(K*100*qty)*100).toFixed(1)}% on the collateral for about a month.`})),
+        el("div",{class:"st bad"},el("b",{class:"down",text:`SPY below $${be.toFixed(2)}: the trade loses`}),el("p",{text:`The loss grows $${(100*qty).toLocaleString("en-US")} per $1 SPY falls below the strike, minus the premium kept — e.g. SPY $${drop.toFixed(0)} (−5%): ${usd0(pnlAt(drop))}.`})))));
+  } else {
+    $("ohow").replaceChildren(el("div",{class:"how"},...legs.map((l,i)=>el("div",{class:"st"},el("span",{class:"n",text:String(i+1)}),el("b",{text:`${l.side<0?"Sell":"Buy"} ${qty} ${l.kind} at $${l.k}`}),el("p",{text:l.side<0?"collects premium":"pays premium (limits the risk)"}))),
+      el("div",{class:"out"},el("div",{class:"st ok"},el("b",{class:"up",text:`Best case: ${usd0(r.maxProfit)}`}),el("p",{text:"if SPY ends where the chart is highest"})),
+        el("div",{class:"st bad"},el("b",{class:"down",text:`Shown worst: ${usd0(r.maxLossShown)}`}),el("p",{text:"within ±12% of today's SPY price"})))));
+  }
+  const tile=(l,v,sub,pctv,color)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num",text:v}),el("div",{class:"s",text:sub}),
+    el("div",{class:"gbar"},el("i",{style:`width:${Math.max(0,Math.min(100,pctv))}%;background:${color}`})));
+  if(P&&single){
+    const K=sp[0].k,be=K-(-open),cushion=(spot-be)/spot*100,total=Math.max(1,Math.round((Date.parse(P.exp+"T21:00:00Z")-Date.parse(P.t0))/864e5)),
+      elapsed=Math.max(0,total-P.dte),kept=P.value!=null?(-open+P.value)/(-open)*100:null;
+    $("ogauges").replaceChildren(
+      tile("Safety cushion",`${cushion>=0?"":"−"}${Math.abs(cushion).toFixed(1)}%`,`SPY can fall ${Math.max(0,cushion).toFixed(1)}% (to $${be.toFixed(2)}) before the trade loses`,cushion*10,cushion>=0?css("--up"):css("--down")),
+      tile("Time passed",`${elapsed} of ${total} days`,`${P.dte} days to expiry on ${P.exp}`,elapsed/total*100,css("--acc")),
+      tile("Premium earned so far",kept==null?"—":`${kept.toFixed(0)}%`,kept==null?"no quote":`${usd0(credit*kept/100)} of the ${usd0(credit)} collected`,kept||0,(kept||0)>=0?css("--up"):css("--down")),
+      tile("Delta (SPY exposure)",P.legs[0].delta!=null?(-P.legs[0].delta*100*qty).toFixed(0)+" sh":"—","acts like owning this many SPY shares right now",Math.abs((P.legs[0].delta||0))*100,css("--s4")));
+  } else $("ogauges").replaceChildren();
+}
 function renderOptions(){
   const O=DATA.options_bot, B=(DATA.backtest||{}).options;
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
@@ -791,6 +925,7 @@ function renderOptions(){
       tile("Win rate",S_.trades?Math.round(S_.win_rate*100)+"%":"—","",S_.trades?`${S_.wins} wins · ${S_.trades-S_.wins} losses`:"no closed trades yet"),
       tile("Open position",P?`${P.qty}×`:"none","",P?(P.upl!=null?`unrealized ${susd(P.upl)}`:"no quote"):"waiting to open",P&&P.upl!=null?cls(P.upl):""),
       tile("Expiry",P?P.exp:"—","",P?`${P.dte} days left · credit $${(-P.open).toFixed(2)}/share`:`~${O.dte||30} days out when opened`));
+    optVisuals(O,B);
     $("opos").replaceChildren(P?table([
       {h:"Leg",l:1,f:r=>`${r.side==="sell"?"Short":"Long"} ${r.kind}`},{h:"Strike",f:r=>money(r.k)},{h:"Expiry",l:1,f:r=>String(r.exp)},
       {h:"Contract",l:1,f:r=>el("span",{class:"mut",text:r.symbol})}],P.legs,""):el("div",{class:"empty",text:"No open option position — the bot opens one on the next trading day between 10:00 and 15:00 ET."}));
@@ -803,8 +938,16 @@ function renderOptions(){
   }
   if(!B||!B.rows){$("otable").replaceChildren(el("div",{class:"empty",text:"The options backtest runs once a day with the dashboard backtests."}));$("ochart").replaceChildren();return;}
   const live=B.live, f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%", f2=x=>x==null?"—":x.toFixed(2);
-  const rows=[...B.rows].sort((a,b)=>(b.is.sharpe||-9)-(a.is.sharpe||-9));
+  const rows=[...B.rows].sort((a,b)=>(b.is.sharpe||-9)-(a.is.sharpe||-9)), EX=B.examples||{};
+  const short=k=>({csp_atm_30:"CSP ATM",csp_30d_45m:"CSP 30Δ",cc_atm_30:"CC ATM",cc_30d_45m:"CC 30Δ",bps_30d_45m:"BPS 30Δ",bps_20d_30:"BPS 20Δ",
+    bps_20d_7:"BPS weekly",bcs_20d_30:"BCS 20Δ",ic_16d_45m:"IC 16Δ",ic_10d_30:"IC 10Δ",strangle_16d_45m:"Strangle",straddle_30:"Long straddle",pput_5_30:"Prot. put"}[k]||k);
+  riskReturn($("oscatter"),[...B.rows.map(r=>({x:Math.abs(r.oos.max_drawdown||0),y:r.oos.total_return||0,name:r.name,label:short(r.method),live:r.method===live})),
+    {x:Math.abs(B.spy.oos.max_drawdown||0),y:B.spy.oos.total_return||0,name:"SPY buy & hold",label:"SPY",spy:true}]);
+  const cyc=B.cycles||[];cycleBars($("ocycles"),cyc);
+  if(cyc.length){const w=cyc.filter(c=>c.ret>0),l=cyc.filter(c=>c.ret<=0),avg=a=>a.length?a.reduce((s,c)=>s+c.ret,0)/a.length*100:0;
+    $("ocyclesn").textContent=`${cyc.length} trades · ${Math.round(w.length/cyc.length*100)}% winners · average win +${avg(w).toFixed(2)}% · average loss ${avg(l).toFixed(2)}% · worst ${(Math.min(...cyc.map(c=>c.ret))*100).toFixed(2)}% of the account. Typical of option selling: many small gains, a few larger losses.`;}
   $("otable").replaceChildren(table([
+    {h:"Payoff at expiry",l:1,f:r=>EX[r.method]?miniPayoff(EX[r.method]):(r.method==="spy"?el("span",{class:"mut",text:"straight line"}):"")},
     {h:"Strategy",l:1,f:r=>{const s=el("span",{},document.createTextNode(r.name));if(r.method===live)s.append(el("span",{class:"tag",text:"live"}));return s;}},
     {h:"Choose: return",f:r=>f1(r.is.total_return),cls:r=>cls(r.is.total_return)},{h:"Sharpe",f:r=>f2(r.is.sharpe)},{h:"Max DD",f:r=>f1(r.is.max_drawdown)},
     {h:"Test: return",f:r=>f1(r.oos.total_return),cls:r=>cls(r.oos.total_return)},{h:"Sharpe",f:r=>f2(r.oos.sharpe)},{h:"Max DD",f:r=>f1(r.oos.max_drawdown)}],
