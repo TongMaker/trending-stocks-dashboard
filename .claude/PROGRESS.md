@@ -1,29 +1,28 @@
 # Progress log
 
-## Current state (2026-12-22)
-- **Live (paper):** 10% intraday = **5 methods × 2%** on the trending stocks (Day-trade picks top 10), long and short:
-  Bollinger reversion (15-min), gap-and-go (5-min), Supertrend (15-min, limit, trend/RS), VWAP pullback (15-min),
-  EMA cross (15-min, limit, trend/RS) — `BOT_STRATEGY` default `bbmr,gapgo,st,v3,ema`, variants in
-  `strategy.LIVE_VARIANTS`; all 5 positive in-sample, all negative out-of-sample (~−2% avg) — and 90% daily **best model = turn-of-the-month on SPY** (buy at the
-  open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
-  Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
-  A repository variable `SWING_STRATEGY` would override the default (checked Dec 20: the Space shows TOM 90%, so it is empty or `tom`).
-- **Options (paper, Options tab):** two books on SPY (`OPT_STRATEGY` default `csp_atm_30+trend:0.75,bps_20d_7+trend:0.25`):
-  cash-secured ATM put 30d opened only while SPY > 200-day average (1 contract) + weekly 20-delta bull put spread with
-  the same filter (several contracts, 10% risk budget). Books share a collateral check; retired books are managed only.
-  Real-price replay 2024-02 → 2026-12: +10.9% (Sharpe 0.73, DD −5.9%) and +21.3% (0.56, DD −17.5%) vs SPY +49.5%.
-- **Runner:** `live.py` chains Actions runs around the clock (sleeps overnight inside its own run; cron missed every
-  pre-open start on Dec 22, so cron is only a backstop now) and — bots every 60 s, Space rebuilt every ~2 min
-  (verified Dec 21), page polls every 60 s, successor dispatched at 330 min. GitHub cron fired once in 3 days, so
-  several odd-minute starts + backstops kick it off. Cost: ~7 h of Actions minutes per trading day (private repo).
-- **Dashboard:** Market tab (Active / Day / Swing / Position lists, 1D–1Y, pick scores + "why", Finnhub
-  fundamentals) and Paper-trading tab (intraday bot, daily bot, intraday + daily backtests, walk-forward checks).
-- **Evidence (1 year, all costs):** TOM +10.3% net, max DD −2.5%, OOS +2.8% (SPY −4.6%). Swing picks +9.7%
-  but OOS −4.3% when traded as the bot trades it (weekly, buffer 5); the +4–5% OOS came from picks.evaluate's simpler
-  rebalance. Intraday ORB +0.9%, OOS −0.2%; no intraday method beats costs reliably on 5-min IEX data.
-- **Open items:** small samples (TOM ~12 trades/yr); IEX-only data (a fair test of tight-stop intraday methods
-  needs 1-min SIP data); Actions minutes on a private repo (public repo = free, or `LIVE_LOOP=off`); if no cron start
-  fires on a morning the loop only begins at the first backstop.
+## Current state (2026-12-22, evening)
+- **Account (paper, ~$100k):** three bots, all stateless (they read back their own tagged orders); trading client is
+  hard-wired to Alpaca's PAPER endpoint. Repo is **public** (free Actions minutes).
+- **Daily (90%, `SWING_STRATEGY=tom`):** turn-of-the-month on SPY — buy at the open of a month's last session, sell at
+  the open of session 4. Next trade Dec 31, 2026 → Jan 7, 2027. Evidence: 1 yr +10.3%, OOS +2.8% (SPY −4.6%).
+- **Intraday (10% = 5 × 2%, `BOT_STRATEGY` default `bbmr,gapgo,st,v3,ema`, variants in `strategy.LIVE_VARIANTS`):**
+  trending stocks (Day-trade picks top 10), long/short, brackets. All 5 positive in-sample, ~−2% OOS: no proven edge
+  on 5-min IEX data (40+ variants, 20 methods, ML filter tried). First live day Dec 22: 5 closed, +$5.75.
+- **Options (Options tab, `OPT_STRATEGY` default `csp_atm_30+trend:0.75,bps_20d_7+trend:0.25`):** cash-secured ATM
+  SPY put (1 contract) + weekly bull put spread (several contracts), both only while SPY > 200-day average; shared
+  collateral check; retired books managed only. Real-price replay 2024-02 → 2026-12: +10.9% (S 0.73, DD −5.9%) and
+  +21.3% (S 0.56, DD −17.5%; lost ~17% in Nov–Dec 2026) vs SPY +49.5%. Covered calls were best on real prices but
+  need SPY shares (would collide with TOM). Dec 22: trend filter OFF (SPY 731.55 < 200-day 736.16) → no new opens;
+  the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$102 unrealized.
+- **Runner:** `live.py` keeps one Actions run alive around the clock (bots every 60 s, Space every ~2 min, sleeps
+  overnight and hands over every 330 min); cron entries are only a backstop (cron missed every pre-open start).
+- **Dashboard:** Market · Paper trading (account change reconciled per bot, chart ends at live equity, positions
+  labelled by owning bot) · Options (live book cards: leg diagram, steps, payoff, gauges; explorer for all 44
+  strategies with model + real results; risk/return map; per-trade bars).
+- **Open items:** earnings-gap test needs exact SEC EDGAR dates — repository variable `SEC_USER_AGENT`
+  ("Name contact@email"); paper fills omit regulatory fees/slippage (backtests include them); real-time option data
+  needs an OPRA agreement (historical bars only); 1-min SIP data ($99/mo) for a fair intraday test; options and TOM
+  together can exceed equity on month-end days (margin); small samples (TOM ~12 trades/yr).
 
 ## Timeline
 | # | change | result / decision |
@@ -52,6 +51,8 @@
 | 22 | Earnings-gap research (`research.py --earnings`, ~105 large caps, Finnhub EPS surprises) | volume-located days: intraday gap-and-hold +64/+108 bps (IS/OOS) — but hindsight; gap-located: −8/−24; news-located (144 of 400): −15/+57; needs EDGAR dates (`SEC_USER_AGENT`) |
 | 23 | Options: 13 SPY strategies model-priced (BS on VIX, skew calibrated to real quotes), 2018–23 vs 2024–26; options bot + Options tab | ATM covered call best by worst-case IS Sharpe (1.05; OOS 1.34); live = its put-call twin, ATM cash-secured put |
 | 24 | Options v2: 44 variants (+trend/VIX filters), real-price replay on Alpaca option bars (Feb 2024 →), several books | covered calls best on real prices (+14.7–24.5%, Sharpe 0.9–1.2) but need shares; live = best share-free: CSP ATM+trend & weekly BPS+trend |
+| 25 | Paper-trading tab reconciliation: account change split by bot (`trader.day_breakdown`), chart ends at live equity, owner labels | +$45.70 = +$5.75 intraday closed − $1.03 open + $41.00 options put (Alpaca's 5-min history valued the put differently) |
+| 26 | Options tab rebuilt: per-book illustrated cards + strategy explorer (44 strategies, model + real-price results) | verified desktop + 390 px, no overflow; live data shows 3 books (2 active, 1 retired) |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

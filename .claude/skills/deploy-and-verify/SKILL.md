@@ -5,7 +5,7 @@ description: Publish changes and confirm the live pipeline and Space are healthy
 # Deploy and verify
 
 Workflow (`update.yml` → `live.py`): `picks.py` + `backtest.py --if-stale` once, then in market hours a loop —
-`trader.py` + `swing_trader.py` every 60 s, `fetch_data.py` (+ Finnhub fundamentals, cached daily) → Space upload.
+`trader.py` + `swing_trader.py` + `options_trader.py` every 60 s, `fetch_data.py` (+ Finnhub fundamentals, cached daily) → Space upload.
 
 1. `python3 -I tests/run.py` → commit → push to `main` (or PR → CI → merge).
 2. UI changes: `python3 -I tools/preview.py /tmp/p.html` (fake data incl. picks + fundamentals) and one
@@ -16,12 +16,15 @@ Workflow (`update.yml` → `live.py`): `picks.py` + `backtest.py --if-stale` onc
    sleep 150; python3 -I tools/run_log.py update.yml
    ```
    Healthy lines: `bot status: active|market closed`, `swing bot: trading day|market closed`,
+   `options bot: trading day|market closed | books: N`, `options backtest: 44 strategies, real replays N`,
    `fundamentals: key set | 31 symbols | …`, `uploaded N stocks`. `halted` = daily loss limit;
    `key MISSING` = repository secret `FINNHUB_API_KEY` not visible; errors: `--grep 'Error|Traceback'`.
 4. Space spot-check (HF MCP): `hf_fs stat …/data.json` (~600 KB), then `cat --offset N --max-bytes 1500`.
-   Rough layout: stocks (0–~400 KB) → lists/picks → fundamentals (~430 KB) → bot → backtest → swing_bot.
+   Rough layout (~720 KB): stocks (0–~400 KB) → lists/picks → fundamentals (~430 KB) → bot (~455 KB) → backtest
+   (intraday, picks, swing, options with real replays) → swing_bot → options_bot (the last ~3 KB: books, gate).
    Never cat the whole file.
-   A dispatched run in market hours stays up (loop) until the close or its 330-min budget, then dispatches the next:
+   To ship code mid-session, cancel the in-progress `update.yml` run (not a queued one) and dispatch a new one — the
+   bots are stateless, so a restart is safe. A dispatched run in market hours stays up (loop) until the close or its 330-min budget, then dispatches the next:
    read it while it runs with `gh api repos/TongMaker/trending-stocks-dashboard/actions/runs/<id>/jobs` (logs come
    only when it ends) or just check the Space's `updated` time. `[live] …` lines summarise each step.
 5. Repository variables that change live behaviour without code: `BOT_ENABLED`, `BOT_STRATEGY`,
