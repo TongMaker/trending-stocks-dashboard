@@ -23,7 +23,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 12  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 13  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -193,13 +193,36 @@ def run_picks():
     return out
 
 
-def run_options(live_key="csp_atm_30"):
-    """SPY option strategies on the pricing model recalibrated to today's real SPY quotes (research_options.py)."""
+def _weekly(curve):
+    """Thin a daily curve to one point a week (plus the last) for the page."""
+    out, last_wk = [], None
+    for d, e in curve:
+        wk = date_wk(d)
+        if wk != last_wk:
+            out.append((d, e))
+            last_wk = wk
+    if curve and out[-1][0] != curve[-1][0]:
+        out.append(curve[-1])
+    return {"d": [d for d, _ in out], "e": [round(e, 2) for _, e in out]}
+
+
+def date_wk(d):
+    from datetime import date
+    return date.fromisoformat(d).isocalendar()[:2]
+
+
+def run_options(live_keys=("csp_atm_30+trend", "bps_20d_7+trend"), real_top=8):
+    """SPY option strategies for the Options tab: every strategy on the model (uncalibrated and recalibrated to
+    today's real quotes) for the robust ranking, real-price replays (Alpaca option bars, Feb 2024 → yesterday) for
+    the top strategies and the live books, and the shapes needed to draw each one."""
     import options as O
+    import options_real as OR
     import research_options as RO
     from datetime import date
     t0 = time.time()
     days, spy, vix = RO.load_data()
+    O.ATM_MULT, O.SKEW_A = 0.95, 0.35
+    rows_u, spy_rows, _ = RO.run_all(days, spy, vix)
     calib = None
     try:
         c = RO.model_check(days, spy, vix)
@@ -209,30 +232,40 @@ def run_options(live_key="csp_atm_30"):
             calib = {"n": len(otm), "atm_mult": am, "skew_a": sa, "err": err, "half_spread": c["half_spread_median"]}
     except Exception as e:
         print("options calibration failed (using defaults):", e)
-    rows, spy_rows, _ = RO.run_all(days, spy, vix)
-    oos = tuple(date.fromisoformat(x) for x in O.SPLIT["oos"])
-    oos = (oos[0], days[-1])
-    curves = {}
-    for key in {live_key}:
-        res = O.simulate(O.SPECS[key], days, spy, vix, oos)
-        curves[key] = {"d": [d for d, _ in res["curve"]], "e": [round(e, 2) for _, e in res["curve"]]}
-        eq = dict(res["curve"])
-        prev = {d: e for d, e in zip([d for d, _ in res["curve"]][1:], [e for _, e in res["curve"]][:-1])}
-        cycles = [{"t0": t["t0"], "t1": t["t1"], "pnl": round(t["pnl"], 2), "reason": t["reason"],
-                   "ret": round(t["pnl"] / (prev.get(t["t0"]) or eq.get(t["t0"]) or res["capital"]), 5)}
-                  for t in res["trades"]]
-    # payoff shapes for the strategy table: each spec opened at SPY 100, 30-ish days, ATM vol 18%
+    rows, _, _ = RO.run_all(days, spy, vix)
+    rank = {r["method"]: (i + 1, r["robust_is"]) for i, r in enumerate(RO.robust_rank(rows_u, rows))}
+    for r in rows:
+        r["robust_rank"], r["robust_is"] = rank.get(r["method"], (None, None))
+    span = (RO.REAL_START, days[-1])
+    real_keys = [k for k, (n, _) in sorted(rank.items(), key=lambda kv: kv[1][0])[:real_top]] + list(live_keys)
+    real, curves = {}, {}
+    for key in dict.fromkeys(real_keys):
+        try:
+            pr = OR.RealPricer()
+            res = O.simulate(O.SPECS[key], days, spy, vix, span, pricer=pr)
+            m = S.metrics(res)
+            real[key] = {**slim(m), "skipped_opens": pr.missing_opens}
+            curves[key] = _weekly(res["curve"])
+            prev = {d: e for d, e in zip([d for d, _ in res["curve"]][1:], [e for _, e in res["curve"]][:-1])}
+            real[key]["cycles"] = [{"t0": t["t0"], "t1": t["t1"], "pnl": round(t["pnl"], 2), "reason": t["reason"],
+                                    "ret": round(t["pnl"] / (prev.get(t["t0"]) or res["capital"]), 5)} for t in res["trades"]]
+        except Exception as e:
+            print(f"real replay {key} failed: {e}")
+    for r in rows:
+        r["real"] = real.get(r["method"])
+    h = O.spy_hold(days, spy, span)
+    curves["spy"] = _weekly(h["curve"])
+    spy_real = slim(S.metrics(h))
     examples = {}
     for key, spec in O.SPECS.items():
         t = spec.dte / 365
         legs = O.open_legs(spec, 100.0, t, 0.18)
         examples[key] = {"legs": legs, "net": round(O.value(legs, 100.0, t, 0.18), 3), "shares": bool(spec.shares),
-                         "dte": spec.dte}
-    h = O.spy_hold(days, spy, oos)
-    curves["spy"] = {"d": [d for d, _ in h["curve"]], "e": [round(e, 2) for _, e in h["curve"]]}
-    print(f"options backtest: {len(rows)} strategies, calibration {calib} | {time.time()-t0:.0f}s")
-    return {"live": live_key, "rows": rows, "spy": spy_rows, "curves": curves, "calibration": calib,
-            "cycles": cycles, "examples": examples,
+                         "dte": spec.dte, "manage": spec.manage, "sizing": spec.sizing, "risk_pct": spec.risk_pct,
+                         "filter": spec.extra.get("filter"), "base": key.split("+")[0]}
+    print(f"options backtest: {len(rows)} strategies, real replays {len(real)}, calibration {calib} | {time.time()-t0:.0f}s")
+    return {"live": list(live_keys), "rows": rows, "spy": spy_rows, "spy_real": spy_real, "curves": curves,
+            "calibration": calib, "examples": examples, "real_span": [str(span[0]), str(span[1])],
             "split": O.SPLIT, "window": [str(days[0]), str(days[-1])]}
 
 
@@ -267,7 +300,8 @@ if __name__ == "__main__":
         except Exception as e:
             print("swing backtest failed:", e)
         try:
-            bt["options"] = run_options((os.environ.get("OPT_STRATEGY") or "csp_atm_30").strip())
+            import options_trader as OT
+            bt["options"] = run_options(tuple(OT.KEYS))
         except Exception as e:
             print("options backtest failed:", e)
     with open("backtest.json", "w") as fh:

@@ -64,7 +64,7 @@ fund = {s: {"name": f"{s} Test Corp", "industry": "Technology", "country": "US",
             "analysts": {"period": "2026-12-01", "strong_buy": 12, "buy": 20, "hold": 9, "sell": 1, "strong_sell": 0}}
         for i, s in enumerate(syms[:6])}
 fund[syms[6]] = {"etf": True, "as_of_day": END.isoformat()}
-# options tab: model backtest on a synthetic SPY/VIX path + a fake open position
+# options tab: model backtest on a synthetic SPY/VIX path, fake "real" replays, fake books
 import options as O  # noqa: E402
 from datetime import date as _d  # noqa: E402
 _days, _x = [], _d(2018, 11, 1)
@@ -75,30 +75,48 @@ while _x <= END:
 _spy = {d: 280 * (1.0003 ** i) * (1 + 0.04 * ((i % 90) - 45) / 45) for i, d in enumerate(_days)}
 _vix = {d: 13 + (i % 40) / 4 for i, d in enumerate(_days)}
 _spans = {k: tuple(_d.fromisoformat(x) for x in v) for k, v in O.SPLIT.items()}
-_rows = [{"method": k, "name": sp.name, **{lab: BT.slim(S.metrics(O.simulate(sp, _days, _spy, _vix, span)))
-                                          for lab, span in _spans.items()}} for k, sp in O.SPECS.items()]
-_oos = (_spans["oos"][0], _days[-1])
-_live = O.simulate(O.SPECS["csp_atm_30"], _days, _spy, _vix, _oos)
-_h = O.spy_hold(_days, _spy, _oos)
-bt["options"] = {"live": "csp_atm_30", "rows": _rows, "spy": {lab: BT.slim(S.metrics(O.spy_hold(_days, _spy, sp)))
-                                                              for lab, sp in _spans.items()},
-                 "curves": {"csp_atm_30": {"d": [d for d, _ in _live["curve"]], "e": [e for _, e in _live["curve"]]},
-                            "spy": {"d": [d for d, _ in _h["curve"]], "e": [e for _, e in _h["curve"]]}},
-                 "calibration": {"n": 222, "atm_mult": 0.98, "skew_a": 0.15, "err": 0.076, "half_spread": 0.006},
-                 "cycles": [{"t0": t["t0"], "t1": t["t1"], "pnl": t["pnl"], "reason": t["reason"], "ret": t["pnl"] / 100_000}
-                            for t in _live["trades"]],
+_real = (_d(2024, 2, 1), _days[-1])
+_rows, _curves = [], {}
+for _n, (k, sp) in enumerate(O.SPECS.items()):
+    r = {"method": k, "name": sp.name, **{lab: BT.slim(S.metrics(O.simulate(sp, _days, _spy, _vix, span))) for lab, span in _spans.items()}}
+    r["robust_rank"], r["robust_is"] = _n + 1, round(1.2 - _n * 0.05, 2)
+    if _n < 8 or k in ("csp_atm_30+trend", "bps_20d_7+trend"):
+        res = O.simulate(sp, _days, _spy, _vix, _real)
+        r["real"] = {**BT.slim(S.metrics(res)), "cycles": [{"t0": t["t0"], "t1": t["t1"], "pnl": t["pnl"], "reason": t["reason"],
+                                                            "ret": t["pnl"] / 100_000} for t in res["trades"]]}
+        _curves[k] = BT._weekly(res["curve"])
+    else:
+        r["real"] = None
+    _rows.append(r)
+_h = O.spy_hold(_days, _spy, _real)
+_curves["spy"] = BT._weekly(_h["curve"])
+bt["options"] = {"live": ["csp_atm_30+trend", "bps_20d_7+trend"], "rows": _rows, "curves": _curves,
+                 "spy": {lab: BT.slim(S.metrics(O.spy_hold(_days, _spy, sp))) for lab, sp in _spans.items()},
+                 "spy_real": BT.slim(S.metrics(_h)),
+                 "calibration": {"n": 225, "atm_mult": 0.80, "skew_a": 0.25, "err": 0.081, "half_spread": 0.006},
                  "examples": {k: {"legs": O.open_legs(sp, 100.0, sp.dte / 365, 0.18),
                                   "net": O.value(O.open_legs(sp, 100.0, sp.dte / 365, 0.18), 100.0, sp.dte / 365, 0.18),
-                                  "shares": bool(sp.shares), "dte": sp.dte} for k, sp in O.SPECS.items()}}
-opt_bot = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "enabled": True, "strategy": "csp_atm_30",
-           "name": O.SPECS["csp_atm_30"].name, "alloc": 0.75, "dte": 30, "spot": 731.2, "status": "trading day",
-           "position": {"legs": [{"symbol": "SPY270122P00731000", "side": "sell", "kind": "put", "k": 731.0,
-                                  "exp": "2027-01-22", "iv": 0.165, "delta": -0.48, "theta": -0.21, "mid": 9.8}], "qty": 1, "open": -11.4, "value": -9.8, "exp": "2027-01-22",
-                        "dte": 31, "upl": 160.0, "t0": "2026-12-22T15:10:00Z"},
-           "trades": [{"t0": "2026-11-20T15:00:00Z", "t1": "2026-12-18T21:00:00Z", "open": -10.2, "close": 0.0, "qty": 1,
-                       "pnl": 1020.0, "reason": "expired"}],
-           "stats": {"trades": 1, "wins": 1, "net_pnl": 1020.0, "win_rate": 1.0},
-           "actions": [{"kind": "entry", "msg": "csp_atm_30: SELL put 731 exp 2027-01-22 ×1 limit -11.40/share (TEST)"}]}
+                                  "shares": bool(sp.shares), "dte": sp.dte, "manage": sp.manage, "sizing": sp.sizing,
+                                  "risk_pct": sp.risk_pct, "filter": sp.extra.get("filter"), "base": k.split("+")[0]}
+                              for k, sp in O.SPECS.items()}}
+_csp = {"legs": [{"symbol": "SPY270122P00726000", "side": "sell", "kind": "put", "k": 726.0, "exp": "2027-01-22",
+                  "iv": 0.141, "delta": -0.43, "mid": 10.1}], "qty": 1, "open": -10.52, "value": -10.09, "exp": "2027-01-22",
+        "dte": 31, "upl": 43.0, "t0": "2026-12-22T18:19:08Z"}
+_bps = {"legs": [{"symbol": "SPY261231P00715000", "side": "sell", "kind": "put", "k": 715.0, "exp": "2026-12-31", "iv": 0.15,
+                  "delta": -0.2, "mid": 1.9}, {"symbol": "SPY261231P00700000", "side": "buy", "kind": "put", "k": 700.0,
+                  "exp": "2026-12-31", "iv": 0.17, "delta": -0.06, "mid": 0.6}],
+        "qty": 6, "open": -1.35, "value": -1.2, "exp": "2026-12-31", "dte": 8, "upl": 90.0, "t0": "2026-12-23T15:10:00Z"}
+opt_bot = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "enabled": True, "spot": 728.2, "status": "trading day",
+           "strategy": "csp_atm_30+trend,bps_20d_7+trend",
+           "gate": {"day": END.isoformat(), "trend": True, "vix": False, "spy": 728.2, "sma200": 690.4, "vix_now": 14.2, "vix_median": 16.1},
+           "books": [{"key": "csp_atm_30+trend", "name": O.SPECS["csp_atm_30+trend"].name, "alloc": 0.75, "filter": "trend",
+                      "filter_ok": True, "stats": {"trades": 0}},
+                     {"key": "bps_20d_7+trend", "name": O.SPECS["bps_20d_7+trend"].name, "alloc": 0.25, "filter": "trend",
+                      "filter_ok": True, "position": _bps, "stats": {"trades": 2, "wins": 2, "win_rate": 1.0, "net_pnl": 410.0}},
+                     {"key": "csp_atm_30", "name": O.SPECS["csp_atm_30"].name, "alloc": 0.0, "retired": True, "position": _csp,
+                      "stats": {"trades": 0}}],
+           "stats": {"trades": 2, "wins": 2, "net_pnl": 410.0, "win_rate": 1.0},
+           "actions": [{"kind": "entry", "msg": "bps_20d_7+trend: SELL put 715 / BUY put 700 exp 2026-12-31 ×6 (TEST)"}]}
 _t0 = int(datetime.now(timezone.utc).timestamp()) - 59 * 300
 bot = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "enabled": True, "strategy": "BB-MR + EMA (TEST)",
        "method": "bbmr,ema", "alloc": 0.1, "status": "active", "params": {}, "methods": [],

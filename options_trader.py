@@ -29,13 +29,20 @@ import options as O
 import strategy as S
 
 TAG, XTAG = "op-", "opx-"
-DEFAULT = "csp_atm_30"
-KEYS = [k.strip() for k in (os.environ.get("OPT_STRATEGY") or DEFAULT).split(",") if k.strip() in O.SPECS] or [DEFAULT]
+# Books (research_options.py --v2, Dec 22 2026): the best strategies by robust in-sample Sharpe (2018–2023) that need
+# no SPY shares (covered calls would collide with the TOM bot), checked on REAL option prices Feb 2024 → Dec 2026:
+#   csp_atm_30+trend  robust IS 0.62 · real +10.9%, Sharpe 0.73, max DD −5.9%  — 1 contract (~$73k collateral)
+#   bps_20d_7+trend   robust IS 0.48 · real +21.3%, Sharpe 0.56, max DD −17.5% — several small spreads
+DEFAULT = "csp_atm_30+trend:0.75,bps_20d_7+trend:0.25"
+_raw = [x.strip() for x in (os.environ.get("OPT_STRATEGY") or DEFAULT).split(",") if x.strip()]
+_parsed = [(x.split(":")[0], float(x.split(":")[1]) if ":" in x else None) for x in _raw]
+_parsed = [(k, w) for k, w in _parsed if k in O.SPECS] or [("csp_atm_30+trend", 0.75), ("bps_20d_7+trend", 0.25)]
+KEYS = [k for k, _ in _parsed]
 SPECS = {k: O.SPECS[k] for k in KEYS}
 SPEC = SPECS[KEYS[0]]
 KEY = KEYS[0]
-ALLOC = float(os.environ.get("OPT_ALLOC") or 0.75)       # total share of equity across all books
-WEIGHTS = {k: 1 / len(KEYS) for k in KEYS}               # per-book share of ALLOC (set in DEFAULT_WEIGHTS below)
+ALLOC = float(os.environ.get("OPT_ALLOC") or 1.0)        # multiplies the book weights (share of account equity)
+WEIGHTS = {k: (w if w is not None else 1 / len(KEYS)) for k, w in _parsed}
 UNDER = "SPY"
 ACTIONS: list[dict] = []
 OCC = re.compile(r"^([A-Z]{1,6})(\d{6})([CP])(\d{8})$")
@@ -242,6 +249,35 @@ def allowed(spec, gate):
     return True, ""
 
 
+def committed(orders, positions):
+    """Collateral / maximum loss already tied up by every open option structure, per strategy family (the key
+    before any "+filter"), in dollars: cash-secured puts = strike x 100; spreads = width x 100."""
+    total, seen = {}, set()
+    for o in orders:
+        cid = o.get("client_order_id") or ""
+        if not cid.startswith(TAG):
+            continue
+        k = cid.split("-")[1].replace(".", "+")
+        if k in seen:
+            continue
+        seen.add(k)
+        cur, _ = structures(book_orders(orders, k), positions)
+        if not cur:
+            continue
+        legs = [(parse(s) or {}) | {"side": sd} for s, sd, _ in cur["legs"]]
+        puts = sorted((l for l in legs if l.get("kind") == "put"), key=lambda l: l["k"])
+        calls = sorted((l for l in legs if l.get("kind") == "call"), key=lambda l: l["k"])
+        width = max([puts[1]["k"] - puts[0]["k"]] if len(puts) == 2 else [] +
+                    ([calls[1]["k"] - calls[0]["k"]] if len(calls) == 2 else []) or [0.0])
+        fam = k.split("+")[0]
+        if width:
+            total[fam] = total.get(fam, 0.0) + width * 100 * cur["qty"]
+        else:
+            total[fam] = total.get(fam, 0.0) + sum(l["k"] * 100 * cur["qty"] for l in legs
+                                                   if l["side"] == "sell" and l.get("kind") == "put")
+    return total
+
+
 def slug(key):
     return key.replace("+", ".")
 
@@ -260,7 +296,7 @@ def book_orders(orders, key):
 PENDING = ("new", "accepted", "pending_new", "partially_filled", "held")
 
 
-def run_book(spec, alloc, ctx):
+def run_book(spec, alloc, ctx, can_open=True):
     """Manage or open one strategy's structure. Returns its report for options_bot.json."""
     key, today, t_et, now = spec.key, ctx["today"], ctx["t_et"], ctx["now"]
     orders = book_orders(ctx["orders"], key)
@@ -317,6 +353,8 @@ def run_book(spec, alloc, ctx):
             submit(close_legs, cur["qty"], round(lim, 2), "close",
                    f"{XTAG}{why.replace(' ', '_').replace('%', 'pct')}-{slug(key)}-{int(time.time())}")
             act("exit", f"{key}: closing ({why}) at {lim:.2f}/share", reason=why, method=key)
+    elif not can_open:
+        rep["note"] = "retired book: no new positions"
     elif ctx["is_open"] and not pending and dtime(10, 0) <= t_et <= dtime(15, 0) and not ok:
         rep["note"] = why_not
     elif ctx["is_open"] and not pending and dtime(10, 0) <= t_et <= dtime(15, 0):
@@ -343,7 +381,11 @@ def run_book(spec, alloc, ctx):
                     else:
                         per = max(0.01, O.max_loss([{"kind": kd, "side": 1 if sd == "buy" else -1, "k": k}
                                                     for _, sd, kd, k in legs], -val)) * 100 / spec.risk_pct
-                    qty = int(eq // per)
+                    fam = key.split("+")[0]
+                    used_all = sum(ctx["committed"].values())
+                    room = max(0.0, ctx["equity"] * ctx["alloc_total"] - used_all)        # all books together
+                    mine = max(0.0, eq - ctx["committed"].get(fam, 0.0))                 # this book's family
+                    qty = int(min(mine, room) // per)
                     spread = sum((mid(snaps.get(s_))[2] or 0) - (mid(snaps.get(s_))[1] or 0) for s_, *_ in legs) / 2
                     lim = round(val + attempts * 0.25 * spread, 2)
                     if qty <= 0:
@@ -352,6 +394,7 @@ def run_book(spec, alloc, ctx):
                         act("skip", f"{key}: bot disabled (BOT_ENABLED=false)", method=key)
                     else:
                         submit(legs, qty, lim, "open", f"{TAG}{slug(key)}-{int(time.time())}")
+                        ctx["committed"][fam] = ctx["committed"].get(fam, 0.0) + qty * (per if spec.sizing != "risk" else per * spec.risk_pct)
                         for s_, *_ in legs:
                             ctx["used"].add(s_)
                         what = " / ".join(f"{sd.upper()} {kd} {k:g}" for _, sd, kd, k in legs)
@@ -377,7 +420,17 @@ def main():
                "spot": A.latest_trade(UNDER), "used": set(),
                "gate": gate_today() if any(SPECS[k].extra.get("filter") for k in KEYS) else {}}
         ctx["equity"] = f(A.trade("GET", "/v2/account")["equity"])
+        ctx["alloc_total"] = sum(WEIGHTS.values()) * ALLOC
+        ctx["committed"] = committed(ctx["orders"], ctx["positions"])
         books = [run_book(SPECS[k], WEIGHTS[k] * ALLOC, ctx) for k in KEYS]
+        # books no longer configured but still holding a structure (e.g. after a strategy change): manage only
+        held = {(o.get("client_order_id") or "").split("-")[1].replace(".", "+") for o in ctx["orders"]
+                if (o.get("client_order_id") or "").startswith(TAG)}
+        for k in sorted(held - set(KEYS)):
+            if k in O.SPECS and structures(book_orders(ctx["orders"], k), ctx["positions"])[0]:
+                b = run_book(O.SPECS[k], 0.0, ctx, can_open=False)
+                b["retired"] = True
+                books.append(b)
         if ACTIONS:                                           # state after this tick's orders
             ctx["orders"], ctx["positions"] = my_orders(), A.trade("GET", "/v2/positions") or []
         trips_all = []

@@ -153,6 +153,11 @@ button{font:inherit;color:inherit}
 .gbar{height:8px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);margin-top:8px;overflow:hidden;position:relative}
 .gbar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--acc)}
 .opay text{font-size:11px;fill:var(--mut)}.opay .lbl{font-weight:600}
+.opick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:2px 16px 10px}
+.opick>span{font-size:12px;margin-right:4px;min-width:62px}
+.opick button{border:1px solid var(--line);background:var(--panel2);color:var(--mut);border-radius:999px;padding:5px 11px;font-size:12.5px;cursor:pointer}
+.opick button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
+.opick button:disabled{opacity:.35;cursor:not-allowed}
 @media (max-width:700px){.how{grid-template-columns:1fr}.how .out{grid-template-columns:1fr}}
 .score{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);vertical-align:middle}
 .fund{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border-top:1px solid var(--line)}
@@ -379,37 +384,36 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     <h3 class="sect" style="margin-top:2px">Options bot <span class="mut" id="oalloc" style="font-weight:500;font-size:13px"></span></h3>
     <div class="bbar">
       <span class="chip"><span class="dot" id="odot"></span><span id="ostat"></span></span>
-      <span><b id="oname"></b></span><span id="otick"></span>
+      <span><b id="oname"></b></span><span id="otick"></span><span id="ogate"></span>
     </div>
     <div id="oerr"></div>
     <section class="kpis" id="okpis"></section>
-    <section class="grid2 w">
-      <div class="panel"><div class="ph"><h2>How this trade works</h2></div><div id="ohow"></div></div>
-      <div class="panel"><div class="ph"><h2>Profit or loss at expiry vs SPY price</h2><span class="mut" id="opayn"></span></div>
-        <div class="chart" id="opay"></div><div class="note" id="opaynote"></div></div>
-    </section>
-    <section class="kpis" id="ogauges"></section>
-    <section class="grid2 w">
-      <div class="panel"><div class="ph"><h2>Open position</h2></div><div id="opos" style="overflow-x:auto"></div></div>
-      <div class="panel"><div class="ph"><h2>Closed trades</h2><span class="mut" id="otrn"></span></div><div id="otrades" style="overflow-x:auto"></div></div>
-    </section>
-    <h3 class="sect">Backtest · SPY option strategies (model-priced, all costs)</h3>
+    <div id="obooks"></div>
+    <h3 class="sect">Strategy explorer · every strategy tested, explained</h3>
     <section class="panel" style="margin-bottom:16px">
-      <div class="ph"><h2>Live strategy vs SPY · 2024 → today (not used to choose)</h2></div>
-      <div class="chart" id="ochart"></div><div class="note" id="onote"></div>
+      <div class="ph"><h2>Pick a strategy</h2><span class="mut" id="oxn"></span></div>
+      <div class="opick" id="ofam"></div><div class="opick" id="oflt"></div>
     </section>
     <section class="grid2 w">
-      <div class="panel"><div class="ph"><h2>Risk vs return · 2024 → 2026</h2></div><div class="chart" id="oscatter"></div>
-        <div class="note">Each dot is a strategy: further up = more return, further right = deeper worst drop. Up-and-left is best.</div></div>
-      <div class="panel"><div class="ph"><h2>Every trade of the live strategy · 2024 → today</h2></div><div class="chart" id="ocycles"></div>
-        <div class="note" id="ocyclesn"></div></div>
+      <div class="panel"><div class="ph"><h2 id="oxtitle">What you do</h2></div><div id="oxlegs"></div><div id="oxhow"></div></div>
+      <div class="panel"><div class="ph"><h2>Profit or loss at expiry</h2><span class="mut">1 contract, opened at today's SPY price</span></div>
+        <div class="chart" id="oxpay"></div><div class="note">Solid: result at expiry. Dashed: value right after opening (model). Green = profit, red = loss. Hover to read any price.</div></div>
+    </section>
+    <section class="grid2 w">
+      <div class="panel"><div class="ph"><h2>How it did</h2></div><div id="oxstats" style="overflow-x:auto"></div><div class="note" id="oxstatn"></div></div>
+      <div class="panel"><div class="ph"><h2 id="oxcurvet">Real option prices · Feb 2024 → today vs SPY</h2></div><div class="chart" id="oxcurve"></div><div class="note" id="oxcurven"></div></div>
+    </section>
+    <section class="grid2 w">
+      <div class="panel"><div class="ph"><h2>Risk vs return · every strategy</h2><span class="mut" id="oscattern"></span></div><div class="chart" id="oscatter"></div>
+        <div class="note">Further up = more return, further right = deeper worst drop. Up-and-left is best. Blue = live books, grey = SPY.</div></div>
+      <div class="panel"><div class="ph"><h2 id="ocyclest">Every trade · real prices</h2></div><div class="chart" id="ocycles"></div><div class="note" id="ocyclesn"></div></div>
     </section>
     <section class="panel" style="margin-bottom:16px">
-      <div class="ph"><h2>All strategies · 2018–2023 (choose) vs 2024–2026 (test)</h2></div>
+      <div class="ph"><h2>All strategies</h2><span class="mut">click a row to explore it</span></div>
       <div id="otable" style="overflow-x:auto"></div><div class="note" id="omodel"></div>
     </section>
     <section class="panel"><div class="ph"><h2>Options bot activity</h2></div><ul class="acts" id="oacts"></ul>
-      <div class="note">Paper trading only. Option prices in the backtest come from a Black-Scholes model driven by the VIX and recalibrated daily to real SPY quotes — not historical option quotes — so treat them as estimates. Selling puts loses heavily in crashes. Not financial advice.</div></section>
+      <div class="note">Paper trading only. "Model" results price options with Black-Scholes on the VIX (recalibrated daily to real SPY quotes); "real" results replay Alpaca's historical SPY option prices (Feb 2024 →), with spread costs. Past results do not guarantee future profits; selling options loses heavily in crashes. Not financial advice.</div></section>
   </div>
 
   <footer>
@@ -871,97 +875,143 @@ function cycleBars(host,cyc){
   const yr=[...new Set(cyc.map(c=>c.t1.slice(0,4)))];yr.forEach(y=>{const i=cyc.findIndex(c=>c.t1.startsWith(y)),e=sv("text",{x:m.l+i*bw,y:H-6});e.textContent=y;svg.append(e);});
   host.append(svg);
 }
-function optVisuals(O,B){
-  const P=O.position, ex=B&&B.examples&&B.examples[O.strategy], spot=O.spot||(P&&P.legs[0].k)||0;
-  let legs,open,qty,T,label;
-  if(P){legs=P.legs.map(l=>({kind:l.kind,side:l.side==="sell"?-1:1,k:l.k,iv:l.iv||0.18}));open=P.open;qty=P.qty;T=Math.max(0,P.dte)/365;label="open position";}
-  else if(ex&&spot){const f=spot/100;legs=ex.legs.map(l=>({kind:l.kind,side:l.side,k:Math.round(l.k*f),iv:0.18}));open=ex.net*f;qty=1;T=ex.dte/365;label="example: what the next trade would look like";}
-  else{$("ohow").replaceChildren(el("div",{class:"empty",text:"Waiting for the first option position."}));$("opay").replaceChildren();$("ogauges").replaceChildren();return;}
-  $("opayn").textContent=label;
-  const credit=-open*100*qty, sp=legs.filter(l=>l.side<0&&l.kind==="put"), single=legs.length===1&&sp.length===1;
-  const r=payoffChart($("opay"),{legs,open,qty,spot,T,shares:false,s0:spot});
-  const pnlAt=S=>optPnl(legs,open,S,0,false,spot)*100*qty, usd0=v=>(v<0?"−$":"$")+Math.abs(Math.round(v)).toLocaleString("en-US");
-  $("opaynote").textContent=`Solid line: result if held to expiry. Dashed: value today (model, using the option's implied volatility). Green = profit, red = loss. Hover to read any SPY price.`;
-  if(single){
-    const K=sp[0].k,be=K-(-open),drop=spot*0.95,exp=P?P.exp:"in ~30 days";
-    $("ohow").replaceChildren(el("div",{class:"how"},
-      el("div",{class:"st"},el("span",{class:"n",text:"1"}),el("b",{text:`Sell ${qty} SPY put${qty>1?"s":""} at $${K}`}),el("p",{text:`Someone pays the bot ${usd0(credit)} now for the right to sell SPY to it at $${K} until ${exp}. That premium is the most the trade can make.`})),
-      el("div",{class:"st"},el("span",{class:"n",text:"2"}),el("b",{text:"Set aside the cash"}),el("p",{text:`${usd0(K*100*qty)} of the account backs the promise (cash-secured). Each day the option loses time value, which is the bot's gain while SPY holds up.`})),
-      el("div",{class:"st"},el("span",{class:"n",text:"3"}),el("b",{text:"Settle near expiry"}),el("p",{text:`On expiry day the bot buys back anything still worth more than 5¢, so it never has to take SPY shares.`})),
-      el("div",{class:"out"},
-        el("div",{class:"st ok"},el("b",{class:"up",text:`SPY at or above $${K}: keep ${usd0(credit)}`}),el("p",{text:`That is +${(credit/(K*100*qty)*100).toFixed(1)}% on the collateral for about a month.`})),
-        el("div",{class:"st bad"},el("b",{class:"down",text:`SPY below $${be.toFixed(2)}: the trade loses`}),el("p",{text:`The loss grows $${(100*qty).toLocaleString("en-US")} per $1 SPY falls below the strike, minus the premium kept — e.g. SPY $${drop.toFixed(0)} (−5%): ${usd0(pnlAt(drop))}.`})))));
-  } else {
-    $("ohow").replaceChildren(el("div",{class:"how"},...legs.map((l,i)=>el("div",{class:"st"},el("span",{class:"n",text:String(i+1)}),el("b",{text:`${l.side<0?"Sell":"Buy"} ${qty} ${l.kind} at $${l.k}`}),el("p",{text:l.side<0?"collects premium":"pays premium (limits the risk)"}))),
-      el("div",{class:"out"},el("div",{class:"st ok"},el("b",{class:"up",text:`Best case: ${usd0(r.maxProfit)}`}),el("p",{text:"if SPY ends where the chart is highest"})),
-        el("div",{class:"st bad"},el("b",{class:"down",text:`Shown worst: ${usd0(r.maxLossShown)}`}),el("p",{text:"within ±12% of today's SPY price"})))));
-  }
-  const tile=(l,v,sub,pctv,color)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num",text:v}),el("div",{class:"s",text:sub}),
-    el("div",{class:"gbar"},el("i",{style:`width:${Math.max(0,Math.min(100,pctv))}%;background:${color}`})));
-  if(P&&single){
-    const K=sp[0].k,be=K-(-open),cushion=(spot-be)/spot*100,total=Math.max(1,Math.round((Date.parse(P.exp+"T21:00:00Z")-Date.parse(P.t0))/864e5)),
-      elapsed=Math.max(0,total-P.dte),kept=P.value!=null?(-open+P.value)/(-open)*100:null;
-    $("ogauges").replaceChildren(
-      tile("Safety cushion",`${cushion>=0?"":"−"}${Math.abs(cushion).toFixed(1)}%`,`SPY can fall ${Math.max(0,cushion).toFixed(1)}% (to $${be.toFixed(2)}) before the trade loses`,cushion*10,cushion>=0?css("--up"):css("--down")),
-      tile("Time passed",`${elapsed} of ${total} days`,`${P.dte} days to expiry on ${P.exp}`,elapsed/total*100,css("--acc")),
-      tile("Premium earned so far",kept==null?"—":`${kept.toFixed(0)}%`,kept==null?"no quote":`${usd0(credit*kept/100)} of the ${usd0(credit)} collected`,kept||0,(kept||0)>=0?css("--up"):css("--down")),
-      tile("Delta (SPY exposure)",P.legs[0].delta!=null?(-P.legs[0].delta*100*qty).toFixed(0)+" sh":"—","acts like owning this many SPY shares right now",Math.abs((P.legs[0].delta||0))*100,css("--s4")));
-  } else $("ogauges").replaceChildren();
+/* ---- Options tab: live books + strategy explorer */
+const OFAM={
+  csp:{name:"Cash-secured put",does:k=>`Sell a put at $${k[0]}: you are paid now for promising to buy SPY at $${k[0]} until expiry. The cash to buy it is set aside.`,
+       wins:"SPY stays flat or rises — keep the whole premium.",loses:"SPY falls well below the strike — you lose $100 per contract for every $1 below it, minus the premium.",risk:"Large but known: like owning SPY from the strike down."},
+  cc:{name:"Covered call",does:k=>`Own 100 SPY shares and sell a call at $${k[0]}: you are paid now and give up gains above $${k[0]}.`,
+      wins:"SPY flat or up a little — keep the premium plus the share gain up to the strike.",loses:"SPY falls — the shares lose, cushioned by the premium. Big rallies are capped.",risk:"Same as owning SPY, minus the premium."},
+  bps:{name:"Bull put spread",does:k=>`Sell a put at $${k[0]} and buy a cheaper put at $${k[1]} below it as insurance.`,
+       wins:"SPY stays above the short strike — keep the credit.",loses:"SPY ends below the long strike — lose the strike gap minus the credit, no more.",risk:"Defined: the worst case is known in advance."},
+  bcs:{name:"Bear call spread",does:k=>`Sell a call at $${k[0]} and buy a higher call at $${k[1]} as insurance.`,
+       wins:"SPY stays below the short strike — keep the credit.",loses:"SPY rallies above the long strike — lose the strike gap minus the credit.",risk:"Defined."},
+  ic:{name:"Iron condor",does:k=>`Sell a put at $${k[0]} (insured at $${k[1]}) and a call at $${k[2]} (insured at $${k[3]}): a bet that SPY stays in a range.`,
+      wins:"SPY ends between the two short strikes — keep both credits.",loses:"A big move either way past a long strike — lose that side's gap minus the credit.",risk:"Defined on both sides."},
+  strangle:{name:"Short strangle",does:k=>`Sell a put at $${k[0]} and a call at $${k[1]}, with no insurance.`,
+            wins:"SPY stays between the strikes.",loses:"A big move either way — losses keep growing.",risk:"Undefined: needs margin."},
+  straddle:{name:"Long straddle",does:k=>`Buy a put and a call at $${k[0]}: a bet on a big move in either direction.`,
+            wins:"SPY moves a lot either way before expiry.",loses:"SPY stays still — both options lose value every day.",risk:"Limited to the premium paid."},
+  pput:{name:"Protective put",does:k=>`Own 100 SPY shares and buy a put at $${k[0]} as insurance.`,
+        wins:"SPY rallies — you keep the upside, minus the insurance cost.",loses:"Small steady cost; a crash is cushioned below the strike.",risk:"Limited below the strike."}};
+const famOf=base=>base.split("_")[0];
+const OFLT={"":"No filter",trend:"Trend filter",vix:"VIX filter",both:"Trend + VIX"};
+function scaleEx(ex,spot){const f=spot/100;return {legs:ex.legs.map(l=>({kind:l.kind,side:l.side,k:Math.round(l.k*f),iv:0.18})),open:ex.net*f,shares:ex.shares,s0:spot,T:ex.dte/365};}
+function legDiagram(host,legs,spot,shares){
+  host.replaceChildren();const W=640,H=118,m={l:20,r:20},ks=legs.map(l=>l.k),lo=Math.min(spot,...ks)*0.97,hi=Math.max(spot,...ks)*1.03,X=v=>m.l+(v-lo)/(hi-lo)*(W-m.l-m.r);
+  const svg=sv("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",class:"opay",role:"img","aria-label":"Option legs on the SPY price axis"}),ay=64;
+  svg.append(sv("line",{x1:m.l,x2:W-m.r,y1:ay,y2:ay,stroke:css("--faint"),"stroke-width":1.5}));
+  const tx=(x,y,str,c,anchor,cl)=>{const e=sv("text",{x,y,"text-anchor":anchor||"middle",class:cl||""});e.textContent=str;if(c)e.setAttribute("style",`fill:${c}`);svg.append(e);};
+  [0,0.5,1].forEach(f=>tx(m.l+f*(W-m.l-m.r),ay+46,"$"+(lo+(hi-lo)*f).toFixed(0),null,f===0?"start":f===1?"end":"middle"));
+  svg.append(sv("polygon",{points:`${X(spot)-6},${ay+14} ${X(spot)+6},${ay+14} ${X(spot)},${ay+4}`,fill:css("--acc")}));tx(X(spot),ay+30,`SPY now $${spot.toFixed(0)}`,css("--acc"),"middle","lbl");
+  if(shares){svg.append(sv("rect",{x:m.l,y:ay-6,width:W-m.l-m.r,height:4,fill:css("--s3"),opacity:.6}));tx(m.l+4,ay-10,"own 100 SPY shares",css("--s3"),"start","lbl");}
+  const rows_=[];[...legs].sort((a,b)=>a.k-b.k).forEach(l=>{const x=X(l.k),sell=l.side<0,c=sell?css("--s2"):css("--s1");
+    let row=0;while((rows_[row]||[]).some(px=>Math.abs(px-x)<120))row++;(rows_[row]=rows_[row]||[]).push(x);const y=ay-26-row*18;
+    svg.append(sv("line",{x1:x,x2:x,y1:y+4,y2:ay,stroke:c,"stroke-width":2}),sv("circle",{cx:x,cy:ay,r:5,fill:c}));
+    tx(x,y,`${sell?"SELL":"BUY"} ${l.kind.toUpperCase()} $${l.k}`,c,"middle","lbl");});
+  host.append(svg);
 }
+function howCard(base,legs,open,qty,spot,ex,flt){
+  const F=OFAM[famOf(base)]||{name:base,does:()=>"",wins:"",loses:"",risk:""}, ks=legs.map(l=>l.k), cr=-open*100*qty, usd0=v=>(v<0?"−$":"$")+Math.abs(Math.round(v)).toLocaleString("en-US");
+  const mgmt=ex&&ex.manage?`Closed early at 50% of the credit, at 21 days left, or at a loss of 2× the credit.`:`Held to expiry; bought back on expiry day if still worth more than 5¢ (no assignment).`;
+  const steps=[["1","What you do",F.does(ks)],["2",cr>=0?`Collect ${usd0(cr)} now`:`Pay ${usd0(-cr)} now`,`${qty} contract${qty>1?"s":""} × 100 shares each, about ${ex?ex.dte:30} days to expiry. ${mgmt}`],
+    ["3","Risk",F.risk+(flt?` Opens only ${({trend:"while SPY is above its 200-day average",vix:"while the VIX is at or above its 1-year median",both:"in an uptrend with an elevated VIX"})[flt]}.`:"")]];
+  return el("div",{class:"how"},...steps.map(([n,b,p])=>el("div",{class:"st"},el("span",{class:"n",text:n}),el("b",{text:b}),el("p",{text:p}))),
+    el("div",{class:"out"},el("div",{class:"st ok"},el("b",{class:"up",text:"Wins when"}),el("p",{text:F.wins})),el("div",{class:"st bad"},el("b",{class:"down",text:"Loses when"}),el("p",{text:F.loses}))));
+}
+function bookCard(b,spot,B){
+  const ex=B&&B.examples&&B.examples[b.key], P=b.position, base=b.key.split("+")[0], fam=OFAM[famOf(base)]||{name:base};
+  let legs,open,qty,T,label;
+  if(P){legs=P.legs.map(l=>({kind:l.kind,side:l.side==="sell"?-1:1,k:l.k,iv:l.iv||0.18}));open=P.open;qty=P.qty;T=Math.max(0,P.dte)/365;label=`open · expires ${P.exp} (${P.dte} days)`;}
+  else if(ex&&spot){const e=scaleEx(ex,spot);legs=e.legs;open=e.open;qty=1;T=e.T;label="no position yet · example of the next trade";}
+  const stx=b.retired?"retired — managing its last position":P?"position open":b.filter_ok===false?b.filter_note:"waiting to open (10:00–15:00 ET)";
+  const s_=b.stats||{trades:0};
+  const card=el("section",{class:"panel",style:"margin-bottom:16px"},
+    el("div",{class:"ph"},el("h2",{text:b.name}),el("span",{class:"mut",text:`${Math.round((b.alloc||0)*100)}% of the account · ${stx}`})));
+  if(!legs){card.append(el("div",{class:"empty",text:"Waiting for data."}));return card;}
+  const left=el("div",{}),right=el("div",{class:"chart"}),grid=el("div",{class:"grid2 w",style:"margin:0"},el("div",{},left),el("div",{},right));
+  const dg=el("div",{});legDiagram(dg,legs,spot,ex&&ex.shares);left.append(dg,howCard(base,legs,open,qty,spot,ex,b.filter));
+  card.append(grid);payoffChart(right,{legs,open,qty,spot,T,shares:false,s0:spot,height:240});
+  right.append(el("div",{class:"note",text:label}));
+  const tile=(l,v,sub,p,c)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num",text:v}),el("div",{class:"s",text:sub}),el("div",{class:"gbar"},el("i",{style:`width:${Math.max(0,Math.min(100,p))}%;background:${c}`})));
+  if(P){
+    const credit=-P.open, kept=P.value!=null&&credit>0?(credit+P.value)/credit*100:null, total=Math.max(1,Math.round((Date.parse(P.exp+"T21:00:00Z")-Date.parse(P.t0))/864e5)), el_=Math.max(0,total-P.dte);
+    const zero=(()=>{for(let i=1;i<=200;i++){const S=spot*(1-i*0.002);if(optPnl(legs,open,S,0,false,spot)<0)return S;}return null;})();
+    const cushion=zero?(spot-zero)/spot*100:null, delta=P.legs.reduce((a,l)=>a+(l.delta||0)*(l.side==="sell"?-1:1),0)*100*P.qty;
+    card.append(el("div",{class:"kpis",style:"padding:0 16px 16px;margin:0"},
+      tile("Safety cushion",cushion!=null?cushion.toFixed(1)+"%":"—",cushion!=null?`SPY can fall to $${zero.toFixed(2)} before this loses`:"no downside break-even nearby",(cushion||0)*10,css("--up")),
+      tile("Time passed",`${el_} of ${total} days`,`expires ${P.exp}`,el_/total*100,css("--acc")),
+      tile("Premium earned so far",kept==null?"—":kept.toFixed(0)+"%",kept==null?"":`${susd(credit*100*P.qty*kept/100)} of ${susd(credit*100*P.qty)}`,kept||0,(kept||0)>=0?css("--up"):css("--down")),
+      tile("SPY exposure",isFinite(delta)?delta.toFixed(0)+" sh":"—","acts like owning this many SPY shares",Math.min(100,Math.abs(delta)),css("--s4"))));
+  }
+  if(s_.trades)card.append(el("div",{class:"note",text:`${s_.trades} closed · ${Math.round((s_.win_rate||0)*100)}% winners · realized ${susd(s_.net_pnl)}`}));
+  return card;
+}
+function oxSelect(key){st.ox=key;renderOptions();}
 function renderOptions(){
   const O=DATA.options_bot, B=(DATA.backtest||{}).options;
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
-  if(!O){$("ostat").textContent="Not run yet";$("okpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The options bot has not reported yet. It runs with the live workflow during US market hours."}));}
+  const books=O?(O.books||(O.position||O.strategy?[{key:O.strategy,name:O.name,alloc:O.alloc,position:O.position,stats:O.stats}]:[])):[];
+  const spot=(O&&O.spot)||0;
+  if(!O){$("ostat").textContent="Not run yet";$("okpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The options bot has not reported yet. It runs with the live workflow during US market hours."}));$("obooks").replaceChildren();}
   else{
     const ST={"trading day":["on","Trading day"],"market closed":["","Market closed — idle"],disabled:["","Paused (BOT_ENABLED=false)"],error:["err","Error"]};
     const [dc,lab]=ST[O.status]||["",O.status||"unknown"];
-    $("odot").className="dot "+dc;$("ostat").textContent=lab;$("oname").textContent=O.name||"";
-    $("otick").textContent="· last run "+agoTxt(O.as_of)+(O.spot?` · SPY ${money(O.spot)}`:"");
-    $("oalloc").textContent=`· up to ${Math.round((O.alloc||0)*100)}% of the paper account as collateral`;
+    $("odot").className="dot "+dc;$("ostat").textContent=lab;$("oname").textContent=`${books.filter(b=>!b.retired).length} strategies`;
+    $("otick").textContent="· last run "+agoTxt(O.as_of)+(spot?` · SPY ${money(spot)}`:"");
+    const G=O.gate||{};$("ogate").textContent=G.day?`· trend ${G.trend==null?"—":G.trend?"up ✓":"down ✗"}${G.sma200?` (SPY vs 200-day $${G.sma200.toFixed(0)})`:""} · VIX ${G.vix_now?G.vix_now.toFixed(1):"—"} ${G.vix==null?"":G.vix?"≥":"<"} median ${G.vix_median?G.vix_median.toFixed(1):""}`:"";
+    $("oalloc").textContent=`· paper account · several contracts where the risk budget allows`;
     $("oerr").replaceChildren(...(O.error?[el("div",{class:"panel",style:"padding:12px 16px;margin-bottom:14px;border-color:var(--down)"},el("b",{class:"down",text:"Last run failed: "}),document.createTextNode(O.error))]:[]));
-    const S_=O.stats||{trades:0},P=O.position;
+    const S_=O.stats||{trades:0},open=books.filter(b=>b.position),upl=open.reduce((a,b)=>a+(b.position.upl||0),0);
     $("okpis").replaceChildren(
-      tile("Options realized P&L",S_.trades?susd(S_.net_pnl):"$0",S_.trades?cls(S_.net_pnl):"",`${S_.trades||0} closed structures`),
-      tile("Win rate",S_.trades?Math.round(S_.win_rate*100)+"%":"—","",S_.trades?`${S_.wins} wins · ${S_.trades-S_.wins} losses`:"no closed trades yet"),
-      tile("Open position",P?`${P.qty}×`:"none","",P?(P.upl!=null?`unrealized ${susd(P.upl)}`:"no quote"):"waiting to open",P&&P.upl!=null?cls(P.upl):""),
-      tile("Expiry",P?P.exp:"—","",P?`${P.dte} days left · credit $${(-P.open).toFixed(2)}/share`:`~${O.dte||30} days out when opened`));
-    optVisuals(O,B);
-    $("opos").replaceChildren(P?table([
-      {h:"Leg",l:1,f:r=>`${r.side==="sell"?"Short":"Long"} ${r.kind}`},{h:"Strike",f:r=>money(r.k)},{h:"Expiry",l:1,f:r=>String(r.exp)},
-      {h:"Contract",l:1,f:r=>el("span",{class:"mut",text:r.symbol})}],P.legs,""):el("div",{class:"empty",text:"No open option position — the bot opens one on the next trading day between 10:00 and 15:00 ET."}));
-    const tr=O.trades||[];$("otrn").textContent=tr.length?`last ${Math.min(tr.length,12)}`:"";
-    $("otrades").replaceChildren(table([
-      {h:"Opened",l:1,f:r=>String(r.t0).slice(0,10)},{h:"Closed",l:1,f:r=>String(r.t1).slice(0,10)},
-      {h:"Credit",f:r=>"$"+(-r.open).toFixed(2)},{h:"Paid back",f:r=>"$"+(+r.close||0).toFixed(2)},{h:"Qty",f:r=>String(r.qty)},
-      {h:"P&L",f:r=>susd(r.pnl),cls:r=>cls(r.pnl)},{h:"Exit",f:r=>el("span",{class:"tag",text:String(r.reason).replace(/_/g," ")})}],tr.slice(0,12),"No closed option trades yet."));
+      tile("Options realized P&L",S_.trades?susd(S_.net_pnl):"$0",S_.trades?cls(S_.net_pnl):"",`${S_.trades||0} closed structures, all books`),
+      tile("Open structures",String(open.length),"",open.length?`unrealized ${susd(upl)}`:"none open",open.length?cls(upl):""),
+      tile("Contracts held",String(open.reduce((a,b)=>a+b.position.qty*b.position.legs.length,0)),"",open.map(b=>`${b.key.split("+")[0]} ×${b.position.qty}`).join(" · ")||"—"),
+      tile("Win rate",S_.trades?Math.round(S_.win_rate*100)+"%":"—","",S_.trades?`${S_.wins} wins · ${S_.trades-S_.wins} losses`:"no closed trades yet"));
+    $("obooks").replaceChildren(...books.map(b=>bookCard(b,spot,B)));
     $("oacts").replaceChildren(...(O.actions||[]).map(a=>el("li",{},el("b",{class:a.kind==="entry"?"up":a.kind==="error"?"down":"",text:a.kind.toUpperCase()+" "}),document.createTextNode(a.msg))));
   }
-  if(!B||!B.rows){$("otable").replaceChildren(el("div",{class:"empty",text:"The options backtest runs once a day with the dashboard backtests."}));$("ochart").replaceChildren();return;}
-  const live=B.live, f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%", f2=x=>x==null?"—":x.toFixed(2);
-  const rows=[...B.rows].sort((a,b)=>(b.is.sharpe||-9)-(a.is.sharpe||-9)), EX=B.examples||{};
-  const short=k=>({csp_atm_30:"CSP ATM",csp_30d_45m:"CSP 30Δ",cc_atm_30:"CC ATM",cc_30d_45m:"CC 30Δ",bps_30d_45m:"BPS 30Δ",bps_20d_30:"BPS 20Δ",
-    bps_20d_7:"BPS weekly",bcs_20d_30:"BCS 20Δ",ic_16d_45m:"IC 16Δ",ic_10d_30:"IC 10Δ",strangle_16d_45m:"Strangle",straddle_30:"Long straddle",pput_5_30:"Prot. put"}[k]||k);
-  riskReturn($("oscatter"),[...B.rows.map(r=>({x:Math.abs(r.oos.max_drawdown||0),y:r.oos.total_return||0,name:r.name,label:short(r.method),live:r.method===live})),
-    {x:Math.abs(B.spy.oos.max_drawdown||0),y:B.spy.oos.total_return||0,name:"SPY buy & hold",label:"SPY",spy:true}]);
-  const cyc=B.cycles||[];cycleBars($("ocycles"),cyc);
+  if(!B||!B.rows||!B.examples){$("otable").replaceChildren(el("div",{class:"empty",text:"The options backtest runs once a day with the dashboard backtests."}));return;}
+  // ---- explorer
+  const live=new Set(B.live||[]), keys=B.rows.map(r=>r.method), sel=keys.includes(st.ox)?st.ox:(B.live||[])[0]||keys[0], EX=B.examples, ex=EX[sel]||{}, base=sel.split("+")[0], flt=sel.includes("+")?sel.split("+")[1]:"";
+  const bases=[...new Set(keys.map(k=>k.split("+")[0]))];
+  $("oxn").textContent=`${keys.length} strategies · ${bases.length} structures × filters`;
+  const btn=(label,on,fn,title)=>{const b=el("button",{"aria-pressed":String(on),text:label,onclick:fn});if(title)b.title=title;return b;};
+  $("ofam").replaceChildren(el("span",{class:"mut",text:"Structure"}),...bases.map(bk=>btn((OFAM[famOf(bk)]||{name:bk}).name+" · "+bk.split("_").slice(1).join(" "),bk===base,()=>oxSelect(keys.includes(flt?`${bk}+${flt}`:bk)?(flt?`${bk}+${flt}`:bk):bk),bk)));
+  $("oflt").replaceChildren(el("span",{class:"mut",text:"Filter"}),...Object.entries(OFLT).map(([f,lab])=>{const k=f?`${base}+${f}`:base,ok=keys.includes(k);const b=btn(lab,f===flt,()=>ok&&oxSelect(k));if(!ok){b.disabled=true;b.title="not tested for this structure";}return b;}));
+  const row=B.rows.find(r=>r.method===sel), e=scaleEx(ex,spot||(B.spy_spot||100)), F=OFAM[famOf(base)]||{name:base};
+  $("oxtitle").textContent=`${F.name}${flt?" · "+OFLT[flt]:""}${live.has(sel)?" · LIVE":""}`;
+  legDiagram($("oxlegs"),e.legs,e.s0,ex.shares);$("oxhow").replaceChildren(howCard(base,e.legs,e.open,1,e.s0,ex,flt||null));
+  payoffChart($("oxpay"),{legs:e.legs,open:e.open,qty:1,spot:e.s0,T:e.T,shares:ex.shares,s0:e.s0,height:250});
+  const f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%", f2=x=>x==null?"—":x.toFixed(2), R=row.real;
+  $("oxstats").replaceChildren(table([{h:"Test",l:1,f:r=>r.n},{h:"Return",f:r=>f1(r.m.total_return),cls:r=>cls(r.m.total_return)},{h:"Sharpe",f:r=>f2(r.m.sharpe)},{h:"Worst drop",f:r=>f1(r.m.max_drawdown)},{h:"Trades",f:r=>String(r.m.trades??"—")},{h:"Win rate",f:r=>r.m.win_rate==null?"—":Math.round(r.m.win_rate*100)+"%"}],
+    [{n:"Model · 2018–2023 (used to choose)",m:row.is},{n:"Model · 2024–2026",m:row.oos},...(R?[{n:"REAL prices · Feb 2024 → today",m:R}]:[]),{n:"SPY buy & hold · real, same span",m:B.spy_real||B.spy.oos}],""));
+  $("oxstatn").textContent=(row.robust_rank?`Rank ${row.robust_rank} of ${B.rows.length} by robust in-sample Sharpe (${f2(row.robust_is)}, the worse of the uncalibrated and calibrated model). `:"")+(R?"":"Not replayed on real prices (only the top strategies and the live books are).");
+  const cv=B.curves||{}, mkL=(k,label,color,dash)=>{const c=cv[k];if(!c)return null;const pts=c.d.map((d,j)=>({k:d,x:Date.parse(d+"T12:00:00Z"),y:(c.e[j]/c.e[0]-1)*100}));
+    return {sym:label,pts,color,dash,byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{weekday:"short",month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}:{month:"short",year:"2-digit",timeZone:"UTC"})};};
+  const lines=[mkL(sel,F.name,css("--s1"),false),mkL("spy","SPY",css("--faint"),true)].filter(Boolean);
+  if(cv[sel]){lineChart($("oxcurve"),{lines,height:250,baseline:0,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"%",ariaLabel:"Real-price equity vs SPY",
+      tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("b",{text:L.sym}),el("span",{class:cls(p.y),text:(p.y>=0?"+":"−")+Math.abs(p.y).toFixed(1)+"%"})))});
+    $("oxcurven").textContent=`Equity on real SPY option prices with the strategy's own sizing; SPY dashed. ${R?`${f1(R.total_return)} vs SPY ${f1((B.spy_real||{}).total_return)}; worst drop ${f1(R.max_drawdown)} vs ${f1((B.spy_real||{}).max_drawdown)}.`:""}`;}
+  else{$("oxcurve").replaceChildren(el("div",{class:"empty",text:"No real-price replay for this strategy (only the top-ranked ones and the live books are replayed)."}));$("oxcurven").textContent="";}
+  const cyc=(R&&R.cycles)||[];$("ocyclest").textContent=`Every trade · real prices · ${F.name}${flt?" · "+OFLT[flt]:""}`;cycleBars($("ocycles"),cyc);
   if(cyc.length){const w=cyc.filter(c=>c.ret>0),l=cyc.filter(c=>c.ret<=0),avg=a=>a.length?a.reduce((s,c)=>s+c.ret,0)/a.length*100:0;
-    $("ocyclesn").textContent=`${cyc.length} trades · ${Math.round(w.length/cyc.length*100)}% winners · average win +${avg(w).toFixed(2)}% · average loss ${avg(l).toFixed(2)}% · worst ${(Math.min(...cyc.map(c=>c.ret))*100).toFixed(2)}% of the account. Typical of option selling: many small gains, a few larger losses.`;}
-  $("otable").replaceChildren(table([
-    {h:"Payoff at expiry",l:1,f:r=>EX[r.method]?miniPayoff(EX[r.method]):(r.method==="spy"?el("span",{class:"mut",text:"straight line"}):"")},
-    {h:"Strategy",l:1,f:r=>{const s=el("span",{},document.createTextNode(r.name));if(r.method===live)s.append(el("span",{class:"tag",text:"live"}));return s;}},
-    {h:"Choose: return",f:r=>f1(r.is.total_return),cls:r=>cls(r.is.total_return)},{h:"Sharpe",f:r=>f2(r.is.sharpe)},{h:"Max DD",f:r=>f1(r.is.max_drawdown)},
-    {h:"Test: return",f:r=>f1(r.oos.total_return),cls:r=>cls(r.oos.total_return)},{h:"Sharpe",f:r=>f2(r.oos.sharpe)},{h:"Max DD",f:r=>f1(r.oos.max_drawdown)}],
-    [...rows,{method:"spy",name:"SPY buy & hold (benchmark)",is:B.spy.is,oos:B.spy.oos}],""));
+    $("ocyclesn").textContent=`${cyc.length} trades · ${Math.round(w.length/cyc.length*100)}% winners · average win +${avg(w).toFixed(2)}% · average loss ${avg(l).toFixed(2)}% · worst ${(Math.min(...cyc.map(c=>c.ret))*100).toFixed(2)}% of the account.`;}
+  else $("ocyclesn").textContent="Pick a strategy with a real-price replay to see its trades.";
+  const useReal=B.rows.filter(r=>r.real).length>=3;$("oscattern").textContent=useReal?"real prices, Feb 2024 → today":"model, 2024–2026";
+  const pt=r=>{const m=useReal?r.real:r.oos;return m&&{x:Math.abs(m.max_drawdown||0),y:m.total_return||0,name:r.name,label:r.method.replace("_30","").replace("_45m","").replace("+"," +"),live:live.has(r.method)};};
+  riskReturn($("oscatter"),[...B.rows.filter(r=>!useReal||r.real).map(pt).filter(Boolean),{x:Math.abs((useReal?B.spy_real:B.spy.oos).max_drawdown||0),y:(useReal?B.spy_real:B.spy.oos).total_return||0,name:"SPY buy & hold",label:"SPY",spy:true}]);
+  const rows=[...B.rows].sort((a,b)=>(a.robust_rank||999)-(b.robust_rank||999));
+  const tbl=table([
+    {h:"Payoff",l:1,f:r=>EX[r.method]?miniPayoff(EX[r.method]):""},
+    {h:"#",f:r=>r.robust_rank?String(r.robust_rank):"—"},
+    {h:"Strategy",l:1,f:r=>{const sp=el("span",{},document.createTextNode(r.name));if(live.has(r.method))sp.append(el("span",{class:"tag",text:"live"}));return sp;}},
+    {h:"Robust IS Sharpe",f:r=>f2(r.robust_is)},{h:"Model 2024–26",f:r=>f1(r.oos.total_return),cls:r=>cls(r.oos.total_return)},
+    {h:"REAL return",f:r=>r.real?f1(r.real.total_return):"—",cls:r=>r.real?cls(r.real.total_return):""},{h:"REAL Sharpe",f:r=>r.real?f2(r.real.sharpe):"—"},{h:"REAL worst drop",f:r=>r.real?f1(r.real.max_drawdown):"—"}],rows,"");
+  [...tbl.querySelectorAll("tbody tr")].forEach((tr,i)=>{tr.style.cursor="pointer";tr.onclick=()=>{oxSelect(rows[i].method);document.getElementById("oxtitle").scrollIntoView({behavior:"smooth",block:"start"});};if(rows[i].method===sel)tr.style.background="var(--panel2)";});
+  $("otable").replaceChildren(tbl);
   const C=B.calibration;
-  $("omodel").textContent=(C?`Pricing model calibrated today to ${C.n} real out-of-the-money SPY quotes: ATM vol = ${C.atm_mult.toFixed(2)} × VIX, skew ${C.skew_a.toFixed(2)}, median error ${(C.err*100).toFixed(0)}%. `:"")+
-    `Choosing rule: the better of each strategy's worst in-sample Sharpe under the uncalibrated and the calibrated model; the at-the-money covered call won and the bot sells its put-call-parity twin (an at-the-money cash-secured put) so SPY shares stay free for the TOM bot. No interest is credited on idle cash.`;
-  const cv=B.curves||{}, mk=(k,i,dash,label)=>{const c=cv[k];if(!c)return null;const pts=c.d.map((d,j)=>({k:d,x:Date.parse(d+"T12:00:00Z"),y:(c.e[j]/c.e[0]-1)*100}));
-    return {sym:label,pts,color:dash?css("--faint"):css("--s1"),dash,byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{weekday:"short",month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}:{month:"short",year:"2-digit",timeZone:"UTC"})};};
-  const lines=[mk(live,0,false,"Live strategy"),mk("spy",1,true,"SPY")].filter(Boolean);
-  if(lines.length&&lines[0].pts.length>1) lineChart($("ochart"),{lines,height:280,baseline:0,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"%",ariaLabel:"Options strategy vs SPY",
-    tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("b",{text:L.sym}),el("span",{class:cls(p.y),text:(p.y>=0?"+":"−")+Math.abs(p.y).toFixed(1)+"%"})))});
-  const r=B.rows.find(x=>x.method===live);
-  $("onote").textContent=r?`Live strategy 2024 → today: ${f1(r.oos.total_return)}, Sharpe ${f2(r.oos.sharpe)}, max drawdown ${f1(r.oos.max_drawdown)} · SPY ${f1(B.spy.oos.total_return)} (Sharpe ${f2(B.spy.oos.sharpe)}, max DD ${f1(B.spy.oos.max_drawdown)}).`:"";
+  $("omodel").textContent=(C?`Model calibrated today to ${C.n} real out-of-the-money SPY quotes (ATM vol ${C.atm_mult.toFixed(2)} × VIX, skew ${C.skew_a.toFixed(2)}, median error ${(C.err*100).toFixed(0)}%). `:"")+
+    `Ranking: each strategy's worse in-sample Sharpe (2018–2023) under the uncalibrated and the calibrated model. The live books are the best-ranked strategies that need no SPY shares (covered calls would collide with the TOM bot). No interest is credited on idle cash.`;
 }
 function renderBot(){
   renderSwingBot();

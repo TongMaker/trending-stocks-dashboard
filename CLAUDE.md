@@ -23,7 +23,8 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 | trader.py / swing_trader.py | live paper ticks (stateless, read own tagged orders); trader runs several methods, long/short, bracket orders | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
-| options_trader.py | options paper bot (Options tab): one structure at a time, delta strikes from snapshots, mleg orders | tags `op-`/`opx-`; `OPT_STRATEGY`, `OPT_ALLOC` |
+| options_trader.py | options paper bot (Options tab): several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |
+| options_real.py | real-price replay pricer (Alpaca historical SPY option bars, Feb 2024 →) | `RealPricer` |
 | research_options.py | options research + model check vs real quotes (`research.yml` mode `options`) | `run_all`, `model_check` |
 | earnings.py | earnings-day research: event dates (volume / gap / news / SEC EDGAR), intraday + drift rules, summary | `LARGE_CAPS`, `find_events`, `intraday_trades`, `drift_trades` |
 | metalabel.py | meta-label ML filter (features at the signal bar, HistGradientBoosting, `Vetoed` wrapper) — research only | `features`, `fit`, `Vetoed` |

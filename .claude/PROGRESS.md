@@ -8,9 +8,10 @@
   open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
   Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
   A repository variable `SWING_STRATEGY` would override the default (checked Dec 20: the Space shows TOM 90%, so it is empty or `tom`).
-- **Options (paper, Options tab):** cash-secured at-the-money SPY put, ~30 days, held to expiry (bought back on expiry
-  day; no assignment), up to 75% of equity as collateral = 1 contract (`OPT_STRATEGY=csp_atm_30`, `OPT_ALLOC=0.75`).
-  Overlaps with TOM's SPY on turn-of-month days (margin account).
+- **Options (paper, Options tab):** two books on SPY (`OPT_STRATEGY` default `csp_atm_30+trend:0.75,bps_20d_7+trend:0.25`):
+  cash-secured ATM put 30d opened only while SPY > 200-day average (1 contract) + weekly 20-delta bull put spread with
+  the same filter (several contracts, 10% risk budget). Books share a collateral check; retired books are managed only.
+  Real-price replay 2024-02 → 2026-12: +10.9% (Sharpe 0.73, DD −5.9%) and +21.3% (0.56, DD −17.5%) vs SPY +49.5%.
 - **Runner:** `live.py` chains Actions runs around the clock (sleeps overnight inside its own run; cron missed every
   pre-open start on Dec 22, so cron is only a backstop now) and — bots every 60 s, Space rebuilt every ~2 min
   (verified Dec 21), page polls every 60 s, successor dispatched at 330 min. GitHub cron fired once in 3 days, so
@@ -50,6 +51,7 @@
 | 21 | Improvement levers for all 20 (`research.py --improve`): 15-min bars, limit entries, trend/RS filters, meta-label ML filter | losses cut (7/20 positive IS vs 2/20) but 0/20 positive OOS; ML filter AUC 0.58 OOS, mostly skips trades; new IS top 5 live |
 | 22 | Earnings-gap research (`research.py --earnings`, ~105 large caps, Finnhub EPS surprises) | volume-located days: intraday gap-and-hold +64/+108 bps (IS/OOS) — but hindsight; gap-located: −8/−24; news-located (144 of 400): −15/+57; needs EDGAR dates (`SEC_USER_AGENT`) |
 | 23 | Options: 13 SPY strategies model-priced (BS on VIX, skew calibrated to real quotes), 2018–23 vs 2024–26; options bot + Options tab | ATM covered call best by worst-case IS Sharpe (1.05; OOS 1.34); live = its put-call twin, ATM cash-secured put |
+| 24 | Options v2: 44 variants (+trend/VIX filters), real-price replay on Alpaca option bars (Feb 2024 →), several books | covered calls best on real prices (+14.7–24.5%, Sharpe 0.9–1.2) but need shares; live = best share-free: CSP ATM+trend & weekly BPS+trend |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -81,6 +83,20 @@
 | best 2 by 6-month Sharpe | +9.29% (1.28) | −1.48% |
 | tom 50 + best other · tom 34 + best 2 others | +4.61% · +9.60% | −0.08% · −2.33% |
 Chasing the recent winner does not work here; TOM's edge is small-sample (~12 trades/yr) but the most consistent.
+
+### Options v2 — research_options.py --v2 (robust IS rank on model 2018–23; REAL = Alpaca option bars 2024-02 → 2026-12)
+| # | strategy | robust IS Sharpe | REAL return, Sharpe, max DD, win |
+|---|---|---|---|
+| 1 | covered call ATM 30d + trend | 0.81 | +14.7%, 0.97, −5.5%, 82% |
+| 2 | covered call 30Δ 45d managed + trend | 0.81 | +20.6%, 1.18, −4.4%, 49% |
+| 4 | covered call 30Δ 45d managed | 0.76 | +24.5%, 0.93, −11.3% |
+| 7 | **cash-secured put ATM 30d + trend — live** | 0.62 | +10.9%, 0.73, −5.9%, 79% |
+| 9 | cash-secured put ATM 30d (previous live) | 0.50 | +15.0%, 0.80, −8.0% |
+| 10 | **weekly bull put spread 20Δ + trend — live** | 0.48 | +21.3%, 0.56, −17.5%, 88% |
+| | SPY buy & hold | | +49.5%, 0.96, −19.0% |
+Spreads/condors/strangles: negative robust IS Sharpe (model). Calibration moved from 0.98×VIX/skew 0.15 (Dec 21) to
+0.80/0.25 (Dec 22): one-day calibrations are unstable, hence the real replay. XSP (Mini-SPX) is tradable on Alpaca but
+the same ~$70k per contract and has no price history here.
 
 ### Options — research_options.py (SPY, model-priced, 2018-11 → 2023 choose · 2024 → 2026 test)
 Model: Black-Scholes, ATM vol = k × VIX, skew 1 − A·m + 0.05·m²; half-spread max($0.01, 1.5%) + $0.02/contract; no

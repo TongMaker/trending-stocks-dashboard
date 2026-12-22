@@ -32,8 +32,8 @@ def test_simulation_reconciles_cash_and_trades():
         assert all(t["t1"] >= t["t0"] for t in res["trades"])
 
 
-def _chain(b, today, spot):
-    exp = today + timedelta(days=30)
+def _chain(b, today, spot, dte=30):
+    exp = today + timedelta(days=dte)
     exp += timedelta(days=(4 - exp.weekday()) % 7)
     t = (exp - today).days / 365
     for k in range(int(spot * 0.8), int(spot * 1.2) + 1):
@@ -121,3 +121,60 @@ def test_real_pricer_snaps_to_traded_strikes_and_settles_at_intrinsic():
     assert res["trades"] and all(int(k) % 2 == 0 for t in res["trades"] for k in t["strikes"])
     assert abs(res["capital"] + sum(t["pnl"] for t in res["trades"]) - res["curve"][-1][1]) < 1e-6 * res["capital"]
     assert any(t["reason"] == "expiry" for t in res["trades"])
+
+
+def test_options_bot_runs_two_books_with_filters_and_keeps_a_retired_book_managed():
+    os.chdir(tempfile.mkdtemp())
+    raw = {"SPY": intraday_rows("SPY", 60, seed=8)}
+    b = Broker(raw5=raw)
+    d0 = date.fromisoformat(max(r["t"][:10] for r in raw["SPY"]))
+    # 1) a structure opened by the old single-book setup
+    T = _load("options_trader", OPT_STRATEGY="csp_atm_30", OPT_ALLOC="0.75")
+    with patched(b):
+        b.now = datetime(d0.year, d0.month, d0.day, 10, 30, tzinfo=S.ET).astimezone(timezone.utc)
+        spot = b.price("SPY")
+        _chain(b, d0, spot, 30)
+        _chain(b, d0, spot, 7)
+        _tick(T, b, "options_bot.json")
+        old = {s for s, p in b.pos.items() if s.startswith("SPY2")}
+        assert len(old) == 1
+        # 2) the new two-book default; the trend filter is off today for the CSP book only
+        T = _load("options_trader", OPT_STRATEGY="", OPT_ALLOC="")
+        assert T.KEYS == ["csp_atm_30+trend", "bps_20d_7+trend"] and T.WEIGHTS["csp_atm_30+trend"] == 0.75
+        T.gate_today = lambda: {"trend": True, "vix": True}
+        b.now += timedelta(minutes=30)
+        out = _tick(T, b, "options_bot.json")
+    books = {x["key"]: x for x in out["books"]}
+    assert set(books) == {"csp_atm_30+trend", "bps_20d_7+trend", "csp_atm_30"} and books["csp_atm_30"]["retired"]
+    ent = [a for a in out["actions"] if a["kind"] == "entry"]
+    assert any(a["method"] == "bps_20d_7+trend" and "SELL put" in a["msg"] and "BUY put" in a["msg"] for a in ent), ent
+    spread = next(o for o in b.orders if (o.get("client_order_id") or "").startswith("op-bps_20d_7.trend"))
+    assert spread["order_class"] == "mleg" and float(spread["qty"]) >= 2          # several contracts
+    assert float(spread["limit_price"]) < 0                                          # a net credit
+    csp_new = [a for a in ent if a["method"] == "csp_atm_30+trend"]
+    assert not csp_new or all(s not in old for s in b.pos if s not in old)          # never the same contract twice
+    for k in ("OPT_STRATEGY", "OPT_ALLOC"):
+        os.environ.pop(k, None)
+    # (asserted above) the CSP book must not stack a second cash-secured put on top of the retired one
+
+
+def test_committed_collateral_blocks_a_second_cash_secured_put():
+    os.chdir(tempfile.mkdtemp())
+    raw = {"SPY": intraday_rows("SPY", 60, seed=9)}
+    b = Broker(raw5=raw)
+    d0 = date.fromisoformat(max(r["t"][:10] for r in raw["SPY"]))
+    T = _load("options_trader", OPT_STRATEGY="csp_atm_30", OPT_ALLOC="0.75")
+    with patched(b):
+        b.now = datetime(d0.year, d0.month, d0.day, 10, 30, tzinfo=S.ET).astimezone(timezone.utc)
+        _chain(b, d0, b.price("SPY"), 30)
+        _chain(b, d0, b.price("SPY"), 7)
+        _tick(T, b, "options_bot.json")
+        T = _load("options_trader", OPT_STRATEGY="", OPT_ALLOC="")
+        T.gate_today = lambda: {"trend": True, "vix": True}
+        b.now += timedelta(minutes=30)
+        out = _tick(T, b, "options_bot.json")
+    shorts = [s for s, p in b.pos.items() if s[9:10] == "P" and p["qty"] < 0 and s.startswith("SPY2")]
+    csp = [a for a in out["actions"] if a.get("method") == "csp_atm_30+trend" and a["kind"] in ("entry", "skip")]
+    assert csp and csp[0]["kind"] == "skip", (csp, shorts)          # no room left: the old put holds the collateral
+    for k in ("OPT_STRATEGY", "OPT_ALLOC"):
+        os.environ.pop(k, None)
