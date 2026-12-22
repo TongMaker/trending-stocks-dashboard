@@ -979,24 +979,29 @@ function renderBot(){
   const A=B.account||{},S=B.stats||{trades:0},losses=(S.trades||0)-(S.wins||0);
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
   $("bkpis").replaceChildren(
-    tile("Paper equity",usd(A.equity),"",A.day_pl!=null?`${susd(A.day_pl)} (${pct(A.day_pl_pct||0)}) today`:"—",A.day_pl!=null?cls(A.day_pl):""),
-    tile("Bot realized P&L",S.trades?susd(S.net_pnl):"$0",S.trades?cls(S.net_pnl):"",`${S.trades||0} closed trades`),
+    tile("Paper equity · whole account",usd(A.equity),"",A.day_pl!=null?`${susd(A.day_pl)} (${pct(A.day_pl_pct||0)}) today, all bots`:"—",A.day_pl!=null?cls(A.day_pl):""),
+    tile("Intraday bot realized P&L",S.trades?susd(S.net_pnl):"$0",S.trades?cls(S.net_pnl):"",`${S.trades||0} closed trades · all time`),
     tile("Win rate",S.trades?Math.round(S.win_rate*100)+"%":"—","",S.trades?`${S.wins} wins · ${losses} losses`:"no closed trades yet"),
     tile("Avg R · profit factor",S.avg_r!=null?(S.avg_r>=0?"+":"−")+Math.abs(S.avg_r).toFixed(2)+"R":"—",S.avg_r!=null?cls(S.avg_r):"",S.profit_factor!=null?"PF "+S.profit_factor.toFixed(2):"PF —"));
   // equity chart
   const g=$("bhz");g.replaceChildren(...["1D","3M"].map(h=>el("button",{"aria-pressed":String(h===st.bh),text:h,onclick:()=>{st.bh=h;renderBot();}})));
-  const H=(B.history||{})[st.bh]||{t:[],e:[]};
+  const H0=(B.history||{})[st.bh]||{t:[],e:[]}, H={t:[...H0.t],e:[...H0.e],error:H0.error};
+  if(A.equity!=null&&H.t.length&&st.bh==="1D"){const now=Math.floor(Date.parse(B.as_of)/1000);if(now>H.t[H.t.length-1]){H.t.push(now);H.e.push(A.equity);}}   // end at the live equity
   if(H.t.length>1){
     const intr=st.bh==="1D", pts=H.t.map((t,i)=>({k:t,x:t*1000,y:H.e[i]})), base=pts[0].y, last=pts[pts.length-1].y;
     const L={pts,color:last>=base?css("--up"):css("--down"),byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>intr?(long?etLong.format(new Date(p.x)):etTime.format(new Date(p.x))):(long?new Date(p.x).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"}):new Date(p.x).toLocaleDateString("en-US",{month:"short",day:"numeric"}))};
     lineChart($("bchart"),{lines:[L],height:250,area:true,baseline:base,yFmt:v=>"$"+Math.round(v).toLocaleString("en-US"),ariaLabel:"Paper account equity "+st.bh,
       tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("b",{text:usd(p.y,2)}),el("span",{class:cls(p.y-base),text:susd(p.y-base)})))});
-    $("bnote").textContent=`${st.bh==="1D"?"Today":"Last 3 months"}: ${susd(last-base)} (${pct((last/base-1)*100)}). Equity is account-wide (includes any other activity on this paper account).`;
+    const BD=A.breakdown, parts=BD?[["intraday bot closed trades",BD.intraday_realized],["intraday bot open positions",BD.intraday_open],["options bot open position",BD.options_open],["daily bot / other positions",BD.other_open],["other (closed option/daily trades, fees)",BD.rest]].filter(([,v])=>Math.abs(v)>=0.005):[];
+    const today=st.bh==="1D"&&A.day_pl!=null?A.day_pl:last-base, baseNote=st.bh==="1D"&&A.last_equity!=null?" vs yesterday's close":"";
+    const c2=v=>(v<0?"−":"+")+"$"+Math.abs(v).toFixed(2);
+    $("bnote").textContent=`${st.bh==="1D"?"Today":"Last 3 months"}: ${c2(today)}${baseNote}`+(st.bh==="1D"&&parts.length?` = `+parts.map(([n,v])=>`${c2(v)} ${n}`).join(" + "):"")+
+      `. Whole paper account (all bots). The line is Alpaca's 5-minute equity history; its last point is the live account value.`;
   } else {$("bchart").replaceChildren(el("div",{class:"empty",text:H.error?"Equity history unavailable: "+H.error:"No equity history for this period yet."}));$("bnote").textContent="";}
   // positions
   const pos=(B.positions||[]);
   $("bpos").replaceChildren(table([
-    {h:"Symbol",l:1,f:r=>{const s=el("span",{},el("span",{class:"sym",text:r.sym}));if(!r.managed)s.append(el("span",{class:"nm",text:"not opened by bot"}));return s;}},
+    {h:"Symbol",l:1,f:r=>{const s=el("span",{},el("span",{class:"sym",text:r.sym}));if(!r.managed)s.append(el("span",{class:"nm",text:r.owner==="options"?"options bot":"other bot / manual"}));return s;}},
     {h:"Method",l:1,f:r=>r.method?r.method.toUpperCase()+(r.side==="short"?" · short":""):"—",cls:r=>r.side==="short"?"down":""},
     {h:"Qty",f:r=>String(r.qty)},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},
     {h:"P&L",f:r=>susd(r.upl)+" ("+pct(r.upl_pct,1)+")",cls:r=>cls(r.upl)},

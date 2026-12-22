@@ -99,7 +99,20 @@ opt_bot = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "e
                        "pnl": 1020.0, "reason": "expired"}],
            "stats": {"trades": 1, "wins": 1, "net_pnl": 1020.0, "win_rate": 1.0},
            "actions": [{"kind": "entry", "msg": "csp_atm_30: SELL put 731 exp 2027-01-22 ×1 limit -11.40/share (TEST)"}]}
-payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot,
+_t0 = int(datetime.now(timezone.utc).timestamp()) - 59 * 300
+bot = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "enabled": True, "strategy": "BB-MR + EMA (TEST)",
+       "method": "bbmr,ema", "alloc": 0.1, "status": "active", "params": {}, "methods": [],
+       "account": {"equity": 100061.05, "last_equity": 100015.35, "cash": 101054.55, "day_pl": 45.70, "day_pl_pct": 0.0457,
+                   "breakdown": {"intraday_realized": 5.75, "intraday_open": -1.03, "options_open": 41.0, "other_open": 0.0,
+                                 "rest": -0.02}},
+       "positions": [{"sym": "AMZN", "qty": -1, "entry": 271.06, "price": 271.93, "upl": -0.87, "upl_pct": -0.32, "managed": True,
+                      "owner": "intraday", "method": "bbmr", "side": "short"},
+                     {"sym": "SPY270122P00726000", "qty": -1, "entry": 10.52, "price": 10.11, "upl": 41.0, "upl_pct": 3.9,
+                      "managed": False, "owner": "options", "side": "short"}],
+       "trades": [], "stats": {"trades": 5, "wins": 3, "win_rate": 0.6, "profit_factor": 2.31, "net_pnl": 5.75, "avg_r": 0.2},
+       "history": {"1D": {"t": [_t0 + 300 * i for i in range(59)], "e": [100015.35 + (66.65 if i > 47 else 2 * (i % 3)) for i in range(59)]},
+                   "3M": {"t": [], "e": []}}, "scanner": [], "activity": [], "actions": []}
+payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
            "source": "LOCAL PREVIEW · FAKE DATA", "stocks": stocks, "backtest": bt, "lists": lists, "picks": picks,
            "fundamentals": fund, "fundamentals_enabled": True}
 with open(out, "w", encoding="utf-8") as fh:

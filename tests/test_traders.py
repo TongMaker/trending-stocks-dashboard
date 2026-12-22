@@ -230,3 +230,16 @@ def test_swing_defaults_are_the_best_daily_model():
     assert abs(T.ALLOC - 0.40) < 1e-9                                 # split evenly per daily method
     for k in ("SWING_STRATEGY", "SWING_ALLOC", "INTRADAY_ALLOC"):
         os.environ.pop(k, None)
+
+
+def test_day_breakdown_adds_up_to_the_account_change():
+    T = _load("trader", BOT_STRATEGY="orb")
+    now = datetime(2026, 12, 22, 19, 20, tzinfo=timezone.utc)
+    T.now_utc = lambda: now
+    trips = [{"t1": "2026-12-22T17:00:14Z", "pnl": 5.75}, {"t1": "2026-12-21T17:00:00Z", "pnl": 99.0}]
+    positions = [{"symbol": "AMZN", "unrealized_intraday_pl": "-0.87"}, {"symbol": "GOOGL", "unrealized_pl": "-0.16"},
+                 {"symbol": "SPY270122P00726000", "unrealized_intraday_pl": "41.0"}, {"symbol": "SPY", "unrealized_intraday_pl": "3"}]
+    bd = T.day_breakdown(50.0, trips, positions, {"AMZN": {}, "GOOGL": {}})
+    assert bd["intraday_realized"] == 5.75 and bd["intraday_open"] == -1.03 and bd["options_open"] == 41.0
+    assert bd["other_open"] == 3.0 and abs(sum(bd.values()) - 50.0) < 1e-6
+    assert T.owner("SPY270122P00726000", {}) == "options" and T.owner("SPY", {}) == "other"
