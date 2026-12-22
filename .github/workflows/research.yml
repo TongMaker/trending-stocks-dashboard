@@ -6,11 +6,11 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench]
 jobs:
   research:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     env:
       ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
@@ -30,3 +30,5 @@ jobs:
         run: python research.py --blend
       - if: inputs.mode == 'nm'
         run: python research.py --nm
+      - if: inputs.mode == 'bench'
+        run: python -u research.py --bench

@@ -182,6 +182,59 @@ def add_indicators(bars: list[dict]) -> list[dict]:
                  orl={m: orng[m][1] for m, end in OR_ENDS.items() if m in orng and t_end > end},
                  bbl=mid[i] - 2 * sd if sd is not None else None, bbu=mid[i] + 2 * sd if sd is not None else None)
         last_close = b["c"]
+    return add_extra(bars)
+
+
+def add_extra(bars: list[dict]) -> list[dict]:
+    """Indicators for the 2026 benchmark methods (all from data up to each bar): MACD, EMA20, EMA9-21 spread,
+    Bollinger bandwidth rank, prior-N-bar extremes, prior-day high/low, day high/low so far, volume-weighted
+    VWAP deviation, Supertrend (ATR14 x 3) and the return from the open at 10:30."""
+    c = [b["c"] for b in bars]
+    e12, e26, e20 = ema(c, 12), ema(c, 26), ema(c, 20)
+    macd = [a - b_ for a, b_ in zip(e12, e26)]
+    sig = ema(macd, 9)
+    bw_hist: list[float] = []
+    day, pdh, pdl, dh, dl, sw, swx, swx2 = None, None, None, None, None, 0.0, 0.0, 0.0
+    st_up = st_dn = None
+    st_dir, f60 = 1, None
+    for i, b in enumerate(bars):
+        if b["day"] != day:
+            if day is not None:
+                pdh, pdl = dh, dl
+            day, dh, dl, sw, swx, swx2, f60 = b["day"], b["h"], b["l"], 0.0, 0.0, 0.0, None
+        tp = (b["h"] + b["l"] + b["c"]) / 3
+        sw, swx, swx2 = sw + b["v"], swx + tp * b["v"], swx2 + tp * tp * b["v"]
+        var = swx2 / sw - (swx / sw) ** 2 if sw else 0.0
+        prev = bars[i - 1] if i else None
+        mid = (b["bbl"] + b["bbu"]) / 2 if b["bbl"] is not None else None
+        bw = (b["bbu"] - b["bbl"]) / mid if mid else None
+        rank = sum(1 for x in bw_hist[-120:] if x < bw) / len(bw_hist[-120:]) if bw is not None and len(bw_hist) >= 60 else None
+        a = b["atr"]
+        if a is not None:                          # Supertrend with ATR14 x 3
+            hl2 = (b["h"] + b["l"]) / 2
+            up, dn = hl2 + 3 * a, hl2 - 3 * a
+            pc = prev["c"] if prev else b["c"]
+            st_up = up if st_up is None or up < st_up or pc > st_up else st_up
+            st_dn = dn if st_dn is None or dn > st_dn or pc < st_dn else st_dn
+            st_prev = st_dir
+            st_dir = 1 if b["c"] > st_up else -1 if b["c"] < st_dn else st_dir
+        else:
+            st_prev = st_dir
+        if b["end"].time() == dtime(10, 30) and b.get("d_open"):
+            f60 = b["c"] / b["d_open"] - 1
+        b.update(ema12=e12[i], ema26=e26[i], ema20=e20[i], macd_h=macd[i] - sig[i],
+                 macd_h_prev=(macd[i - 1] - sig[i - 1]) if i else None,
+                 ema_x=b["ema9"] - b["ema21"], ema_x_prev=(prev["ema9"] - prev["ema21"]) if prev else None,
+                 bb_mid=mid, bw=bw, bw_rank=rank,
+                 hh20=max(x["h"] for x in bars[i - 20:i]) if i >= 20 else None,
+                 ll20=min(x["l"] for x in bars[i - 20:i]) if i >= 20 else None,
+                 hh10=max(x["h"] for x in bars[i - 10:i]) if i >= 10 else None,
+                 ll10=min(x["l"] for x in bars[i - 10:i]) if i >= 10 else None,
+                 pdh=pdh, pdl=pdl, day_hi=dh, day_lo=dl, vwap_sd=math.sqrt(max(var, 0.0)),
+                 st_dir=st_dir, st_dir_prev=st_prev, f60=f60 if b["end"].time() > dtime(10, 30) else None)
+        dh, dl = max(dh, b["h"]), min(dl, b["l"])
+        if bw is not None:
+            bw_hist.append(bw)
     return bars
 
 
@@ -622,6 +675,316 @@ class NoiseMomentum(Method):
         return None
 
 
+# ================================================================ 2026 benchmark methods (research.py --bench)
+class Rule(Method):
+    """Shared base for the benchmark methods: long and short, market entry at the next open, stop = `stop_atr` x ATR,
+    target = `rr` x stop (0 = none), a method-specific signal exit, flat by `flatten_at`."""
+    DEFAULTS = {"stop_atr": 1.5, "rr": 0.0, "shorts": True, "max_entries_per_day": 3}
+    START, END, FLATTEN = dtime(9, 45), dtime(15, 30), dtime(15, 50)
+
+    def default_params(self):
+        return Params(entry_start=self.START, entry_end=self.END, flatten_at=self.FLATTEN, time_stop_min=0,
+                      max_entries_per_day=self.cfg["max_entries_per_day"], cooldown_min=15, max_positions=5,
+                      max_notional_pct=0.20, risk_pct=0.005, warmup_bars=60)
+
+    def go(self, side):
+        if side == "short" and not self.cfg["shorts"]:
+            return False, "short signal (long-only)"
+        self._side = side
+        return True, "signal"
+
+    def levels(self, entry, b):
+        return self.levels_side(entry, b, "long")
+
+    def levels_side(self, entry, b, side):
+        d = self.cfg["stop_atr"] * b["atr"]
+        t = self.cfg["rr"] * d if self.cfg["rr"] else 50 * d
+        return (entry - d, entry + t) if side == "long" else (entry + d, entry - t)
+
+    def exit_rule(self, b, side) -> bool:
+        return False
+
+    def exit_signal(self, b, pos):
+        why = super().exit_signal(b, pos)
+        if why:
+            return why
+        return "signal" if b["end"] > pos["t0"] + timedelta(minutes=5) and self.exit_rule(b, pos.get("side", "long")) else None
+
+
+class VWAPTrend(Rule):
+    """Zarattini & Aziz (2023), "VWAP: the Holy Grail for day trading systems": long above VWAP, short below,
+    exit when price crosses back."""
+    key, name, short = "vwt", "VWT · VWAP trend", "VWAP trend"
+    DEFAULTS = {**Rule.DEFAULTS, "stop_atr": 2.0, "max_entries_per_day": 4}
+
+    def setup(self, b, sb):
+        if b["prev_c"] is None:
+            return False, "warming up"
+        if b["c"] > b["vwap"] and b["prev_c"] <= b["vwap"]:
+            return self.go("long")
+        if b["c"] < b["vwap"] and b["prev_c"] >= b["vwap"]:
+            return self.go("short")
+        return False, "no VWAP cross"
+
+    def exit_rule(self, b, side):
+        return b["c"] < b["vwap"] if side == "long" else b["c"] > b["vwap"]
+
+
+class GapAndGo(Rule):
+    """Gap continuation: a >= 2% gap whose first 5-minute candle closes in the gap's direction on high opening volume;
+    stop beyond that candle, hold to the close."""
+    key, name, short = "gapgo", "GAP-GO · gap and go", "Gap and go"
+    DEFAULTS = {**Rule.DEFAULTS, "gap": 0.02, "rvol": 1.5, "max_entries_per_day": 1}
+    START, END = dtime(9, 35), dtime(9, 35)
+
+    def setup(self, b, sb):
+        f5, pc = b.get("f5"), b["prev_close"]
+        if not b.get("first") or not pc or b.get("f5_rvol") is None:
+            return False, "not the opening bar"
+        gap = b["o"] / pc - 1
+        if abs(gap) < self.cfg["gap"] or b["f5_rvol"] < self.cfg["rvol"]:
+            return False, "no qualifying gap"
+        if gap > 0 and b["c"] > b["o"]:
+            return self.go("long")
+        if gap < 0 and b["c"] < b["o"]:
+            return self.go("short")
+        return False, "first candle against the gap"
+
+    def levels_side(self, entry, b, side):
+        d = max(entry - b["l"], 0.5 * b["atr"]) if side == "long" else max(b["h"] - entry, 0.5 * b["atr"])
+        return (entry - d, entry + 50 * d) if side == "long" else (entry + d, entry - 50 * d)
+
+
+class GapFade(Rule):
+    """Gap fill: a 1–4% gap whose first candle reverses is faded back toward yesterday's close (target)."""
+    key, name, short = "gapfade", "GAP-FADE · gap fill", "Gap fade"
+    DEFAULTS = {**Rule.DEFAULTS, "gap_min": 0.01, "gap_max": 0.04, "max_entries_per_day": 1}
+    START, END = dtime(9, 35), dtime(9, 35)
+
+    def setup(self, b, sb):
+        pc = b["prev_close"]
+        if not b.get("first") or not pc:
+            return False, "not the opening bar"
+        gap = b["o"] / pc - 1
+        if not (self.cfg["gap_min"] <= abs(gap) <= self.cfg["gap_max"]):
+            return False, "gap out of range"
+        if gap > 0 and b["c"] < b["o"]:
+            return self.go("short")
+        if gap < 0 and b["c"] > b["o"]:
+            return self.go("long")
+        return False, "first candle continues the gap"
+
+    def levels_side(self, entry, b, side):
+        pc, d = b["prev_close"], 1.5 * b["atr"]
+        return (entry - d, max(pc, entry + 0.5 * d)) if side == "long" else (entry + d, min(pc, entry - 0.5 * d))
+
+
+class BollingerReversion(Rule):
+    """Bollinger mean reversion: close outside the 20-bar 2-sigma band with RSI(14) stretched, in the direction of
+    the daily trend; exit at the middle band."""
+    key, name, short = "bbmr", "BB-MR · Bollinger reversion", "Bollinger reversion"
+    DEFAULTS = {**Rule.DEFAULTS, "rsi_lo": 30, "rsi_hi": 70}
+
+    def setup(self, b, sb):
+        if b["bbl"] is None:
+            return False, "warming up"
+        if b["c"] < b["bbl"] and b["rsi"] < self.cfg["rsi_lo"] and b["dtrend"] is not False:
+            return self.go("long")
+        if b["c"] > b["bbu"] and b["rsi"] > self.cfg["rsi_hi"] and b["dtrend"] is not True:
+            return self.go("short")
+        return False, "inside the bands"
+
+    def exit_rule(self, b, side):
+        return b["bb_mid"] is not None and (b["c"] >= b["bb_mid"] if side == "long" else b["c"] <= b["bb_mid"])
+
+
+class Squeeze(Rule):
+    """Bollinger squeeze breakout: bandwidth in its lowest 20% of the last 120 bars, then a close outside the band;
+    exit back through the middle band."""
+    key, name, short = "squeeze", "SQZ · Bollinger squeeze breakout", "Squeeze breakout"
+    DEFAULTS = {**Rule.DEFAULTS, "rank": 0.2}
+
+    def setup(self, b, sb):
+        if b["bw_rank"] is None or b["bw_rank"] > self.cfg["rank"]:
+            return False, "no squeeze"
+        if b["c"] > b["bbu"]:
+            return self.go("long")
+        if b["c"] < b["bbl"]:
+            return self.go("short")
+        return False, "no breakout"
+
+    def exit_rule(self, b, side):
+        return b["bb_mid"] is not None and (b["c"] < b["bb_mid"] if side == "long" else b["c"] > b["bb_mid"])
+
+
+class MACDCross(Rule):
+    """MACD(12,26,9) signal-line cross with the EMA50 and VWAP on the same side; exit on the opposite cross."""
+    key, name, short = "macd", "MACD · signal-line cross", "MACD cross"
+
+    def setup(self, b, sb):
+        if b["macd_h_prev"] is None or b["ema50"] is None:
+            return False, "warming up"
+        if b["macd_h"] > 0 >= b["macd_h_prev"] and b["c"] > b["ema50"] and b["c"] > b["vwap"]:
+            return self.go("long")
+        if b["macd_h"] < 0 <= b["macd_h_prev"] and b["c"] < b["ema50"] and b["c"] < b["vwap"]:
+            return self.go("short")
+        return False, "no MACD cross"
+
+    def exit_rule(self, b, side):
+        return b["macd_h"] < 0 if side == "long" else b["macd_h"] > 0
+
+
+class EMACross(Rule):
+    """EMA 9/21 cross on the VWAP side of the trade; exit on the opposite cross."""
+    key, name, short = "ema", "EMA · 9/21 cross", "EMA cross"
+
+    def setup(self, b, sb):
+        if b["ema_x_prev"] is None:
+            return False, "warming up"
+        if b["ema_x"] > 0 >= b["ema_x_prev"] and b["c"] > b["vwap"]:
+            return self.go("long")
+        if b["ema_x"] < 0 <= b["ema_x_prev"] and b["c"] < b["vwap"]:
+            return self.go("short")
+        return False, "no EMA cross"
+
+    def exit_rule(self, b, side):
+        return b["ema_x"] < 0 if side == "long" else b["ema_x"] > 0
+
+
+class Donchian(Rule):
+    """Intraday Donchian breakout: close beyond the prior 20-bar extreme on the VWAP side; trail on the 10-bar
+    opposite extreme."""
+    key, name, short = "donch", "DON · Donchian 20-bar breakout", "Donchian breakout"
+
+    def setup(self, b, sb):
+        if b["hh20"] is None:
+            return False, "warming up"
+        if b["c"] > b["hh20"] and b["c"] > b["vwap"]:
+            return self.go("long")
+        if b["c"] < b["ll20"] and b["c"] < b["vwap"]:
+            return self.go("short")
+        return False, "inside the channel"
+
+    def exit_rule(self, b, side):
+        return b["c"] < b["ll10"] if side == "long" else b["c"] > b["hh10"]
+
+
+class VWAPReversion(Rule):
+    """VWAP deviation fade: price more than 2 volume-weighted standard deviations from VWAP after 10:00 -> trade
+    back toward VWAP; exit at VWAP."""
+    key, name, short = "vwapz", "VWAP-Z · VWAP band reversion", "VWAP reversion"
+    DEFAULTS = {**Rule.DEFAULTS, "z": 2.0}
+    START = dtime(10, 0)
+
+    def setup(self, b, sb):
+        sd = b["vwap_sd"]
+        if not sd:
+            return False, "no VWAP bands yet"
+        z = (b["c"] - b["vwap"]) / sd
+        if z < -self.cfg["z"]:
+            return self.go("long")
+        if z > self.cfg["z"]:
+            return self.go("short")
+        return False, f"z {z:+.1f} inside ±{self.cfg['z']}"
+
+    def exit_rule(self, b, side):
+        return b["c"] >= b["vwap"] if side == "long" else b["c"] <= b["vwap"]
+
+
+class OpeningDrive(Rule):
+    """First-hour momentum: at 10:30, a move from the open larger than half the daily ATR, with price on the same
+    side of VWAP, is joined and held to the close (stop at the day's open)."""
+    key, name, short = "drive", "DRIVE · first-hour momentum", "Opening drive"
+    DEFAULTS = {**Rule.DEFAULTS, "k": 0.5, "max_entries_per_day": 1}
+    START, END = dtime(10, 35), dtime(10, 35)
+
+    def setup(self, b, sb):
+        if b["f60"] is None or b["datr"] is None or not b["prev_close"]:
+            return False, "no first-hour return yet"
+        thr = self.cfg["k"] * b["datr"] / b["prev_close"]
+        if b["f60"] > thr and b["c"] > b["vwap"]:
+            return self.go("long")
+        if b["f60"] < -thr and b["c"] < b["vwap"]:
+            return self.go("short")
+        return False, "first hour too quiet"
+
+    def levels_side(self, entry, b, side):
+        d = max(abs(entry - b["d_open"]), 0.5 * b["atr"])
+        return (entry - d, entry + 50 * d) if side == "long" else (entry + d, entry - 50 * d)
+
+
+class RelativeStrength(Rule):
+    """Intraday relative strength: a stock more than 1% ahead of (behind) SPY since yesterday's close, above (below)
+    its VWAP while SPY is too, is bought (shorted) and held to the close."""
+    key, name, short = "rs", "RS · relative strength vs SPY", "Relative strength"
+    DEFAULTS = {**Rule.DEFAULTS, "edge": 0.01, "max_entries_per_day": 1}
+    START, END = dtime(10, 0), dtime(14, 0)
+
+    def setup(self, b, sb):
+        if sb is None or b["day_ret"] is None or sb.get("day_ret") is None:
+            return False, "no SPY reference"
+        d = b["day_ret"] - sb["day_ret"]
+        if d > self.cfg["edge"] and b["c"] > b["vwap"] and sb["c"] > sb["vwap"]:
+            return self.go("long")
+        if d < -self.cfg["edge"] and b["c"] < b["vwap"] and sb["c"] < sb["vwap"]:
+            return self.go("short")
+        return False, "no relative-strength edge"
+
+
+class PriorDayBreakout(Rule):
+    """Break of yesterday's high (low) on above-average volume, on the VWAP side; 1.5 ATR stop, 2R target."""
+    key, name, short = "pdh", "PDH · prior-day high/low break", "Prior-day breakout"
+    DEFAULTS = {**Rule.DEFAULTS, "rr": 2.0, "vol_mult": 1.2, "max_entries_per_day": 1}
+
+    def setup(self, b, sb):
+        if b["pdh"] is None or b["prev_c"] is None:
+            return False, "no prior day"
+        if b["v"] < self.cfg["vol_mult"] * b["vsma"]:
+            return False, "volume below average"
+        if b["c"] > b["pdh"] >= b["prev_c"] and b["c"] > b["vwap"]:
+            return self.go("long")
+        if b["c"] < b["pdl"] <= b["prev_c"] and b["c"] < b["vwap"]:
+            return self.go("short")
+        return False, "no fresh prior-day break"
+
+
+class Keltner(Rule):
+    """Keltner channel breakout: close beyond EMA20 ± 2 ATR; exit back through the EMA20."""
+    key, name, short = "kelt", "KC · Keltner breakout", "Keltner breakout"
+
+    def setup(self, b, sb):
+        if b["ema20"] is None:
+            return False, "warming up"
+        if b["c"] > b["ema20"] + 2 * b["atr"]:
+            return self.go("long")
+        if b["c"] < b["ema20"] - 2 * b["atr"]:
+            return self.go("short")
+        return False, "inside the channel"
+
+    def exit_rule(self, b, side):
+        return b["c"] < b["ema20"] if side == "long" else b["c"] > b["ema20"]
+
+
+class Supertrend(Rule):
+    """Supertrend (ATR14 x 3) flip: enter on a flip in the VWAP direction, exit on the opposite flip."""
+    key, name, short = "st", "ST · Supertrend flip", "Supertrend"
+    DEFAULTS = {**Rule.DEFAULTS, "stop_atr": 3.0}
+
+    def setup(self, b, sb):
+        if b["st_dir"] == 1 and b["st_dir_prev"] == -1 and b["c"] > b["vwap"]:
+            return self.go("long")
+        if b["st_dir"] == -1 and b["st_dir_prev"] == 1 and b["c"] < b["vwap"]:
+            return self.go("short")
+        return False, "no flip"
+
+    def exit_rule(self, b, side):
+        return b["st_dir"] == -1 if side == "long" else b["st_dir"] == 1
+
+
+BENCH_NEW = (VWAPTrend, GapAndGo, GapFade, BollingerReversion, Squeeze, MACDCross, EMACross, Donchian, VWAPReversion,
+             OpeningDrive, RelativeStrength, PriorDayBreakout, Keltner, Supertrend)
+
+
 def in_play(series: dict, top: int = 10, rvol_min: float = 0.0) -> dict:
     """{day: set(symbols)}: the `top` symbols by relative opening-bar volume that day (known at 9:35)."""
     by_day = {}
@@ -632,7 +995,8 @@ def in_play(series: dict, top: int = 10, rvol_min: float = 0.0) -> dict:
     return {d: {s for _, s in sorted(rows, reverse=True)[:top]} for d, rows in by_day.items()}
 
 
-METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2, LateMomentum, StocksInPlayORB, NoiseMomentum)}
+METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2, LateMomentum, StocksInPlayORB, NoiseMomentum,
+                               *BENCH_NEW)}
 LIVE_METHODS = ("v3", "orb", "mr", "ldm")
 # Improved settings per method, chosen by research.py on the first 2/3 of the year (Dec 24 2025 – Aug 20 2026)
 # by in-sample Sharpe after costs, then checked on the unseen last 1/3 (Aug 21 – Dec 18 2026).

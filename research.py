@@ -414,6 +414,75 @@ def main_nm():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+BENCH = ("orb", "sip", "v3", "mr", "ldm", "nm", "vwt", "gapgo", "gapfade", "bbmr", "squeeze", "macd", "ema", "donch",
+         "vwapz", "drive", "rs", "pdh", "kelt", "st")   # 20 intraday algorithms (strategy.METHODS), default settings
+ETF_MARKET = ["SPY", "QQQ", "IWM"]
+
+
+def _bench_method(key, spy, syms):
+    m = S.make(key, spy)
+    if key == "nm":                      # noise-area momentum on stocks: same 5 x 20% slots as the others
+        m = S.NoiseMomentum(spy, syms=list(syms))
+        m.p.max_positions, m.p.max_notional_pct = 5, 0.20
+    return m
+
+
+def main_bench():
+    """20 intraday algorithms on the trending stocks (the day's top-10 Day-trade picks, known at the previous close)
+    and on index ETFs; same split, same costs. Top 5 by in-sample Sharpe (>= 30 trades) are the live candidates."""
+    import picks as P
+    import swing as W
+    from datetime import date
+    t0 = time.time()
+    IS = tuple(date.fromisoformat(x) for x in S.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in S.SPLIT["oos"])
+    d0 = datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc)
+    raw = A.bars(sorted(set(P.UNIVERSE) | {"SPY"}), "1Day", (d0 - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 adjustment="all")
+    daily = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    prep = P.prepare(daily, P.UNIVERSE)
+    all_days = sorted(b["d"] for b in daily["SPY"])
+    trending = P.allowed_by_day(prep, all_days, "day", 10)
+    ever = sorted({s for d, v in trending.items() if IS[0] <= d <= OOS[1] for s in v})
+    raw5 = A.bars(ever + ETF_MARKET, "5Min", (d0 - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    series = {}
+    for s in list(raw5):
+        series[s] = S.add_indicators(S.to_bars(raw5.pop(s), 5))
+    spy = series["SPY"]
+    stocks = {s: series[s] for s in ever if s in series}
+    etfs = {s: series[s] for s in ETF_MARKET if s in series}
+    print(f"trending universe: {len(ever)} stocks ever in the day's top 10 | 5-min bars "
+          f"{sum(len(v) for v in series.values()):,} | {time.time()-t0:.0f}s", flush=True)
+    rows = []
+    for market, ser, allowed in (("trending", stocks, trending), ("etf", etfs, None)):
+        for key in BENCH:
+            r = {"method": key, "market": market, "name": S.METHODS[key].name}
+            for label, span in (("is", IS), ("oos", OOS)):
+                m = _bench_method(key, spy, ser)
+                if allowed is not None:
+                    m.allowed = allowed
+                res = S.simulate(ser, m, 100_000.0, days=span)
+                r[label] = slim(S.metrics(res))
+                r[label]["shorts"] = sum(1 for t in res["trades"] if t["side"] == "short")
+            rows.append(r)
+            print("RESULT " + json.dumps(r, default=str), flush=True)
+            print(f"== {market:8s} {key:8s} IS {r['is']['total_return']*100:+7.2f}% (gross {r['is']['gross_return']*100:+7.2f}%, "
+                  f"Sharpe {r['is']['sharpe'] or 0:5.2f}, {r['is']['trades']:4d} tr) | OOS {r['oos']['total_return']*100:+7.2f}% "
+                  f"(gross {r['oos']['gross_return']*100:+7.2f}%, Sharpe {r['oos']['sharpe'] or 0:5.2f}, {r['oos']['trades']:4d} tr)",
+                  flush=True)
+    for market in ("trending", "etf"):
+        pool = [r for r in rows if r["market"] == market and r["is"]["trades"] >= MIN_TRADES and r["is"]["sharpe"] is not None]
+        pool.sort(key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"]), reverse=True)
+        print(f"TOP5 {market}: " + " | ".join(f"{r['method']} IS {r['is']['total_return']*100:+.2f}% S{r['is']['sharpe']:.2f} "
+                                              f"OOS {r['oos']['total_return']*100:+.2f}%" for r in pool[:5]))
+        good = [r for r in pool if r["is"]["total_return"] > 0]
+        print(f"POSITIVE IS {market}: {len(good)} of {sum(1 for r in rows if r['market'] == market)}; "
+              f"positive both: {sum(1 for r in good if r['oos']['total_return'] > 0)}")
+    for label, span in (("is", IS), ("oos", OOS)):
+        print(f"SPY buy&hold {label}: {S.metrics(S.buy_and_hold(spy, S.Costs(), 100_000.0, days=span))['total_return']*100:+.2f}%")
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 def _with(m, allowed):
     m.allowed = allowed
     return m
@@ -472,4 +541,4 @@ if __name__ == "__main__":
     import sys
     (main_picks() if "--picks" in sys.argv else main_swing() if "--swing" in sys.argv
      else main_sip() if "--sip" in sys.argv else main_blend() if "--blend" in sys.argv
-     else main_nm() if "--nm" in sys.argv else main())
+     else main_nm() if "--nm" in sys.argv else main_bench() if "--bench" in sys.argv else main())
