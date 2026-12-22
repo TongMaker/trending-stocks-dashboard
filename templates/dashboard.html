@@ -248,6 +248,13 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     </div>
   </section>
 
+  <section class="panel" style="margin-bottom:16px">
+    <div class="ph"><h2 id="bkt">Equal-weight basket</h2><span class="r" id="bksub"></span></div>
+    <div class="chart" id="bkchart"></div>
+    <div class="legend" id="bklegend"></div>
+    <div class="note" id="bknote"></div>
+  </section>
+
   <section class="row2">
     <div class="panel">
       <div class="ph"><h2>Relative performance</h2><span class="r">% change over horizon · pick up to 3</span></div>
@@ -710,6 +717,34 @@ function renderCompare(){
     tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("span",{},el("i",{class:"k",style:`background:${L.color}`}),document.createTextNode(L.sym)),
       el("span",{},el("b",{class:cls(p.y),text:pct(p.y)}),el("span",{class:"mut",text:"  "+money(p.raw)}))))});
 }
+/* equal-weight basket of the selected list: each stock starts the period with the same weight (buy and hold) */
+function basketSeries(list,h){
+  const S=list.map(s=>({s,S:series(s,h)})).filter(x=>x.S.pts.length>1&&x.S.base>0);
+  if(!S.length)return null;
+  const keys=[...new Set(S.flatMap(x=>x.S.pts.map(p=>p.k)))].sort((a,b)=>a<b?-1:a>b?1:0), w=1/S.length;
+  const by=S.map(x=>new Map(x.S.pts.map(p=>[p.k,p.y]))), last=S.map(x=>x.S.base), xOf=new Map(S.flatMap(x=>x.S.pts.map(p=>[p.k,p.x])));
+  const pts=keys.map(k=>{let v=0;S.forEach((x,i)=>{const y=by[i].get(k);if(y!=null)last[i]=y;v+=w*last[i]/x.S.base;});return {k,x:xOf.get(k),y:(v-1)*100};});
+  return {pts,members:S,intraday:S[0].S.intraday};
+}
+function renderBasket(){
+  const list=cur(), B=basketSeries(list,st.h), name=st.list==="active"?"Most active":((DATA.picks||{}).periods||{})[st.list]?.label||st.list;
+  $("bkt").textContent=`Equal-weight basket · ${name} list · ${list.length} stocks`;
+  $("bksub").textContent=`${st.h} · each stock gets 1/${list.length} of the money at the start of the period`;
+  if(!B){$("bkchart").replaceChildren(el("div",{class:"empty",text:"Not enough price history for this period."}));$("bklegend").replaceChildren();$("bknote").textContent="";return;}
+  const xl=(p,long)=>xLabel(p,B.intraday,B.intraday?st.h:(B.pts.length>80?"L":"S"),long), last=B.pts[B.pts.length-1].y;
+  const lines=[{sym:"Basket",pts:B.pts,color:last>=0?css("--up"):css("--down"),byKey:new Map(B.pts.map(p=>[p.k,p])),xl}];
+  const spy=DATA.stocks.find(s=>s.sym==="SPY");
+  if(spy&&!list.includes(spy)){const S=series(spy,st.h),pts=S.pts.map(p=>({k:p.k,x:p.x,y:(p.y/S.base-1)*100}));lines.push({sym:"SPY",pts,color:css("--faint"),dash:true,byKey:new Map(pts.map(p=>[p.k,p])),xl});}
+  lineChart($("bkchart"),{lines,height:260,baseline:0,area:lines.length===1,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10&&v%1?1:0)+"%",
+    ariaLabel:`Equal-weight basket of the ${name} list over ${st.h}`,
+    tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("span",{},el("i",{class:"k",style:`background:${L.color}`}),document.createTextNode(L.sym)),el("b",{class:cls(p.y),text:pct(p.y)})))});
+  const mem=B.members.map(x=>({sym:x.s.sym,ret:(x.S.pts[x.S.pts.length-1].y/x.S.base-1)*100})).sort((a,b)=>b.ret-a.ret), n=mem.length;
+  $("bklegend").replaceChildren(...mem.map(m=>el("span",{title:`contributes ${pct(m.ret/n)} to the basket`,style:"cursor:pointer",onclick:()=>select(m.sym)},
+    el("i",{style:`background:${m.ret>=0?css("--up"):css("--down")}`}),document.createTextNode(`${m.sym} ${pct(m.ret)}`))));
+  const up=mem.filter(m=>m.ret>0).length, sp=lines[1]?lines[1].pts[lines[1].pts.length-1].y:null;
+  $("bknote").textContent=`Basket ${pct(last)} over ${st.h}`+(sp!=null?` vs SPY ${pct(sp)}`:"")+` · ${up} of ${n} stocks up · best ${mem[0].sym} ${pct(mem[0].ret)} (adds ${pct(mem[0].ret/n)}), worst ${mem[n-1].sym} ${pct(mem[n-1].ret)} (${pct(mem[n-1].ret/n)}). `+
+    `Bought at each stock's price at the start of the period and held (no rebalancing, no costs). Click a stock to open it.`;
+}
 function addCmp(sym){const used=new Set(Object.values(st.slot));let k=0;while(used.has(k))k++;st.slot[sym]=k;st.cmp.push(sym);}
 function toggleCmp(sym){
   if(st.cmp.includes(sym)){st.cmp=st.cmp.filter(x=>x!==sym);delete st.slot[sym];}
@@ -747,7 +782,7 @@ function update(){
   $("tab-opt").setAttribute("aria-selected",String(st.v==="opt"));
   $("v-market").hidden=st.v!=="market";$("v-bot").hidden=st.v!=="bot";$("v-opt").hidden=st.v!=="opt";
   renderBadge();
-  if(st.v==="market"){renderLists();const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderCompare();renderHeat();}
+  if(st.v==="market"){renderLists();const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderBasket();renderCompare();renderHeat();}
   else if(st.v==="opt") renderOptions();
   else renderBot();
   renderMeta();saveHash();

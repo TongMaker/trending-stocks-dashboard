@@ -152,6 +152,9 @@ def collect():
             extra += [s for s in lists[period] if s not in active and s not in extra]
         if extra:
             daily.update(daily_bars(extra))
+    if "SPY" not in active and "SPY" not in extra:     # benchmark for the equal-weight basket chart
+        extra.append("SPY")
+        daily.update(daily_bars(["SPY"]))
     allsyms = active + extra
     intra = intraday_bars(allsyms)
     nm = names(allsyms)
