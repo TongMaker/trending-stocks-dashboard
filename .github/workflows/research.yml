@@ -15,6 +15,7 @@ jobs:
       ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
       FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}     # SEC EDGAR requires "Name contact@email" (earnings mode)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

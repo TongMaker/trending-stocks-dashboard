@@ -641,6 +641,10 @@ def main_earnings():
     print(f"daily bars for {len(stocks)} stocks | Finnhub surprises for {sum(1 for v in sur.values() if v)} stocks, "
           f"periods {sorted({str(p) for v in sur.values() for p, _, _ in v})[:8]} | {time.time()-t0:.0f}s", flush=True)
     if E.IDENT == "edgar":
+        if not os.environ.get("SEC_USER_AGENT"):
+            print("EDGAR needs the repository variable SEC_USER_AGENT (\"Name contact@email\", SEC fair-access policy); "
+                  "skipping", flush=True)
+            return
         E.EDGAR = E.edgar_releases(list(stocks))
         allr = [t for v in E.EDGAR.values() for t in v if t.date() >= IS[0] - timedelta(days=10)]
         pre = sum(1 for t in allr if t.time() < S.dtime(9, 30))

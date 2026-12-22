@@ -45,6 +45,7 @@
 | 19 | Intraday: noise-area momentum (Zarattini et al. 2024) on SPY/QQQ, 10 variants (`research.py --nm`) | all lose in-sample; ORB stays; costs = 60–80% of NM gross |
 | 20 | 20-method intraday benchmark (`research.py --bench`) on trending stocks + ETFs; live trader rewritten for several methods, long/short | 2/20 positive IS, 0/20 in both; top 5 live at 2% each as requested |
 | 21 | Improvement levers for all 20 (`research.py --improve`): 15-min bars, limit entries, trend/RS filters, meta-label ML filter | losses cut (7/20 positive IS vs 2/20) but 0/20 positive OOS; ML filter AUC 0.58 OOS, mostly skips trades; new IS top 5 live |
+| 22 | Earnings-gap research (`research.py --earnings`, ~105 large caps, Finnhub EPS surprises) | volume-located days: intraday gap-and-hold +64/+108 bps (IS/OOS) — but hindsight; gap-located: −8/−24; news-located (144 of 400): −15/+57; needs EDGAR dates (`SEC_USER_AGENT`) |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -76,6 +77,16 @@
 | best 2 by 6-month Sharpe | +9.29% (1.28) | −1.48% |
 | tom 50 + best other · tom 34 + best 2 others | +4.61% · +9.60% | −0.08% · −2.33% |
 Chasing the recent winner does not work here; TOM's edge is small-sample (~12 trades/yr) but the most consistent.
+
+### Earnings-gap research — research.py --earnings (105 large caps, 3 bps/side, 10% capital per trade)
+| how event days were found | intraday: gap >= 2%, enter 9:35 with the gap, hold to close (IS · OOS bps/trade) | 5-day drift |
+|---|---|---|
+| highest relative volume after each quarter end (hindsight: full-day volume) | +64 (t 2.7) · +108 (t 2.1) | +73 · +41 |
+| largest opening gap in the window (no hindsight, often not the report day) | −8 · −24 | +70 · +36 |
+| first earnings headline in Alpaca/Benzinga news (real time; only 144 of 400 found) | −15 · +57 (t 0.9) | +81 · −22 |
+The volume rule also picked non-earnings days (index rebalances, option expiries). The apparent edge depends on how
+days were chosen, so it is not adopted. Next: exact release times from SEC EDGAR 8-K Item 2.02 filings — needs the
+repository variable `SEC_USER_AGENT` ("Name contact@email", SEC policy); the code path is `EARN_IDENT=edgar`.
 
 ### Intraday improvement levers — research.py --improve (trending stocks, 3 bps/side)
 | method → in-sample choice | IS net base → chosen | OOS net base → chosen |
