@@ -41,7 +41,7 @@ def run_all(days, spy, vix):
 def model_check(days, spy, vix):
     """Model price / market mid for SPY options 25–50 days out within ±8% of spot, and the real half-spreads."""
     today = date.today()
-    s, atm = spy[days[-1]], 0.95 * vix[days[-1]] / 100
+    s, atm = spy[days[-1]], O.ATM_MULT * vix[days[-1]] / 100
     snaps = A.option_snapshots("SPY", expiration_date_gte=(today + timedelta(days=25)).isoformat(),
                                expiration_date_lte=(today + timedelta(days=50)).isoformat())
     diffs = []
@@ -58,23 +58,22 @@ def model_check(days, spy, vix):
         if mid > 0.2:
             mod = O.price(kind, s, k, (exp - today).days / 365, atm)
             diffs.append({"ratio": mod / mid, "kind": kind, "k": k, "exp": exp.isoformat(), "mid": mid, "model": mod,
-                          "half_spread": (q["ap"] - q["bp"]) / 2 / mid})
+                          "half_spread": (q["ap"] - q["bp"]) / 2 / mid, "t": (exp - today).days / 365,
+                          "otm": (kind == "put" and k < s) or (kind == "call" and k > s)})
     if not diffs:
         return None
     rs = sorted(d["ratio"] for d in diffs)
     hs = sorted(d["half_spread"] for d in diffs)
-    return {"n": len(diffs), "ratio_median": rs[len(rs) // 2], "ratio_p10": rs[len(rs) // 10],
+    return {"diffs": diffs, "s": s, "vix": vix[days[-1]],
+            "n": len(diffs), "ratio_median": rs[len(rs) // 2], "ratio_p10": rs[len(rs) // 10],
             "ratio_p90": rs[9 * len(rs) // 10], "half_spread_median": hs[len(hs) // 2],
             "sample": sorted(diffs, key=lambda d: (d["exp"], d["kind"], d["k"]))[::max(1, len(diffs) // 8)][:8]}
 
 
-def main():
-    t0 = time.time()
-    days, spy, vix = load_data()
-    print(f"SPY + VIX daily: {len(days)} sessions {days[0]} → {days[-1]} | {time.time()-t0:.0f}s", flush=True)
-    rows, spy_rows, ok = run_all(days, spy, vix)
+def report(rows, spy_rows, ok, title):
+    print(f"---- {title} (ATM = {O.ATM_MULT:.2f} x VIX, skew A = {O.SKEW_A:.2f})", flush=True)
     for r in rows:
-        print("RESULT " + json.dumps(r, default=str))
+        print("RESULT " + json.dumps({**r, "model": title}, default=str))
         i, o = r["is"], r["oos"]
         print(f"== {r['method']:17s} IS {i['total_return']*100:+7.1f}% S {i['sharpe'] or 0:5.2f} DD {i['max_drawdown']*100:6.1f}% "
               f"n {i['trades']:3d} win {(i['win_rate'] or 0)*100:3.0f}% | OOS {o['total_return']*100:+7.1f}% "
@@ -84,18 +83,34 @@ def main():
     for r in ok[:5]:
         print(f"RANK {r['method']}: IS {r['is']['total_return']*100:+.1f}% S{r['is']['sharpe']:.2f} | OOS "
               f"{r['oos']['total_return']*100:+.1f}% S{r['oos']['sharpe'] or 0:.2f}")
+
+
+def check_line(c, title):
+    print(f"MODEL CHECK {title}: {c['n']} real SPY quotes (25–50 days, ±8%): model/market median {c['ratio_median']:.2f} "
+          f"(10–90%: {c['ratio_p10']:.2f}–{c['ratio_p90']:.2f}) | real half-spread median "
+          f"{c['half_spread_median']*100:.1f}% of mid (model: max($0.01, 1.5%))", flush=True)
+
+
+def main():
+    t0 = time.time()
+    days, spy, vix = load_data()
+    print(f"SPY + VIX daily: {len(days)} sessions {days[0]} → {days[-1]} | {time.time()-t0:.0f}s", flush=True)
+    report(*run_all(days, spy, vix), "uncalibrated model")
     try:
         c = model_check(days, spy, vix)
-        if c:
-            print(f"MODEL CHECK vs {c['n']} real SPY quotes (25–50 days, ±8%): model/market median {c['ratio_median']:.2f} "
-                  f"(10–90%: {c['ratio_p10']:.2f}–{c['ratio_p90']:.2f}) | real half-spread median "
-                  f"{c['half_spread_median']*100:.1f}% of mid (model: max($0.01, 1.5%))", flush=True)
-            for d in c["sample"]:
-                print(f"   {d['kind']:4s} {d['k']:.0f} {d['exp']} market {d['mid']:.2f} model {d['model']:.2f}")
-        else:
-            print("MODEL CHECK: no usable quotes")
     except Exception as e:
         print(f"MODEL CHECK failed: {e}")
+        c = None
+    if not c:
+        print("no market quotes: calibrated run skipped")
+        return
+    check_line(c, "before calibration")
+    otm = [(d["kind"], d["k"], d["t"], d["mid"]) for d in c["diffs"] if d["otm"]]
+    am, sa, err = O.calibrate(otm, c["s"], c["vix"])
+    print(f"CALIBRATED on {len(otm)} out-of-the-money quotes: ATM = {am:.2f} x VIX, skew A = {sa:.2f}, "
+          f"median |log error| {err:.3f}", flush=True)
+    check_line(model_check(days, spy, vix), "after calibration")
+    report(*run_all(days, spy, vix), "calibrated model")
     print(f"done in {time.time()-t0:.0f}s")
 
 

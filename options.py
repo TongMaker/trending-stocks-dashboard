@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
 R, Q = 0.04, 0.013
+ATM_MULT, SKEW_A, SKEW_B = 0.95, 0.35, 0.05     # ATM vol = ATM_MULT x VIX; skew 1 - A m + B m^2 (calibrate())
 SPLIT = {"is": ("2016-01-04", "2023-12-29"), "oos": ("2024-01-02", "2026-12-18")}
 
 
@@ -38,7 +39,7 @@ def _ncdf(x):
 def iv_at(k, s, t, atm):
     f = s * math.exp((R - Q) * t)
     m = math.log(k / f) / (atm * math.sqrt(max(t, 1e-6)))
-    return max(0.03, atm * (1 - 0.35 * m + 0.05 * m * m))
+    return max(0.03, atm * (1 - SKEW_A * m + SKEW_B * m * m))
 
 
 def bs(kind, s, k, t, vol):
@@ -219,7 +220,7 @@ def simulate(spec: Spec, days, spy, vix, span, capital=100_000.0):
     tot = {"impact": 0.0, "fees": 0.0}
     span_days = [d for d in days if span[0] <= d <= span[1]]
     for i, d in enumerate(span_days):
-        s, atm = spy[d], 0.95 * vix[d] / 100
+        s, atm = spy[d], ATM_MULT * vix[d] / 100
         if pos:                                          # ---- manage / expire
             t = max(0.0, (pos["exp"] - d).days / 365)
             v = value(pos["legs"], s, t, atm)
@@ -281,7 +282,7 @@ def simulate(spec: Spec, days, spy, vix, span, capital=100_000.0):
         curve.append((d.isoformat(), eqv))
     if pos and span_days:                                 # close at the end of the test
         d = span_days[-1]
-        s, atm = spy[d], 0.95 * vix[d] / 100
+        s, atm = spy[d], ATM_MULT * vix[d] / 100
         t = max(0.0, (pos["exp"] - d).days / 365)
         v = value(pos["legs"], s, t, atm)
         cost = fill_cost(pos["legs"], s, t, atm) * pos["n"]
@@ -294,6 +295,22 @@ def simulate(spec: Spec, days, spy, vix, span, capital=100_000.0):
                        "reason": "end of test", "strikes": [l["k"] for l in pos["legs"]]})
         curve[-1] = (d.isoformat(), cash)
     return {"trades": trades, "curve": curve, "capital": capital, "costs": tot}
+
+
+def calibrate(quotes, s, vix_now):
+    """Fit ATM_MULT and SKEW_A to real out-of-the-money quotes [(kind, k, t_years, mid)]: grid search minimising the
+    median |log(model / market)|. Returns (atm_mult, skew_a, error) and sets the module parameters."""
+    global ATM_MULT, SKEW_A
+    best = None
+    for am in [x / 100 for x in range(60, 101, 2)]:
+        for sa in [x / 100 for x in range(0, 61, 5)]:
+            ATM_MULT, SKEW_A = am, sa
+            errs = sorted(abs(math.log(price(kind, s, k, t, am * vix_now / 100) / mid)) for kind, k, t, mid in quotes)
+            e = errs[len(errs) // 2]
+            if best is None or e < best[2]:
+                best = (am, sa, e)
+    ATM_MULT, SKEW_A = best[0], best[1]
+    return best
 
 
 def spy_hold(days, spy, span, capital=100_000.0):
