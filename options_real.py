@@ -31,6 +31,11 @@ class RealPricer:
         self.fallback_marks = 0
 
     def _fetch(self, symbols, start: date, end: date):
+        """Historical bars only: requests reaching into the last day count as real-time data (needs an OPRA
+        agreement), so `end` is capped at yesterday."""
+        end = min(end, date.today() - timedelta(days=2))
+        if end < start:
+            return {}
         out, token = {}, None
         for _ in range(20):
             j = A.call("GET", A.DATA + "/v1beta1/options/bars" + A._q({
@@ -47,7 +52,11 @@ class RealPricer:
         need = [s for s in symbols if s not in self.bars]
         for i in range(0, len(need), 50):
             chunk = need[i:i + 50]
-            got = self.fetch(chunk, start, end)
+            try:
+                got = self.fetch(chunk, start, end)
+            except A.AlpacaError as e:
+                print(f"option bars {chunk[0]}…: {e}")
+                got = {}
             for s in chunk:
                 self.bars[s] = {date.fromisoformat(r["t"][:10]): float(r["c"]) for r in got.get(s, [])}
 
