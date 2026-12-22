@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -39,3 +39,5 @@ jobs:
       - if: inputs.mode == 'earnings'
         run: python -u research.py --earnings
         env: { EARN_IDENT: edgar }
+      - if: inputs.mode == 'options'
+        run: python -u research_options.py

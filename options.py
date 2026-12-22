@@ -1,0 +1,305 @@
+"""SPY option strategies: model-priced backtest (research.py --options) and the strategy specs the options bot trades.
+
+Pricing model (no free source has years of historical option quotes):
+  * Black-Scholes on SPY with r = 4%, dividend yield 1.3%.
+  * At-the-money implied vol = 0.95 x VIX (VIX is 30-day S&P implied variance, a little above ATM vol).
+  * Skew: IV(K) = ATM x (1 - 0.35 m + 0.05 m^2), m = ln(K / F) / (ATM sqrt(T)) — about 1.26x ATM at a 25-delta put,
+    1.5x at 10-delta, ~0.8x at a 25-delta call (typical S&P skew).
+  * Costs per leg per fill: half the bid-ask spread = max($0.01, 1.5% of the option price), + $0.02 regulatory fees
+    per contract; shares (covered strategies) 3 bps. Fills at the day's close; expiry at intrinsic value.
+  * No interest on idle cash (the paper account earns none) — the Cboe PUT index includes T-bill interest.
+Positions are marked to model every day (equity curve, profit targets, stops).
+
+Strategies (declared before the run; strike by target delta, expiry = the Friday nearest the target days):
+  csp / cc        cash-secured put / covered call (fully collateralised: Cboe PUT / BXM style)
+  bps / bcs       bull put / bear call credit spread (width = % of SPY)
+  ic / strangle   iron condor / short strangle (short both sides)
+  straddle        long ATM straddle (buying volatility, the contrast)
+  pput            protective put (SPY + long OTM put)
+Management: hold to expiry, or tastylive-style close at 50% of max profit / 21 days left / loss of 2x the credit.
+"""
+from __future__ import annotations
+
+import json
+import math
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+
+R, Q = 0.04, 0.013
+SPLIT = {"is": ("2016-01-04", "2023-12-29"), "oos": ("2024-01-02", "2026-12-18")}
+
+
+# ---------------------------------------------------------------- pricing
+def _ncdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def iv_at(k, s, t, atm):
+    f = s * math.exp((R - Q) * t)
+    m = math.log(k / f) / (atm * math.sqrt(max(t, 1e-6)))
+    return max(0.03, atm * (1 - 0.35 * m + 0.05 * m * m))
+
+
+def bs(kind, s, k, t, vol):
+    """Black-Scholes price and delta of one option (per share)."""
+    if t <= 1e-6:
+        intrinsic = max(0.0, s - k) if kind == "call" else max(0.0, k - s)
+        return intrinsic, (1.0 if s > k else 0.0) if kind == "call" else (-1.0 if s < k else 0.0)
+    sq = vol * math.sqrt(t)
+    d1 = (math.log(s / k) + (R - Q + 0.5 * vol * vol) * t) / sq
+    d2 = d1 - sq
+    if kind == "call":
+        return (s * math.exp(-Q * t) * _ncdf(d1) - k * math.exp(-R * t) * _ncdf(d2)), math.exp(-Q * t) * _ncdf(d1)
+    return (k * math.exp(-R * t) * _ncdf(-d2) - s * math.exp(-Q * t) * _ncdf(-d1)), -math.exp(-Q * t) * _ncdf(-d1)
+
+
+def price(kind, s, k, t, atm):
+    return bs(kind, s, k, t, iv_at(k, s, t, atm))[0]
+
+
+def strike_for_delta(kind, s, t, atm, target):
+    """$1-grid strike whose |delta| is closest to `target` (0.5 = at the money)."""
+    best, err = None, 9.0
+    lo, hi = int(s * 0.6), int(s * 1.4)
+    for k in range(lo, hi + 1):
+        d = abs(bs(kind, s, k, t, iv_at(k, s, t, atm))[1])
+        if abs(d - target) < err:
+            best, err = k, abs(d - target)
+    return float(best)
+
+
+def half_spread(px):
+    return max(0.01, 0.015 * px)
+
+
+FEE = 0.02   # per contract per fill (regulatory)
+
+
+# ---------------------------------------------------------------- strategy specs
+@dataclass
+class Spec:
+    key: str
+    name: str
+    legs: list                    # [(kind, side(+1 long/-1 short), delta target or "atm", wing % of S or 0)]
+    dte: int = 30
+    manage: bool = False          # 50% profit / 21 days left / 2x credit stop
+    shares: int = 0               # +1: hold 100 shares per contract (covered call / protective put)
+    sizing: str = "risk"          # "cash" (fully collateralised), "notional", "risk" (max-loss budget)
+    risk_pct: float = 0.20        # share of equity at maximum loss per position (sizing="risk")
+    extra: dict = field(default_factory=dict)
+
+
+SPECS = {
+    "csp_atm_30": Spec("csp_atm_30", "Cash-secured put, ATM, 30 days, to expiry (PUT index style)",
+                       [("put", -1, 0.50, 0)], 30, False, 0, "cash"),
+    "csp_30d_45m": Spec("csp_30d_45m", "Cash-secured put, 30-delta, 45 days, managed",
+                        [("put", -1, 0.30, 0)], 45, True, 0, "cash"),
+    "cc_atm_30": Spec("cc_atm_30", "Covered call, ATM, 30 days, to expiry (BXM style)",
+                      [("call", -1, 0.50, 0)], 30, False, 1, "cash"),
+    "cc_30d_45m": Spec("cc_30d_45m", "Covered call, 30-delta, 45 days, managed",
+                       [("call", -1, 0.30, 0)], 45, True, 1, "cash"),
+    "bps_30d_45m": Spec("bps_30d_45m", "Bull put spread, 30-delta short, 3% wide, 45 days, managed",
+                        [("put", -1, 0.30, 0), ("put", 1, None, 0.03)], 45, True),
+    "bps_20d_30": Spec("bps_20d_30", "Bull put spread, 20-delta short, 3% wide, 30 days, to expiry",
+                       [("put", -1, 0.20, 0), ("put", 1, None, 0.03)], 30, False),
+    "bps_20d_7": Spec("bps_20d_7", "Weekly bull put spread, 20-delta, 2% wide, 7 days, to expiry",
+                      [("put", -1, 0.20, 0), ("put", 1, None, 0.02)], 7, False, risk_pct=0.10),
+    "bcs_20d_30": Spec("bcs_20d_30", "Bear call spread, 20-delta short, 3% wide, 30 days, to expiry",
+                       [("call", -1, 0.20, 0), ("call", 1, None, 0.03)], 30, False),
+    "ic_16d_45m": Spec("ic_16d_45m", "Iron condor, 16-delta shorts, 3% wings, 45 days, managed",
+                       [("put", -1, 0.16, 0), ("put", 1, None, 0.03), ("call", -1, 0.16, 0), ("call", 1, None, 0.03)],
+                       45, True),
+    "ic_10d_30": Spec("ic_10d_30", "Iron condor, 10-delta shorts, 2% wings, 30 days, to expiry",
+                      [("put", -1, 0.10, 0), ("put", 1, None, 0.02), ("call", -1, 0.10, 0), ("call", 1, None, 0.02)],
+                      30, False),
+    "strangle_16d_45m": Spec("strangle_16d_45m", "Short strangle, 16-delta, 45 days, managed (undefined risk)",
+                             [("put", -1, 0.16, 0), ("call", -1, 0.16, 0)], 45, True, 0, "notional"),
+    "straddle_30": Spec("straddle_30", "Long straddle, ATM, 30 days, out at 21 days left (buying vol)",
+                        [("put", 1, 0.50, 0), ("call", 1, 0.50, 0)], 30, False, 0, "risk", 0.10, {"exit_dte": 21}),
+    "pput_5_30": Spec("pput_5_30", "Protective put: SPY + 10-delta put, 30 days",
+                      [("put", 1, 0.10, 0)], 30, False, 1, "cash"),
+}
+
+
+# ---------------------------------------------------------------- data
+def yahoo_daily(symbol, start: date, end: date):
+    p1 = int(datetime(start.year, start.month, start.day, tzinfo=timezone.utc).timestamp())
+    p2 = int(datetime(end.year, end.month, end.day, tzinfo=timezone.utc).timestamp()) + 86400
+    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol.replace('^', '%5E')}"
+           f"?period1={p1}&period2={p2}&interval=1d")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        j = json.load(r)["chart"]["result"][0]
+    q = j["indicators"]["quote"][0]
+    out = {}
+    for t, c in zip(j["timestamp"], q["close"]):
+        if c is not None:
+            out[datetime.fromtimestamp(t, timezone.utc).date()] = float(c)
+    return out
+
+
+def cboe_vix():
+    """{date: VIX close} from Cboe's public history file (falls back to Yahoo in load())."""
+    import csv
+    import io
+    req = urllib.request.Request("https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
+                                 headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        rows = csv.DictReader(io.StringIO(r.read().decode()))
+        return {datetime.strptime(x["DATE"], "%m/%d/%Y").date(): float(x["CLOSE"]) for x in rows}
+
+
+def load(start: date, end: date, spy: dict | None = None):
+    """(sorted dates, {date: SPY close}, {date: VIX close}) — SPY from Alpaca if given, else Yahoo."""
+    try:
+        vix = cboe_vix()
+    except Exception as e:
+        print("cboe vix failed, using Yahoo:", e)
+        vix = yahoo_daily("^VIX", start, end)
+    spy = spy or yahoo_daily("SPY", start, end)
+    days = sorted(d for d in spy if d in vix and start <= d <= end)
+    return days, spy, vix
+
+
+# ---------------------------------------------------------------- backtest
+def expiry_for(d: date, dte: int, days: list[date]) -> date:
+    """The Friday nearest d + dte calendar days (moved to the prior session if that Friday is a holiday)."""
+    target = d + timedelta(days=dte)
+    fri = target + timedelta(days=(4 - target.weekday()) % 7)
+    if (fri - target).days > 3:
+        fri -= timedelta(days=7)
+    if fri <= d:
+        fri += timedelta(days=7)
+    known = [x for x in days if x <= fri]
+    return known[-1] if known and known[-1] > d and (fri - known[-1]).days < 4 else fri
+
+
+def open_legs(spec: Spec, s, t, atm):
+    legs = []
+    shorts = {}
+    for kind, side, delta, wing in spec.legs:
+        if delta is not None:
+            k = strike_for_delta(kind, s, t, atm, delta)
+            if side < 0:
+                shorts[kind] = k
+        else:                                            # wing: beyond the short strike of the same type
+            base = shorts[kind]
+            k = round(base - wing * s) if kind == "put" else round(base + wing * s)
+        legs.append({"kind": kind, "side": side, "k": float(k)})
+    return legs
+
+
+def value(legs, s, t, atm):
+    """Net value per 1 structure (per share, long positive)."""
+    return sum(l["side"] * price(l["kind"], s, l["k"], t, atm) for l in legs)
+
+
+def fill_cost(legs, s, t, atm):
+    return sum(half_spread(price(l["kind"], s, l["k"], t, atm)) for l in legs) * 100 + FEE * len(legs)
+
+
+def max_loss(legs, credit):
+    """Per-share maximum loss of a defined-risk structure (credit > 0 for net credit)."""
+    puts = sorted((l for l in legs if l["kind"] == "put"), key=lambda l: l["k"])
+    calls = sorted((l for l in legs if l["kind"] == "call"), key=lambda l: l["k"])
+    width = 0.0
+    if len(puts) == 2:
+        width = max(width, puts[1]["k"] - puts[0]["k"])
+    if len(calls) == 2:
+        width = max(width, calls[1]["k"] - calls[0]["k"])
+    if all(l["side"] > 0 for l in legs):
+        return -credit                                  # long premium: the debit
+    return max(width - credit, 0.01)
+
+
+def simulate(spec: Spec, days, spy, vix, span, capital=100_000.0):
+    """Daily simulation of one strategy over `span` (start, end) -> engine-style result (trades, curve, costs)."""
+    cash, pos, trades, curve = capital, None, [], []
+    tot = {"impact": 0.0, "fees": 0.0}
+    span_days = [d for d in days if span[0] <= d <= span[1]]
+    for i, d in enumerate(span_days):
+        s, atm = spy[d], 0.95 * vix[d] / 100
+        if pos:                                          # ---- manage / expire
+            t = max(0.0, (pos["exp"] - d).days / 365)
+            v = value(pos["legs"], s, t, atm)
+            pnl_ps = v - pos["v0"]                       # per share, structure value change
+            credit = -pos["v0"]
+            why = None
+            if d >= pos["exp"]:
+                why = "expiry"
+            elif spec.manage and credit > 0:
+                if pnl_ps >= 0.5 * credit:
+                    why = "50% profit"
+                elif (pos["exp"] - d).days <= 21:
+                    why = "21 days left"
+                elif pnl_ps <= -2 * credit:
+                    why = "2x loss"
+            elif spec.extra.get("exit_dte") and (pos["exp"] - d).days <= spec.extra["exit_dte"]:
+                why = "time"
+            if why:
+                n = pos["n"]
+                cost = 0.0 if why == "expiry" else fill_cost(pos["legs"], s, t, atm) * n
+                sh = 0.0
+                if spec.shares:
+                    sh = pos["shares"] * s * (1 - 3e-4)
+                    cost += pos["shares"] * s * 3e-4
+                cash += v * 100 * n - cost + sh
+                tot["impact"] += cost
+                gross = (v - pos["v0"]) * 100 * n + ((s - pos["s0"]) * pos["shares"] if spec.shares else 0)
+                trades.append({"sym": spec.key, "side": "short" if credit > 0 else "long", "t0": pos["d0"].isoformat(),
+                               "t1": d.isoformat(), "entry": pos["v0"], "exit": v, "qty": n, "gross": gross,
+                               "pnl": gross - pos["cost0"] - cost, "cost": pos["cost0"] + cost, "r": None,
+                               "reason": why, "strikes": [l["k"] for l in pos["legs"]]})
+                pos = None
+        if not pos and i < len(span_days) - 1:           # ---- open a new position at the close
+            exp = expiry_for(d, spec.dte, days)
+            t = (exp - d).days / 365
+            legs = open_legs(spec, s, t, atm)
+            v0 = value(legs, s, t, atm)
+            eq = cash
+            if spec.sizing == "cash":
+                per = (max(l["k"] for l in legs) if not spec.shares else s) * 100
+                n = int(eq // per)
+            elif spec.sizing == "notional":
+                n = int(eq // (s * 100))
+            else:
+                n = int(eq * spec.risk_pct // (max_loss(legs, -v0) * 100))
+            if n > 0:
+                cost = fill_cost(legs, s, t, atm) * n
+                shares = 100 * n if spec.shares else 0
+                if shares:
+                    cost += shares * s * 3e-4
+                cash -= v0 * 100 * n + cost + shares * s
+                tot["impact"] += cost
+                pos = {"legs": legs, "exp": exp, "n": n, "v0": v0, "d0": d, "s0": s, "cost0": cost, "shares": shares}
+        # ---- mark to model
+        eqv = cash
+        if pos:
+            t = max(0.0, (pos["exp"] - d).days / 365)
+            eqv += value(pos["legs"], s, t, atm) * 100 * pos["n"] + pos["shares"] * s
+        curve.append((d.isoformat(), eqv))
+    if pos and span_days:                                 # close at the end of the test
+        d = span_days[-1]
+        s, atm = spy[d], 0.95 * vix[d] / 100
+        t = max(0.0, (pos["exp"] - d).days / 365)
+        v = value(pos["legs"], s, t, atm)
+        cost = fill_cost(pos["legs"], s, t, atm) * pos["n"]
+        cash += v * 100 * pos["n"] - cost + pos["shares"] * s
+        tot["impact"] += cost
+        gross = (v - pos["v0"]) * 100 * pos["n"] + ((s - pos["s0"]) * pos["shares"] if spec.shares else 0)
+        trades.append({"sym": spec.key, "side": "short" if pos["v0"] < 0 else "long", "t0": pos["d0"].isoformat(),
+                       "t1": d.isoformat(), "entry": pos["v0"], "exit": v, "qty": pos["n"], "gross": gross,
+                       "pnl": gross - pos["cost0"] - cost, "cost": pos["cost0"] + cost, "r": None,
+                       "reason": "end of test", "strikes": [l["k"] for l in pos["legs"]]})
+        curve[-1] = (d.isoformat(), cash)
+    return {"trades": trades, "curve": curve, "capital": capital, "costs": tot}
+
+
+def spy_hold(days, spy, span, capital=100_000.0):
+    ds = [d for d in days if span[0] <= d <= span[1]]
+    n = capital / spy[ds[0]]
+    return {"trades": [{"sym": "SPY", "side": "long", "t0": ds[0].isoformat(), "t1": ds[-1].isoformat(), "entry": spy[ds[0]],
+                        "exit": spy[ds[-1]], "qty": n, "gross": n * (spy[ds[-1]] - spy[ds[0]]),
+                        "pnl": n * (spy[ds[-1]] - spy[ds[0]]), "cost": 0.0, "r": None, "reason": "hold"}],
+            "curve": [(d.isoformat(), n * spy[d]) for d in ds], "capital": capital, "costs": {"impact": 0.0, "fees": 0.0}}

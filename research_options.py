@@ -1,0 +1,103 @@
+"""research.py --options: SPY option strategies, model-priced (options.py), on their own long split (2016–2023 choose,
+2024–2026 test), plus a check of the pricing model against today's real SPY option quotes (Alpaca, indicative feed)."""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import date, datetime, timedelta
+
+import alpaca_api as A
+import options as O
+import strategy as S
+
+
+def slim(m):
+    keep = ("trades", "total_return", "gross_return", "cost_total", "sharpe", "profit_factor", "max_drawdown", "win_rate")
+    return {k: (round(m[k], 5) if isinstance(m.get(k), float) else m.get(k)) for k in keep}
+
+
+def load_data():
+    raw = A.bars(["SPY"], "1Day", "2015-10-01T00:00:00Z", adjustment="split")["SPY"]
+    spy = {datetime.fromisoformat(r["t"].replace("Z", "+00:00")).astimezone(S.ET).date(): float(r["c"]) for r in raw}
+    return O.load(date(2015, 10, 1), date.today(), spy)
+
+
+def run_all(days, spy, vix):
+    IS = tuple(date.fromisoformat(x) for x in O.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in O.SPLIT["oos"])
+    rows = []
+    for key, spec in O.SPECS.items():
+        r = {"method": key, "name": spec.name}
+        for label, span in (("is", IS), ("oos", OOS)):
+            r[label] = slim(S.metrics(O.simulate(spec, days, spy, vix, span)))
+        rows.append(r)
+    spy_rows = {label: slim(S.metrics(O.spy_hold(days, spy, span))) for label, span in (("is", IS), ("oos", OOS))}
+    ok = [r for r in rows if r["is"]["trades"] >= 20 and r["is"]["sharpe"] is not None]
+    ok.sort(key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"]), reverse=True)
+    return rows, spy_rows, ok
+
+
+def model_check(days, spy, vix):
+    """Model price / market mid for SPY options 25–50 days out within ±8% of spot, and the real half-spreads."""
+    today = date.today()
+    s, atm = spy[days[-1]], 0.95 * vix[days[-1]] / 100
+    snaps = A.option_snapshots("SPY", expiration_date_gte=(today + timedelta(days=25)).isoformat(),
+                               expiration_date_lte=(today + timedelta(days=50)).isoformat())
+    diffs = []
+    for sym, sn in snaps.items():
+        m = re.match(r"SPY(\d{6})([CP])(\d{8})", sym)
+        q = sn.get("latestQuote") or {}
+        if not m or not q.get("ap") or not q.get("bp"):
+            continue
+        exp = datetime.strptime(m.group(1), "%y%m%d").date()
+        k, kind = int(m.group(3)) / 1000, "call" if m.group(2) == "C" else "put"
+        if abs(k / s - 1) > 0.08:
+            continue
+        mid = (q["ap"] + q["bp"]) / 2
+        if mid > 0.2:
+            mod = O.price(kind, s, k, (exp - today).days / 365, atm)
+            diffs.append({"ratio": mod / mid, "kind": kind, "k": k, "exp": exp.isoformat(), "mid": mid, "model": mod,
+                          "half_spread": (q["ap"] - q["bp"]) / 2 / mid})
+    if not diffs:
+        return None
+    rs = sorted(d["ratio"] for d in diffs)
+    hs = sorted(d["half_spread"] for d in diffs)
+    return {"n": len(diffs), "ratio_median": rs[len(rs) // 2], "ratio_p10": rs[len(rs) // 10],
+            "ratio_p90": rs[9 * len(rs) // 10], "half_spread_median": hs[len(hs) // 2],
+            "sample": sorted(diffs, key=lambda d: (d["exp"], d["kind"], d["k"]))[::max(1, len(diffs) // 8)][:8]}
+
+
+def main():
+    t0 = time.time()
+    days, spy, vix = load_data()
+    print(f"SPY + VIX daily: {len(days)} sessions {days[0]} → {days[-1]} | {time.time()-t0:.0f}s", flush=True)
+    rows, spy_rows, ok = run_all(days, spy, vix)
+    for r in rows:
+        print("RESULT " + json.dumps(r, default=str))
+        i, o = r["is"], r["oos"]
+        print(f"== {r['method']:17s} IS {i['total_return']*100:+7.1f}% S {i['sharpe'] or 0:5.2f} DD {i['max_drawdown']*100:6.1f}% "
+              f"n {i['trades']:3d} win {(i['win_rate'] or 0)*100:3.0f}% | OOS {o['total_return']*100:+7.1f}% "
+              f"S {o['sharpe'] or 0:5.2f} DD {o['max_drawdown']*100:6.1f}% n {o['trades']:3d}", flush=True)
+    for label, m in spy_rows.items():
+        print(f"SPY buy&hold {label}: {m['total_return']*100:+.1f}% Sharpe {m['sharpe']:.2f} DD {m['max_drawdown']*100:.1f}%")
+    for r in ok[:5]:
+        print(f"RANK {r['method']}: IS {r['is']['total_return']*100:+.1f}% S{r['is']['sharpe']:.2f} | OOS "
+              f"{r['oos']['total_return']*100:+.1f}% S{r['oos']['sharpe'] or 0:.2f}")
+    try:
+        c = model_check(days, spy, vix)
+        if c:
+            print(f"MODEL CHECK vs {c['n']} real SPY quotes (25–50 days, ±8%): model/market median {c['ratio_median']:.2f} "
+                  f"(10–90%: {c['ratio_p10']:.2f}–{c['ratio_p90']:.2f}) | real half-spread median "
+                  f"{c['half_spread_median']*100:.1f}% of mid (model: max($0.01, 1.5%))", flush=True)
+            for d in c["sample"]:
+                print(f"   {d['kind']:4s} {d['k']:.0f} {d['exp']} market {d['mid']:.2f} model {d['model']:.2f}")
+        else:
+            print("MODEL CHECK: no usable quotes")
+    except Exception as e:
+        print(f"MODEL CHECK failed: {e}")
+    print(f"done in {time.time()-t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

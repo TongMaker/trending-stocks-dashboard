@@ -74,6 +74,31 @@ def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str 
             return out
 
 
+def option_contracts(underlying: str, **params) -> list[dict]:
+    """Option contracts (trading API, paper) for an underlying, following pagination."""
+    out, token = [], None
+    for _ in range(20):
+        j = trade("GET", "/v2/options/contracts", underlying_symbols=underlying, limit=1000, page_token=token, **params)
+        out += j.get("option_contracts") or []
+        token = j.get("next_page_token")
+        if not token:
+            break
+    return out
+
+
+def option_snapshots(underlying: str, feed: str = "indicative", **params) -> dict:
+    """{OCC symbol: snapshot (latestQuote, latestTrade, greeks, impliedVolatility)} for an underlying's chain."""
+    out, token = {}, None
+    for _ in range(20):
+        j = call("GET", DATA + f"/v1beta1/options/snapshots/{underlying}" + _q({"feed": feed, "limit": 1000,
+                                                                              "page_token": token, **params}))
+        out.update(j.get("snapshots") or {})
+        token = j.get("next_page_token")
+        if not token:
+            break
+    return out
+
+
 def news(symbols, start: str, end: str, limit: int = 50, max_pages: int = 20) -> list[dict]:
     """Alpaca/Benzinga news items (headline, created_at, symbols) for `symbols` between start and end, oldest first."""
     out, token = [], None
