@@ -88,6 +88,9 @@ EARN_RE = re.compile(r"\bQ[1-4]\b.{0,60}\b(EPS|Earnings|Results|Sales|Revenue)\b
                      r"\b(Reports|Posts|Announces)\b.{0,40}\b(Quarter|Q[1-4])\b", re.I)
 
 
+MISSES: list | None = []          # research diagnostics: windows where no earnings headline matched
+
+
 def news_session(sym, around, bars):
     """The reaction session from the first earnings headline (Alpaca/Benzinga news) within ±6 days of `around`:
     released before 9:30 ET -> that day's session; after 16:00 (or on a holiday/weekend) -> the next session; during
@@ -95,9 +98,12 @@ def news_session(sym, around, bars):
     import alpaca_api as A
     a = datetime(around.year, around.month, around.day, tzinfo=timezone.utc) - timedelta(days=6)
     items = A.news([sym], a.strftime("%Y-%m-%dT%H:%M:%SZ"), (a + timedelta(days=12)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    for n in items:
-        if sym not in (n.get("symbols") or []) or not EARN_RE.search(n.get("headline") or ""):
-            continue
+    hits = [n for n in items if sym in (n.get("symbols") or []) and EARN_RE.search(n.get("headline") or "")]
+    if not hits and MISSES is not None and len(MISSES) < 40:
+        MISSES.append((sym, str(around), len(items), [n.get("headline", "")[:110] for n in items
+                                                      if re.search(r"earn|eps|quarter|q[1-4]|result|guidance",
+                                                                   n.get("headline", ""), re.I)][:4]))
+    for n in hits:
         t = datetime.fromisoformat(n["created_at"].replace("Z", "+00:00")).astimezone(S.ET)
         if dtime(9, 30) <= t.time() < dtime(16, 0) and t.weekday() < 5:
             continue                                   # released during the session: not a gap setup; keep looking
