@@ -1009,6 +1009,17 @@ IMPROVED: dict[str, dict] = {
     "mr": {"entry": "limit", "daily_trend": True, "rsi2_max": 5, "min_target_bps": 30},
     "ldm": {"daily_trend": True},   # best LDM variant in-sample (+0.60%), still -2.91% out-of-sample: not used live
 }
+# 20-method benchmark (research.py --bench, Dec 22 2026): the day's top-10 trending stocks (Day-trade picks from the
+# previous close), default settings, 3 bps per side. Ranked by in-sample Sharpe, the top 5 run live (trader.DEFAULT):
+#                         IS net (gross)       OOS net        note
+#   gapgo  gap and go     +2.53% (+3.11%)      -0.71%
+#   orb    ORB improved   +0.14% (+0.92%)      -0.52%
+#   ldm    late-day mom.  -0.93% (+3.74%)      -4.64%         loses in-sample after costs
+#   v3     VWAP pullback  -1.62% (-0.46%)      -1.28%         loses in-sample
+#   pdh    prior-day brk  -2.67% (+1.18%)      -2.48%         loses in-sample after costs
+# Only 2 of 20 were positive in-sample and none in both periods; on SPY/QQQ/IWM 2 of 20 in-sample, 1 in both (v3,
+# ~+0.1%). Fast methods (VWAP trend, MACD, EMA, Donchian, Keltner) are positive before costs but trade 2,000–3,700
+# times in 8 months, so the 6 bps round trip turns +3–8% gross into -16% to -39% net.
 # Noise-area momentum (research.py --nm, Dec 22 2026; SPY/QQQ, same split and costs): every one of 10 variants lost
 # in-sample (SPY -11.5% net / -2.4% gross; QQQ -3.2% / +5.5%), so none is adopted. QQQ was +6.0% out-of-sample,
 # but choosing on that would be choosing on the test data. Live ORB stays the rule-based best (IS +1.21%, OOS -0.19%).

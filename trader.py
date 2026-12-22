@@ -1,12 +1,17 @@
-"""One tick of the v3 short-term strategy on the Alpaca PAPER account, then a status snapshot -> bot.json.
+"""One tick of the intraday paper bot: up to five intraday methods side by side on the Alpaca PAPER account -> bot.json.
 
-Runs from the scheduled workflow (every ~10 min in market hours). It is stateless between runs: everything it
-needs (its own entries, stops, targets, exits) is read back from Alpaca orders tagged with client_order_id
-prefixes `mp3-` (entries) and `mp3x-<reason>-` (exits). Positions it did not open are shown but never touched.
+Runs every ~60 s from live.py. Stateless between runs: each method's entries, stops, targets and exits are read back
+from Alpaca orders tagged `mp3-<method>-<sym>-<ts>` (entries, bracket orders with a broker-side stop and target)
+and `mp3x-<reason>-<method>-<sym>-<ts>` (exits). Long and short. Positions it did not open are never touched, and a
+symbol is traded by one method at a time.
 
+Universe: the dashboard's trending stocks — the Day-trade picks list (picks.py, top 10 from the previous close; the
+same list the benchmark used), falling back to Alpaca's most-active screener.
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY,
-     BOT_ENABLED  ("false" pauses new entries; exits still run),
-     BOT_STRATEGY (v3 | orb | mr — which method trades live; default orb).
+     BOT_ENABLED   ("false" pauses new entries; exits still run),
+     BOT_STRATEGY  comma-separated intraday methods (strategy.METHODS keys; default: the benchmark's top 5),
+     INTRADAY_ALLOC share of account equity for the intraday bot (default 0.10), split evenly across the methods,
+     BOT_UNIVERSE  "picks" (default) or "active".
 """
 from __future__ import annotations
 
@@ -22,14 +27,15 @@ import alpaca_api as A
 import strategy as S
 
 TAG, XTAG = "mp3-", "mp3x-"
-METHOD_KEY = (os.environ.get("BOT_STRATEGY") or "orb").strip().lower()
-if METHOD_KEY not in S.LIVE_METHODS:
-    print(f"unknown BOT_STRATEGY {METHOD_KEY!r}; using orb")
-    METHOD_KEY = "orb"
-M = S.make(METHOD_KEY)          # improved settings from strategy.IMPROVED
-P = M.p
+DEFAULT = "gapgo,orb,ldm,v3,pdh"   # top 5 of the 20-method benchmark (research.py --bench, Dec 22 2026)
+KEYS = [k.strip() for k in (os.environ.get("BOT_STRATEGY") or DEFAULT).lower().split(",") if k.strip() in S.METHODS
+        and k.strip() != "v2"] or ["orb"]
+MS = {k: S.make(k) for k in KEYS}
+M, P = MS[KEYS[0]], MS[KEYS[0]].p          # backwards-compatible names (first method)
+ALLOC = float(os.environ.get("INTRADAY_ALLOC") or 0.10)
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
 UNIVERSE_N = 10
+FLATTEN_LAST = dtime(15, 55)               # nothing is carried into the closing auction
 ACTIONS: list[dict] = []
 
 
@@ -57,6 +63,16 @@ def f(x, d=None):
         return d
 
 
+def parse_cid(cid):
+    """mp3-<method>-<sym>-<ts> -> (method, sym); mp3x-<reason>-<method>-<sym>-<ts> -> (reason, method, sym)."""
+    parts = (cid or "").split("-")
+    if cid.startswith(XTAG):
+        return (parts[1], parts[2], parts[3]) if len(parts) >= 5 else (parts[1], None, parts[2] if len(parts) > 2 else None)
+    if cid.startswith(TAG):
+        return (parts[1], parts[2]) if len(parts) >= 4 and parts[1] in S.METHODS else ("v3", parts[1])
+    return None
+
+
 # ---------------------------------------------------------------- broker helpers
 def open_orders():
     return A.trade("GET", "/v2/orders", status="open", nested="true", limit=500) or []
@@ -82,28 +98,33 @@ def cancel_for(sym):
     return False
 
 
-def exit_position(pos, reason):
+def exit_position(pos, method, reason):
     sym, qty = pos["symbol"], int(abs(f(pos["qty"], 0)))
-    if qty <= 0 or pos.get("side") == "short":
+    if qty <= 0:
         return
+    side = "buy" if (pos.get("side") == "short" or f(pos["qty"], 0) < 0) else "sell"
     if not cancel_for(sym):
         act("error", f"{sym}: could not cancel bracket orders before {reason} exit")
         return
-    A.trade("POST", "/v2/orders", {"symbol": sym, "qty": str(qty), "side": "sell", "type": "market",
-                                   "time_in_force": "day", "client_order_id": f"{XTAG}{reason}-{sym}-{int(time.time())}"})
-    act("exit", f"SELL {qty} {sym} at market ({reason} exit)", sym=sym, reason=reason)
+    A.trade("POST", "/v2/orders", {"symbol": sym, "qty": str(qty), "side": side, "type": "market", "time_in_force": "day",
+                                   "client_order_id": f"{XTAG}{reason}-{method}-{sym}-{int(time.time())}"})
+    act("exit", f"{method.upper()}: {'COVER' if side == 'buy' else 'SELL'} {qty} {sym} at market ({reason} exit)",
+        sym=sym, reason=reason, method=method)
 
 
 # ---------------------------------------------------------------- trade history
 def round_trips(orders):
-    """Rebuild closed bot trades from tagged orders (entries = bracket parents; exits = filled leg or mp3x- order)."""
+    """Closed bot trades from tagged orders (entry = bracket parent; exit = its filled leg or an mp3x- order)."""
     orders = sorted(orders, key=lambda o: o.get("filled_at") or o.get("created_at") or "")
     xs = [o for o in orders if (o.get("client_order_id") or "").startswith(XTAG) and o.get("status") == "filled"]
     used, trips, open_entries = set(), [], {}
     for o in orders:
-        if not (o.get("client_order_id") or "").startswith(TAG) or f(o.get("filled_qty"), 0) <= 0:
+        cid = o.get("client_order_id") or ""
+        if not cid.startswith(TAG) or f(o.get("filled_qty"), 0) <= 0:
             continue
+        method, _ = parse_cid(cid)
         sym, entry, qty, t0 = o["symbol"], f(o["filled_avg_price"]), f(o["filled_qty"]), o["filled_at"]
+        side = "long" if o["side"] == "buy" else "short"
         legs = o.get("legs") or []
         stop = next((f(l.get("stop_price")) for l in legs if l.get("type") in ("stop", "stop_limit")), None)
         target = next((f(l.get("limit_price")) for l in legs if l.get("type") == "limit"), None)
@@ -111,17 +132,20 @@ def round_trips(orders):
         if leg:
             px, t1, why = f(leg["filled_avg_price"]), leg["filled_at"], "target" if leg["type"] == "limit" else "stop"
         else:
-            x = next((x for x in xs if x["symbol"] == sym and x["id"] not in used and (x["filled_at"] or "") >= t0), None)
+            x = next((x for x in xs if x["symbol"] == sym and x["id"] not in used and (x["filled_at"] or "") >= t0
+                      and x["side"] != o["side"]), None)
             if not x:
-                open_entries[sym] = {"t0": t0, "entry": entry, "stop": stop, "target": target}
+                open_entries[sym] = {"t0": t0, "entry": entry, "stop": stop, "target": target, "method": method,
+                                     "side": side, "qty": qty}
                 continue
             used.add(x["id"])
-            px, t1, why = f(x["filled_avg_price"]), x["filled_at"], x["client_order_id"].split("-")[1]
-        parts = o["client_order_id"].split("-")
-        method = parts[1] if len(parts) > 3 and parts[1] in S.METHODS else "v3"
-        trips.append({"sym": sym, "method": method, "t0": t0, "t1": t1, "entry": entry, "exit": px, "qty": qty, "stop": stop,
-                      "target": target, "pnl": (px - entry) * qty, "pct": (px / entry - 1) * 100,
-                      "r": (px - entry) / (entry - stop) if stop and entry > stop else None, "reason": why})
+            px, t1, why = f(x["filled_avg_price"]), x["filled_at"], parse_cid(x["client_order_id"])[0]
+        sgn = 1 if side == "long" else -1
+        risk = abs(entry - stop) if stop else None
+        trips.append({"sym": sym, "method": method, "side": side, "t0": t0, "t1": t1, "entry": entry, "exit": px,
+                      "qty": qty, "stop": stop, "target": target, "pnl": sgn * (px - entry) * qty,
+                      "pct": sgn * (px / entry - 1) * 100, "r": sgn * (px - entry) / risk if risk else None,
+                      "reason": why})
     trips.sort(key=lambda t: t["t1"], reverse=True)
     return trips, open_entries
 
@@ -138,115 +162,166 @@ def trade_stats(trips):
             "worst": min(t["pnl"] for t in trips)}
 
 
-# ---------------------------------------------------------------- the tick
-def scan_and_trade(clock, account, positions, orders, enabled):
-    """Evaluate the universe on completed 5-minute bars; place bracket entries for fresh signals."""
-    now = now_utc()
-    now_et = now.astimezone(S.ET)
-    trips, open_entries = round_trips(orders)
-    today = now_et.date().isoformat()
-    entries_today, cooldown = {}, {}
-    for o in orders:
-        cid = o.get("client_order_id") or ""
-        if cid.startswith(TAG) and (o.get("filled_at") or "") and ts(o["filled_at"]).astimezone(S.ET).date().isoformat() == today:
-            entries_today[o["symbol"]] = entries_today.get(o["symbol"], 0) + 1
-    for t in trips:
-        if t["reason"] == "stop":
-            until = ts(t["t1"]) + timedelta(minutes=P.cooldown_min)
-            if until > now:
-                cooldown[t["sym"]] = until
+# ---------------------------------------------------------------- market data
+def universe():
+    if (os.environ.get("BOT_UNIVERSE") or "picks").strip().lower() == "picks" and os.path.exists("picks.json"):
+        try:
+            with open("picks.json") as fh:              # the day-trade picks (picks.py, previous close)
+                top = [r["sym"] for r in json.load(fh)["periods"]["day"]["top"][:UNIVERSE_N]]
+            if top:
+                return top, "Day-trade picks (top 10, previous close)"
+        except Exception as e:
+            act("error", f"picks.json unreadable: {e}")
+    return A.most_active(50), "most active by volume"
 
-    universe = A.most_active(50)
-    if os.environ.get("BOT_UNIVERSE", "").strip().lower() == "picks" and os.path.exists("picks.json"):
-        with open("picks.json") as fh:          # the day-trade picks list (picks.py, previous close)
-            universe = [r["sym"] for r in json.load(fh)["periods"]["day"]["top"][:UNIVERSE_N]] or universe
+
+def load_series(symbols, now):
     start = (now - timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    raw = A.bars(universe + ["SPY"], "5Min", start)
-    series = {}
+    raw = A.bars(sorted(set(symbols) | {"SPY"}), "5Min", start)
+    out = {}
     for s, rows in raw.items():
         bars = [b for b in S.to_bars(rows, 5) if b["end"] <= now]  # completed bars only
-        if len(bars) > P.warmup_bars:
-            series[s] = S.add_indicators(bars)
-    spy = series.pop("SPY", None)
-    picked = [s for s in universe if s in series and series[s][-1]["c"] >= MIN_PRICE][:UNIVERSE_N]
+        if len(bars) > 60:
+            out[s] = S.add_indicators(bars)
+    return out
 
+
+# ---------------------------------------------------------------- the tick
+def manage_positions(positions, open_entries, series, now):
+    """Per method: end-of-day flatten, overnight cleanup, time stop and the method's own signal exit."""
+    now_et = now.astimezone(S.ET)
+    for p in positions:
+        e = open_entries.get(p["symbol"])
+        if not e:
+            continue                                   # not opened by this bot: never touched
+        k = e["method"]
+        Mk = (MS.get(k) or S.make(k)) if k in S.METHODS else None
+        t0 = ts(e["t0"])
+        flat = min(Mk.p.flatten_at, FLATTEN_LAST) if Mk else FLATTEN_LAST
+        if t0.astimezone(S.ET).date() < now_et.date():
+            exit_position(p, k, "overnight")
+        elif now_et.time() >= flat:
+            exit_position(p, k, "eod")
+        elif Mk:
+            bars = series.get(p["symbol"])
+            if not bars:
+                continue
+            b = bars[-1]
+            if b["end"].time() >= flat:
+                continue
+            why = Mk.exit_signal(b, {"t0": t0.astimezone(S.ET), "side": e["side"]})
+            if why and why != "eod":
+                exit_position(p, k, why)
+
+
+def scan_and_trade(clock, account, positions, orders, enabled, series, picked, now):
+    """Evaluate each method on the last completed 5-minute bar of each trending stock; place bracket entries."""
+    now_et = now.astimezone(S.ET)
+    trips, open_entries = round_trips(orders)
+    today = now_et.date()
+    entries_today, last_entry, cooldown = {}, {}, {}
+    for o in orders:
+        cid = o.get("client_order_id") or ""
+        if not cid.startswith(TAG):
+            continue
+        k, sym = parse_cid(cid)
+        t = ts(o.get("submitted_at") or o.get("created_at"))
+        if t and t.astimezone(S.ET).date() == today:
+            last_entry[(k, sym)] = max(last_entry.get((k, sym), t), t)
+            if f(o.get("filled_qty"), 0) > 0:
+                entries_today[(k, sym)] = entries_today.get((k, sym), 0) + 1
+    for t in trips:
+        if t["reason"] == "stop" and t["method"] in MS:
+            until = ts(t["t1"]) + timedelta(minutes=(MS.get(t["method"]) or M).p.cooldown_min)
+            if until > now:
+                cooldown[(t["method"], t["sym"])] = until
+    spy = series.get("SPY")
     held = {p["symbol"] for p in positions}
     busy = {o["symbol"] for o in open_orders()}
-    bot_positions = [p for p in positions if p["symbol"] in open_entries]
-    alloc = float(os.environ.get("INTRADAY_ALLOC") or 0.10)   # the daily methods use the rest
-    equity, cash = f(account["equity"]) * alloc, f(account["cash"]) * alloc
-    full_eq = f(account["equity"])   # daily-loss check on the whole account, not the allocation
+    full_eq = f(account["equity"])
     day_pl = full_eq / f(account["last_equity"], full_eq) - 1 if f(account.get("last_equity")) else 0.0
-    halted = day_pl <= P.daily_loss_halt
+    sleeve = full_eq * ALLOC / len(KEYS)
     t_et = now_et.time()
     scanner = []
-    slots = P.max_positions - len(bot_positions)
     for s in picked:
         bars = series[s]
         b = bars[-1]
-        fresh = (now - b["end"]) <= timedelta(minutes=11)
-        sig_bar, ok, why = None, False, "no recent bar"
-        for cand in reversed(bars[-2:]):                 # runs are ~10 min apart: look at the last two bars
-            if now - cand["end"] > timedelta(minutes=11):
-                continue
-            ok, why = M.check(cand, S.spy_bar_at(spy, cand["end"]))
-            if ok:
-                sig_bar = cand
-                break
         row = {"sym": s, "price": b["c"], "day_pct": (b["c"] / b["prev_close"] - 1) * 100 if b["prev_close"] else None,
                "vs_vwap": (b["c"] / b["vwap"] - 1) * 100, "trend": b["ema9"] > b["ema21"], "rsi": b["rsi"],
-               "atr_pct": b["atr"] / b["c"] * 100 if b["atr"] else None, "signal": ok, "note": why, "action": ""}
+               "atr_pct": b["atr"] / b["c"] * 100 if b["atr"] else None, "signal": False, "note": "", "action": ""}
         scanner.append(row)
-        if not ok:
+        if now - b["end"] > timedelta(minutes=6):
+            row["note"] = "no recent bar"
             continue
-        reason = None
-        if not clock.get("is_open"):
-            reason = "market closed"
-        elif not enabled:
-            reason = "bot disabled (BOT_ENABLED=false)"
-        elif halted:
-            reason = f"daily loss limit hit ({day_pl*100:.1f}%)"
-        elif not (P.entry_start <= t_et <= P.entry_end):
-            reason = "outside entry window"
-        elif s in held or s in busy:
-            reason = "already in position / order pending"
-        elif slots <= 0:
-            reason = f"max {P.max_positions} positions"
-        elif entries_today.get(s, 0) >= P.max_entries_per_day:
-            reason = "max entries today"
-        elif s in cooldown:
-            reason = "cooldown after stop"
-        if reason:
-            row["action"] = "skipped: " + reason
-            continue
-        limit = M.limit_price(sig_bar)
-        price = limit if limit is not None else A.latest_trade(s)
-        stop, target = M.levels(price, sig_bar)
-        if limit is None and (price > sig_bar["c"] + 0.25 * sig_bar["atr"] or price < sig_bar["c"] - 0.5 * sig_bar["atr"]):
-            row["action"] = "skipped: price moved away from signal"
-            continue
-        qty = M.size(equity, min(cash, f(account.get("buying_power"), cash)), price, stop)
-        if qty <= 0:
-            row["action"] = "skipped: size rounds to 0"
-            continue
-        cid = f"{TAG}{M.key}-{s}-{int(time.time())}"
-        order = {"symbol": s, "qty": str(qty), "side": "buy", "type": "market", "time_in_force": "gtc",
-                 "order_class": "bracket", "client_order_id": cid,
-                 "take_profit": {"limit_price": f"{target:.2f}"}, "stop_loss": {"stop_price": f"{stop:.2f}"}}
-        if limit is not None:
-            order.update(type="limit", limit_price=f"{limit:.2f}")
-        A.trade("POST", "/v2/orders", order)
-        slots -= 1
-        held.add(s)
-        kind = f"limit {limit:.2f}" if limit is not None else "market"
-        row["action"] = f"BUY {qty} ({kind}) · stop {stop:.2f} · target {target:.2f}"
-        act("entry", f"BUY {qty} {s} {kind} ~{price:.2f} (stop {stop:.2f}, target {target:.2f}, risk ${qty*(price-stop):,.0f})",
-            sym=s)
-    return scanner, halted, day_pl
+        notes = []
+        for k, Mk in MS.items():
+            Mk.spy = spy
+            if k == "nm":
+                Mk.cfg["syms"] = list(picked)
+            side = Mk.decide(b, s)
+            if not side:
+                notes.append(f"{k}: {Mk.check(b, S.spy_bar_at(spy, b['end']))[1]}")
+                continue
+            row["signal"] = True
+            p, mine = Mk.p, [e for e in open_entries.values() if e["method"] == k]
+            reason = None
+            if not clock.get("is_open"):
+                reason = "market closed"
+            elif not enabled:
+                reason = "bot disabled (BOT_ENABLED=false)"
+            elif day_pl <= p.daily_loss_halt:
+                reason = f"daily loss limit hit ({day_pl*100:.1f}%)"
+            elif not (p.entry_start <= b["end"].time() <= Mk.window_end()):
+                reason = "outside entry window"
+            elif t_et >= min(p.flatten_at, FLATTEN_LAST):
+                reason = "too close to the flatten time"
+            elif s in held or s in busy:
+                reason = "already in position / order pending"
+            elif len(mine) >= p.max_positions:
+                reason = f"max {p.max_positions} positions"
+            elif entries_today.get((k, s), 0) >= p.max_entries_per_day:
+                reason = "max entries today"
+            elif (k, s) in cooldown:
+                reason = "cooldown after stop"
+            elif last_entry.get((k, s)) and last_entry[(k, s)] >= b["end"]:
+                reason = "already acted on this bar"
+            if reason:
+                row["action"] = (row["action"] + "; " if row["action"] else "") + f"{k}: skipped: {reason}"
+                continue
+            kind, trig = Mk.order(b, side)
+            price = trig if trig is not None else A.latest_trade(s)
+            stop, target = Mk.levels_side(price, b, side)
+            if kind == "market" and abs(price - b["c"]) > 0.5 * b["atr"]:
+                row["action"] = f"{k}: skipped: price moved away from signal"
+                continue
+            used = sum(e["qty"] * e["entry"] for e in mine)
+            qty = Mk.size(sleeve, min(max(0.0, sleeve - used), f(account.get("buying_power"), sleeve)), price, stop)
+            if qty <= 0:
+                row["action"] = f"{k}: skipped: size rounds to 0"
+                continue
+            if side == "short" and not (stop > price > target) or side == "long" and not (stop < price < target):
+                row["action"] = f"{k}: skipped: levels inverted"
+                continue
+            order = {"symbol": s, "qty": str(qty), "side": "buy" if side == "long" else "sell", "type": kind,
+                     "time_in_force": "day", "order_class": "bracket", "client_order_id": f"{TAG}{k}-{s}-{int(time.time())}",
+                     "take_profit": {"limit_price": f"{target:.2f}"}, "stop_loss": {"stop_price": f"{stop:.2f}"}}
+            if kind == "limit":
+                order["limit_price"] = f"{trig:.2f}"
+            elif kind == "stop":
+                order["stop_price"] = f"{trig:.2f}"
+            A.trade("POST", "/v2/orders", order)
+            held.add(s)
+            what = f"{'BUY' if side == 'long' else 'SHORT'} {qty} ({kind}{f' {trig:.2f}' if trig else ''})"
+            row["action"] = f"{k}: {what} · stop {stop:.2f} · target {target:.2f}"
+            act("entry", f"{k.upper()}: {what.replace(' (', f' {s} (', 1)} ~{price:.2f} (stop {stop:.2f}, target "
+                f"{target:.2f}, risk ${qty*abs(price-stop):,.0f})", sym=s, method=k, side=side)
+            break                                      # one method per symbol
+        row["note"] = "signal" if row["signal"] else " · ".join(notes)[:160]
+    return scanner, day_pl <= min(m.p.daily_loss_halt for m in MS.values()), day_pl
 
 
 def cancel_stale_entries(max_age_min=10):
-    """Limit entries that did not fill within ~one bar are cancelled (the backtest gives them one bar too)."""
+    """Limit/stop entries that did not fill within ~two bars are cancelled."""
     now = now_utc()
     for o in open_orders():
         if ((o.get("client_order_id") or "").startswith(TAG) and f(o.get("filled_qty"), 0) == 0
@@ -254,38 +329,10 @@ def cancel_stale_entries(max_age_min=10):
                 and now - ts(o.get("submitted_at") or o.get("created_at")) > timedelta(minutes=max_age_min)):
             try:
                 A.trade("DELETE", f"/v2/orders/{o['id']}")
-                act("cancel", f"cancelled unfilled {o['symbol']} limit entry", sym=o["symbol"])
+                act("cancel", f"cancelled unfilled {o['symbol']} entry", sym=o["symbol"])
             except A.AlpacaError as e:
                 if e.status not in (404, 422):
                     raise
-
-
-def manage_positions(clock, positions, orders):
-    """Time stop (60 min), end-of-day flatten, and cleanup of bot positions carried overnight."""
-    now = now_utc()
-    now_et = now.astimezone(S.ET)
-    _, open_entries = round_trips(orders)
-    for p in positions:
-        e = open_entries.get(p["symbol"])
-        if not e:
-            continue  # not opened by this bot: never touched
-        t0 = ts(e["t0"])
-        if now_et.time() >= P.flatten_at:
-            exit_position(p, "eod")
-        elif t0.astimezone(S.ET).date() < now_et.date():
-            exit_position(p, "overnight")
-        elif P.time_stop_min and now - t0 >= timedelta(minutes=P.time_stop_min):
-            exit_position(p, "time")
-        else:
-            try:
-                rows = A.bars([p["symbol"]], "5Min", (now - timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-                bars = [b for b in S.to_bars(rows.get(p["symbol"], []), 5) if b["end"] <= now]
-                if len(bars) > 30:
-                    b = S.add_indicators(bars)[-1]
-                    if M.exit_signal(b, {"t0": t0.astimezone(S.ET)}) == "signal":
-                        exit_position(p, "signal")
-            except Exception as e:
-                act("error", f"{p['symbol']}: exit check failed: {e}")
 
 
 def history(period, timeframe, **kw):
@@ -299,26 +346,37 @@ def history(period, timeframe, **kw):
 
 def main():
     enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
-    out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": M.name,
-           "method": M.key, "settings": M.describe(), "alloc": float(os.environ.get("INTRADAY_ALLOC") or 0.10),
-           "params": {"risk_pct": P.risk_pct, "max_positions": P.max_positions, "rr": P.rr if M.key != "mr" else None,
+    names = [MS[k].name.split(" · ")[0] for k in KEYS]
+    out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": " + ".join(names),
+           "method": ",".join(KEYS), "settings": {k: MS[k].describe() for k in KEYS}, "alloc": ALLOC,
+           "methods": [{"key": k, "name": MS[k].name, "alloc": ALLOC / len(KEYS),
+                        "window": f"{MS[k].p.entry_start:%H:%M}–{MS[k].window_end():%H:%M} ET"} for k in KEYS],
+           "params": {"risk_pct": P.risk_pct, "max_positions": sum(MS[k].p.max_positions for k in KEYS), "rr": None,
                       "time_stop_min": P.time_stop_min, "daily_loss_halt": P.daily_loss_halt,
-                      "entry_window": f"{P.entry_start:%H:%M}–{(dtime(12, 0) if M.key == 'orb' else P.entry_end):%H:%M} ET",
-                      "flatten_at": f"{P.flatten_at:%H:%M} ET"}}
+                      "entry_window": " / ".join(f"{k.upper()} {MS[k].p.entry_start:%H:%M}–{MS[k].window_end():%H:%M}"
+                                                 for k in KEYS),
+                      "flatten_at": f"{min(min(MS[k].p.flatten_at for k in KEYS), FLATTEN_LAST):%H:%M} ET"}}
     try:
+        now = now_utc()
         clock = A.trade("GET", "/v2/clock")
         out["market_open"] = bool(clock.get("is_open"))
         orders = recent_orders()
         positions = A.trade("GET", "/v2/positions") or []
+        univ, out["universe_source"] = universe()
+        _, open_entries = round_trips(orders)
+        series = load_series(list(univ) + list(open_entries), now)
+        picked = [s for s in univ if s in series and series[s][-1]["c"] >= MIN_PRICE][:UNIVERSE_N]
+        out["universe"] = picked
         if clock.get("is_open"):
             cancel_stale_entries()
-            manage_positions(clock, positions, orders)
+            manage_positions(positions, open_entries, series, now)
             positions = A.trade("GET", "/v2/positions") or []
             orders = recent_orders()
         account = A.trade("GET", "/v2/account")
         try:
-            out["scanner"], halted, day_pl = scan_and_trade(clock, account, positions, orders, enabled)
+            out["scanner"], halted, day_pl = scan_and_trade(clock, account, positions, orders, enabled, series, picked, now)
         except Exception as e:  # scanning problems must not hide the account snapshot
+            traceback.print_exc()
             act("error", f"scan failed: {e}")
             out["scanner"], halted, day_pl = [], False, 0.0
         orders = recent_orders()
@@ -330,13 +388,15 @@ def main():
             for l in [o] + (o.get("legs") or []):
                 if l.get("type") in ("stop", "stop_limit"):
                     legs.setdefault(l["symbol"], {})["stop"] = f(l.get("stop_price"))
-                elif l.get("type") == "limit" and l.get("side") == "sell":
+                elif l.get("type") == "limit":
                     legs.setdefault(l["symbol"], {})["target"] = f(l.get("limit_price"))
         out["positions"] = [{
             "sym": p["symbol"], "qty": f(p["qty"]), "entry": f(p["avg_entry_price"]), "price": f(p["current_price"]),
             "upl": f(p["unrealized_pl"]), "upl_pct": f(p["unrealized_plpc"], 0) * 100,
             "stop": legs.get(p["symbol"], {}).get("stop"), "target": legs.get(p["symbol"], {}).get("target"),
-            "t0": (open_entries.get(p["symbol"]) or {}).get("t0"), "managed": p["symbol"] in open_entries}
+            "t0": (open_entries.get(p["symbol"]) or {}).get("t0"), "managed": p["symbol"] in open_entries,
+            "method": (open_entries.get(p["symbol"]) or {}).get("method"),
+            "side": "short" if f(p["qty"], 0) < 0 or p.get("side") == "short" else "long"}
             for p in positions]
         eq, last_eq = f(account["equity"]), f(account.get("last_equity"))
         out["account"] = {"equity": eq, "last_equity": last_eq, "cash": f(account["cash"]),
@@ -344,6 +404,9 @@ def main():
                           "day_pl_pct": (eq / last_eq - 1) * 100 if last_eq else None}
         out["trades"] = trips[:60]
         out["stats"] = trade_stats(trips)
+        for m in out["methods"]:
+            m["stats"] = trade_stats([t for t in trips if t["method"] == m["key"]])
+            m["open"] = sum(1 for e in open_entries.values() if e["method"] == m["key"])
         out["history"] = {"1D": history("1D", "5Min", intraday_reporting="market_hours"),
                           "3M": history("3M", "1D")}
         out["status"] = ("disabled" if not enabled else "halted" if halted

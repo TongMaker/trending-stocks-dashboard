@@ -1,7 +1,8 @@
 """Backtest every method over the last year with the full cost model -> backtest.json.
 
-Universe: a fixed basket of liquid large caps (not today's most-active list, which would bias the test toward
-stocks that already moved). Bars: 5-minute IEX bars, regular session. Benchmark: SPY buy-and-hold with the
+Intraday universe: the trending stocks the live bot trades — each day's top-10 Day-trade picks (picks.py), known
+at the previous close, so there is no look-ahead (today's most-active list would bias the test toward stocks that
+already moved). Bars: 5-minute IEX bars, regular session. Benchmark: SPY buy-and-hold with the
 same costs. Each method starts with the same capital and runs independently.
 
   python backtest.py            # always recompute
@@ -22,7 +23,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 8  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 9  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -52,34 +53,47 @@ def pack(key, name, res, live=False, **extra):
                        for t in res["trades"][-12:]]}
 
 
-def run(live_key="orb"):
+def run(live_keys=("orb",)):
+    """The live intraday methods on the trending stocks (day picks, top 10, previous close), full costs."""
+    import picks as P
+    import swing as W
     t0 = time.time()
     now = datetime.now(timezone.utc)
-    start = (now - timedelta(days=DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    raw = A.bars(BASKET + ["SPY"], "5Min", start)
-    print(f"fetched {sum(len(v) for v in raw.values()):,} bars in {time.time()-t0:.0f}s")
-    series = {s: S.add_indicators(S.to_bars(r, 5)) for s, r in raw.items()}
+    start = now - timedelta(days=DAYS)
+    rawd = A.bars(sorted(set(P.UNIVERSE) | {"SPY"}), "1Day", (start - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  adjustment="all")
+    daily = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in rawd.items()}
+    prep = P.prepare(daily, P.UNIVERSE)
+    trending = P.allowed_by_day(prep, sorted(b["d"] for b in daily["SPY"]), "day", 10)
+    ever = sorted({s for d, v in trending.items() if d >= start.date() for s in v})
+    raw = A.bars(ever + ["SPY"], "5Min", start.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    print(f"fetched {sum(len(v) for v in raw.values()):,} bars for {len(ever)} trending stocks in {time.time()-t0:.0f}s")
+    series = {}
+    for s_ in list(raw):
+        series[s_] = S.add_indicators(S.to_bars(raw.pop(s_), 5))
     spy = series.pop("SPY", None)
     from datetime import date
     split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
+
+    def mk(key, improved=True):
+        m = S.make(key, spy, improved=improved)
+        m.allowed = trending
+        return m
     out = []
-    for key in ("v3", "orb", "mr", "ldm", "v2"):
-        improved = key in S.IMPROVED and S.IMPROVED[key]
-        strat = S.make(key, spy) if improved else S.METHODS[key](spy)
-        res = S.simulate(series, strat, CAPITAL)
-        extra = {}
+    for key in live_keys:
+        improved = bool(S.IMPROVED.get(key))
+        res = S.simulate(series, mk(key), CAPITAL)
+        extra = {"split": {k: {"improved" if improved else "base": slim(S.metrics(S.simulate(series, mk(key), CAPITAL, days=d)))}
+                           for k, d in split.items()}}
         if improved:
-            base = S.METHODS[key](spy)
-            extra = {"variant": S.IMPROVED_LABEL.get(key, ""), "cfg": S.IMPROVED[key],
-                     "base": S.metrics(S.simulate(series, base, CAPITAL)),
-                     "split": {k: {"base": slim(S.metrics(S.simulate(series, S.METHODS[key](spy), CAPITAL, days=d))),
-                                   "improved": slim(S.metrics(S.simulate(series, S.make(key, spy), CAPITAL, days=d)))}
-                               for k, d in split.items()}}
-        out.append(pack(key, strat.name + (" (improved)" if improved else ""), res, live=key == live_key, **extra))
+            extra.update(variant=S.IMPROVED_LABEL.get(key, ""), cfg=S.IMPROVED[key],
+                         base=S.metrics(S.simulate(series, mk(key, False), CAPITAL)))
+            for k, d in split.items():
+                extra["split"][k]["base"] = slim(S.metrics(S.simulate(series, mk(key, False), CAPITAL, days=d)))
+        out.append(pack(key, S.METHODS[key].name + (" (improved)" if improved else ""), res, live=True, **extra))
         m = out[-1]["metrics"]
         print(f"{out[-1]['name']}: {m['trades']} trades, net {m['total_return']*100:+.2f}% (gross {m['gross_return']*100:+.2f}%, "
-              f"costs ${m['cost_total']:,.0f}), PF {m['profit_factor']}, maxDD {m['max_drawdown']*100:.2f}%"
-              + (f" | original rules net {extra['base']['total_return']*100:+.2f}%" if extra else ""))
+              f"costs ${m['cost_total']:,.0f}), PF {m['profit_factor']}, maxDD {m['max_drawdown']*100:.2f}%")
     if spy:
         for i, b in enumerate(spy):
             b["last_of_day"] = i == len(spy) - 1 or spy[i + 1]["day"] != b["day"]
@@ -89,7 +103,7 @@ def run(live_key="orb"):
     days = sorted({b["day"] for bars in series.values() for b in bars})
     print(f"backtest done in {time.time()-t0:.0f}s")
     return {"version": VERSION, "as_of": now.isoformat(timespec="seconds"), "min_trades": 30,
-            "as_of_day": now.astimezone(S.ET).date().isoformat(), "universe": BASKET, "capital": CAPITAL,
+            "as_of_day": now.astimezone(S.ET).date().isoformat(), "universe": ever, "universe_rule": "trending: day picks top 10 (previous close)", "capital": CAPITAL,
             "timeframe": "5Min", "feed": "IEX", "costs": S.Costs().describe(), "split": S.SPLIT,
             "window": {"start": days[0].isoformat() if days else None, "end": days[-1].isoformat() if days else None,
                        "sessions": len(days)}, "strategies": out}
@@ -181,14 +195,15 @@ def cached():
 
 
 if __name__ == "__main__":
-    live = (os.environ.get("BOT_STRATEGY") or "orb").strip().lower()
+    import trader as T
+    live = T.KEYS
     bt = cached() if "--if-stale" in sys.argv else None
     if bt:
         print("reusing today's backtest from", bt["as_of"])
         for s in bt["strategies"]:
-            s["live"] = s["key"] == live
+            s["live"] = s["key"] in live
     else:
-        bt = run(live if live in S.LIVE_METHODS else "orb")
+        bt = run(live)
         try:
             bt["picks"] = run_picks()
         except Exception as e:

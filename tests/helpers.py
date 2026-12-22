@@ -96,14 +96,12 @@ class Broker:
                  filled_at=(when or self.now).isoformat().replace("+00:00", "Z"))
         q, s = float(o["qty"]), o["symbol"]
         p = self.pos.setdefault(s, {"qty": 0.0, "avg": px})
-        if o["side"] == "buy":
-            p["avg"] = (p["avg"] * p["qty"] + px * q) / (p["qty"] + q)
-            p["qty"] += q
-            self.cash -= px * q
-        else:
-            p["qty"] -= q
-            self.cash += px * q
-        if p["qty"] <= 0:
+        d = q if o["side"] == "buy" else -q                     # signed: shorts are negative quantities
+        if p["qty"] == 0 or (p["qty"] > 0) == (d > 0):          # opening or adding
+            p["avg"] = (p["avg"] * abs(p["qty"]) + px * q) / (abs(p["qty"]) + q)
+        p["qty"] += d
+        self.cash -= px * d
+        if abs(p["qty"]) < 1e-9:
             self.pos.pop(s)
 
     def fill_open(self, d):
@@ -140,11 +138,12 @@ class Broker:
         if "/trades/latest" in path:
             return {"trade": {"p": self.price(path.split("/")[-3])}}
         if path.endswith("/v2/account"):
-            eq = self.cash + sum(p["qty"] * self.price(s) for s, p in self.pos.items())
+            eq = self.cash + sum(p["qty"] * self.price(s) for s, p in self.pos.items())   # short qty < 0
             return {"equity": str(eq), "last_equity": str(self.last_equity or eq), "cash": str(self.cash),
                     "buying_power": str(self.cash * 2)}
         if path.endswith("/v2/positions"):
-            return [{"symbol": s, "qty": str(p["qty"]), "side": "long", "avg_entry_price": str(p["avg"]),
+            return [{"symbol": s, "qty": str(p["qty"]), "side": "long" if p["qty"] > 0 else "short",
+                     "avg_entry_price": str(p["avg"]),
                      "current_price": str(self.price(s)), "unrealized_pl": str((self.price(s) - p["avg"]) * p["qty"]),
                      "unrealized_plpc": str(self.price(s) / p["avg"] - 1)} for s, p in self.pos.items()]
         if "portfolio/history" in path:
@@ -154,7 +153,8 @@ class Broker:
         if path.endswith("/v2/orders") and method == "POST":
             if body.get("order_class") == "bracket":
                 o = self._new(body, limit_price=body.get("limit_price"))
-                leg = lambda **kw: self._new({"symbol": body["symbol"], "side": "sell", "qty": body["qty"]}, status="held", **kw)
+                opp = "sell" if body["side"] == "buy" else "buy"
+                leg = lambda **kw: self._new({"symbol": body["symbol"], "side": opp, "qty": body["qty"]}, status="held", **kw)
                 o["legs"] = [leg(type="limit", limit_price=body["take_profit"]["limit_price"]),
                              leg(type="stop", stop_price=body["stop_loss"]["stop_price"])]
                 self.orders.append(o)

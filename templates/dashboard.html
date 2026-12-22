@@ -756,7 +756,10 @@ function renderBot(){
   $("ialloc").textContent=`· ${Math.round((B.alloc||0.1)*100)}% of the paper account`;
   $("bdot").className="dot "+dc;$("bstat").textContent=lab;$("bstrat").textContent=B.strategy||"";
   $("btick").textContent="· last run "+agoTxt(B.as_of);$("btick").title=new Date(B.as_of).toLocaleString();
-  const P=B.params||{};$("bparams").textContent=`· live method ${(B.method||"orb").toUpperCase()} · risk ${(P.risk_pct*100||0).toFixed(1)}%/trade${P.rr?` · ${P.rr}R target`:""} · ${P.time_stop_min}m time stop · max ${P.max_positions} positions · entries ${P.entry_window||""}`;
+  const P=B.params||{},BM=B.methods||[];
+  $("bparams").textContent=BM.length>1
+    ? `· ${BM.length} methods, ${Math.round((B.alloc||0.1)/BM.length*1000)/10}% each · `+BM.map(m=>{const t=m.stats||{trades:0};return `${m.key.toUpperCase()} ${t.trades?susd(t.net_pnl):"$0"} (${t.trades||0}${m.open?`, ${m.open} open`:""})`;}).join(" · ")+(B.universe&&B.universe.length?` · universe: ${B.universe.join(" ")}`:"")
+    : `· live method ${(B.method||"orb").toUpperCase()} · risk ${(P.risk_pct*100||0).toFixed(1)}%/trade${P.rr?` · ${P.rr}R target`:""} · ${P.time_stop_min}m time stop · max ${P.max_positions} positions · entries ${P.entry_window||""}`;
   $("berr").replaceChildren(...(B.error?[el("div",{class:"panel",style:"padding:12px 16px;margin-bottom:14px;border-color:var(--down)"},el("b",{class:"down",text:"Last run failed: "}),document.createTextNode(B.error))]:[]));
   const A=B.account||{},S=B.stats||{trades:0},losses=(S.trades||0)-(S.wins||0);
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
@@ -779,6 +782,7 @@ function renderBot(){
   const pos=(B.positions||[]);
   $("bpos").replaceChildren(table([
     {h:"Symbol",l:1,f:r=>{const s=el("span",{},el("span",{class:"sym",text:r.sym}));if(!r.managed)s.append(el("span",{class:"nm",text:"not opened by bot"}));return s;}},
+    {h:"Method",l:1,f:r=>r.method?r.method.toUpperCase()+(r.side==="short"?" · short":""):"—",cls:r=>r.side==="short"?"down":""},
     {h:"Qty",f:r=>String(r.qty)},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},
     {h:"P&L",f:r=>susd(r.upl)+" ("+pct(r.upl_pct,1)+")",cls:r=>cls(r.upl)},
     {h:"Stop → Target",f:r=>{if(r.stop==null||r.target==null)return "—";const span=r.target-r.stop,x=Math.max(0,Math.min(1,(r.price-r.stop)/span));
@@ -788,10 +792,10 @@ function renderBot(){
   // trades
   const tr=B.trades||[];$("btradesn").textContent=tr.length?`last ${Math.min(tr.length,15)} of ${S.trades}`:"";
   $("btrades").replaceChildren(table([
-    {h:"Closed",l:1,f:r=>tET(r.t1)},{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Method",l:1,f:r=>(r.method||"v3").toUpperCase()},
+    {h:"Closed",l:1,f:r=>tET(r.t1)},{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Method",l:1,f:r=>(r.method||"v3").toUpperCase()+(r.side==="short"?" · short":"")},
     {h:"Entry",f:r=>money(r.entry)},{h:"Exit",f:r=>money(r.exit)},
     {h:"P&L",f:r=>susd(r.pnl),cls:r=>cls(r.pnl)},{h:"R",f:r=>r.r==null?"—":(r.r>=0?"+":"−")+Math.abs(r.r).toFixed(2),cls:r=>r.r==null?"":cls(r.r)},
-    {h:"Exit",f:r=>el("span",{class:"tag "+r.reason,text:r.reason})}],tr.slice(0,15),"No closed trades yet — the bot trades 10:00–15:00 ET on weekdays."));
+    {h:"Exit",f:r=>el("span",{class:"tag "+r.reason,text:r.reason})}],tr.slice(0,15),"No closed trades yet — the bot trades during US market hours on weekdays."));
   // scanner + actions
   const sc=B.scanner||[];$("bscant").textContent=tET(B.as_of)+" ET";
   $("bscan").replaceChildren(table([

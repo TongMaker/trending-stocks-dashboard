@@ -79,7 +79,7 @@ def test_intraday_unfilled_limit_is_cancelled():
     raw = {s: intraday_rows(s, 40, seed=i, drift=0.00015 * (i - 1)) for i, s in enumerate(["AAA", "BBB", "CCC", "DDD"])}
     raw["SPY"] = intraday_rows("SPY", 40, seed=99, drift=0.0001)
     T = _load("trader", BOT_STRATEGY="v3")
-    T.M = S.make("v3", entry="limit")
+    T.M = T.MS["v3"] = S.make("v3", entry="limit")
     T.P = T.M.p
     spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
     end, _ = sorted((b["end"], s) for s in raw if s != "SPY"
@@ -94,6 +94,44 @@ def test_intraday_unfilled_limit_is_cancelled():
         b.now += timedelta(minutes=12)
         out = _tick(T, b, "bot.json")
     assert any(a["kind"] == "cancel" for a in out["actions"])
+
+
+def test_intraday_runs_several_methods_long_and_short():
+    """Two methods side by side: a short entry is a sell bracket, its exit a buy-to-cover, P&L signed correctly,
+    and every trade is booked to the method that opened it."""
+    os.chdir(tempfile.mkdtemp())
+    names = ["AAA", "BBB", "CCC", "DDD"]
+    raw = {s: intraday_rows(s, 40, seed=i, drift=0.00015 * (i - 1)) for i, s in enumerate(names)}
+    raw["SPY"] = intraday_rows("SPY", 40, seed=99, drift=0.0001)
+    T = _load("trader", BOT_STRATEGY="vwt,ema")
+    assert T.KEYS == ["vwt", "ema"]
+    spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
+    vwt = T.MS["vwt"]
+    vwt.spy = spy
+    cands = sorted((b["end"], s) for s in names for b in S.add_indicators(S.to_bars(raw[s], 5))[-78 * 6:]
+                   if b["end"].time() < S.dtime(14, 0) and vwt.decide(b, s) == "short")
+    assert cands, "fixture should contain a VWAP-trend short"
+    end, sym = cands[0]
+    b = Broker(raw5=raw)
+    b.now = end.astimezone(timezone.utc) + timedelta(minutes=1)
+    with patched(b):
+        out = _tick(T, b, "bot.json")
+        ent = [a for a in out["actions"] if a["kind"] == "entry" and a["sym"] == sym]
+        assert ent and ent[0]["side"] == "short" and ent[0]["method"] == "vwt", out["actions"]
+        assert b.pos[sym]["qty"] < 0
+        parent = next(o for o in b.orders if o["symbol"] == sym and o.get("legs"))
+        assert parent["side"] == "sell" and all(l["side"] == "buy" for l in parent["legs"])
+        stop = float(next(l["stop_price"] for l in parent["legs"] if l["type"] == "stop"))
+        assert stop > float(parent["filled_avg_price"])
+        b.now = b.now.astimezone(S.ET).replace(hour=15, minute=56).astimezone(timezone.utc)
+        out = _tick(T, b, "bot.json")
+    assert sym not in b.pos, "covered by the close"
+    assert any(a["kind"] == "exit" and "COVER" in a["msg"] for a in out["actions"])
+    tr = [t for t in out["trades"] if t["sym"] == sym][0]
+    assert tr["side"] == "short" and tr["method"] == "vwt"
+    assert abs(tr["pnl"] - (tr["entry"] - tr["exit"]) * tr["qty"]) < 1e-6
+    by = {m["key"]: m for m in out["methods"]}
+    assert by["vwt"]["stats"]["trades"] >= 1 and abs(by["vwt"]["alloc"] - 0.05) < 1e-9
 
 
 def test_swing_trader_turn_of_month_with_holidays():

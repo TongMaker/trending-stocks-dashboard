@@ -1,7 +1,8 @@
 # Market Pulse — trending-stocks dashboard + Alpaca paper-trading bots
 
 Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, rebuilt by GitHub Actions every ~2 min in
-market hours (`live.py` keeps one run alive through the session; bots tick every 60 s). **Paper-only** bots share the Alpaca account: intraday ORB 10% (`INTRADAY_ALLOC`) and the best daily model,
+market hours (`live.py` keeps one run alive through the session; bots tick every 60 s). **Paper-only** bots share the Alpaca account: intraday 10% (`INTRADAY_ALLOC`; 5 methods × 2% on the trending
+stocks, long/short, `BOT_STRATEGY`) and the best daily model,
 turn-of-the-month on SPY, 90% (`SWING_ALLOC` per daily method; default = the rest split evenly).
 History, results and decisions: `.claude/PROGRESS.md` (read its "Current state" first — not the whole file).
 
@@ -14,11 +15,11 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 ## Files
 | file | what | key symbols |
 |---|---|---|
-| strategy.py | intraday 5-min methods, costs, engine | `Costs`, `add_indicators`, `Method`, `V3` `ORB` `MeanReversion` `LateMomentum` `LegacyV2`, `IMPROVED`, `make`, `simulate`, `metrics` |
+| strategy.py | intraday 5-min methods (20 + legacy v2), costs, engine | `Costs`, `add_indicators`/`add_extra`, `Method`, `Rule` (benchmark base), `BENCH_NEW`, `IMPROVED`, `make`, `simulate`, `metrics` |
 | swing.py | daily methods (long/short), engine | `Trend` `Pullback` `Regime` `Rotation` `TurnOfMonth` `PicksMomentum`, `SWING_IMPROVED`, `add_ranks`, `simulate` |
 | picks.py | day/swing/position pick scores (prev close only), list backtest + hit rates | `UNIVERSE`, `PERIODS`, `rank`, `evaluate`, `annotate_ranks`, `allowed_by_day` |
 | fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
-| trader.py / swing_trader.py | live paper ticks (stateless, read own tagged orders) | tags `mp3-`/`mp3x-` and `sw-`/`swx-` |
+| trader.py / swing_trader.py | live paper ticks (stateless, read own tagged orders); trader runs several methods, long/short, bracket orders | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
 | blend.py | best daily model: fixed / trailing-performance mixes of the daily methods | `RULES`, `blend`, `weights` |
 | backtest.py | daily full-cost backtest for the dashboard | `VERSION` (bump when rules/format change) |

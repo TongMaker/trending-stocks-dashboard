@@ -1,8 +1,9 @@
 # Progress log
 
-## Current state (2026-12-21)
-- **Live (paper, deployed and verified on the Space Dec 20):** 10% intraday **ORB** with trend +
-  relative-strength filters (`BOT_STRATEGY=orb`) and 90% daily **best model = turn-of-the-month on SPY** (buy at the
+## Current state (2026-12-22)
+- **Live (paper):** 10% intraday = **5 methods × 2%** on the trending stocks (Day-trade picks top 10), long and short:
+  gap-and-go, ORB, late-day momentum, VWAP pullback, prior-day breakout (`BOT_STRATEGY` default
+  `gapgo,orb,ldm,v3,pdh`, top 5 of the 20-method benchmark — only 2 of them were positive in-sample), and 90% daily **best model = turn-of-the-month on SPY** (buy at the
   open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
   Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
   A repository variable `SWING_STRATEGY` would override the default (checked Dec 20: the Space shows TOM 90%, so it is empty or `tom`).
@@ -40,6 +41,7 @@
 | 17 | Best daily model research (`blend.py`, `research.py --blend`): 10 fixed / trailing-winner mixes of the six daily methods | **TOM alone** best IS and only one positive OOS; daily bot → TOM 90%, picks sleeve dropped |
 | 18 | Bots never ran on Dec 21 (cron dropped) → `live.py` market-hours loop, data every 2 min, page polls 60 s | Space updated 18:05:50 → 18:07:41 UTC; ORB only enters 10:00–12:00 ET, TOM next on Dec 31 |
 | 19 | Intraday: noise-area momentum (Zarattini et al. 2024) on SPY/QQQ, 10 variants (`research.py --nm`) | all lose in-sample; ORB stays; costs = 60–80% of NM gross |
+| 20 | 20-method intraday benchmark (`research.py --bench`) on trending stocks + ETFs; live trader rewritten for several methods, long/short | 2/20 positive IS, 0/20 in both; top 5 live at 2% each as requested |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -71,6 +73,22 @@
 | best 2 by 6-month Sharpe | +9.29% (1.28) | −1.48% |
 | tom 50 + best other · tom 34 + best 2 others | +4.61% · +9.60% | −0.08% · −2.33% |
 Chasing the recent winner does not work here; TOM's edge is small-sample (~12 trades/yr) but the most consistent.
+
+### Intraday benchmark — research.py --bench (20 methods, default settings, 3 bps/side; trending = day picks top 10)
+| method | trending IS net (gross) | trending OOS net | ETF (SPY/QQQ/IWM) IS · OOS |
+|---|---|---|---|
+| **gapgo** gap and go — live | **+2.53% (+3.11%)** | −0.71% | −0.13% · 0.00% (2 trades) |
+| **orb** — live | **+0.14% (+0.92%)** | −0.52% | −0.28% · −0.09% |
+| **ldm** — live | −0.93% (+3.74%) | −4.64% | +0.62% · −0.01% |
+| **v3** — live | −1.62% (−0.46%) | −1.28% | +0.04% · +0.07% |
+| **pdh** — live | −2.67% (+1.18%) | −2.48% | −0.37% · −0.16% |
+| gapfade / drive | −4.89% / −10.10% | +2.68% / +1.64% | |
+| mr / bbmr / rs | −4.0% / −8.5% / −11.8% | −2.0% / −5.0% / −11.2% | |
+| st / ema / vwapz / squeeze | −11.6% / −16.2% / −18.1% / −20.6% | −10% to −17% | |
+| sip / macd / nm / donch / kelt / vwt | −24% to −39% | −7% to −22% | |
+Fast methods are positive gross (ema +7.4%, vwapz +8.0%, st +5.0%) but trade 1,400–3,700 times → costs win.
+Market: US stocks/ETFs on Alpaca ($0 commission; FINRA dropped the $25k PDT rule June 2026). Alpaca crypto 0.25%
+taker per side is ~8x the equity cost assumption — unsuitable for intraday. ETFs were not better than trending stocks.
 
 ### Intraday round 3 — research.py --nm (noise-area momentum, 5-min IEX, 3 bps/side)
 | candidate | IS net (gross) | OOS net (gross) | trades IS/OOS |
