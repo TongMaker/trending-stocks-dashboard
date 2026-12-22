@@ -41,7 +41,7 @@ def test_loops_through_the_session_and_takes_a_closing_snapshot():
     L.main(["--budget", "600"])
     bots = [t for t, s in calls if s == "trader.py"]
     data = [t for t, s in calls if s == "fetch_data.py"]
-    assert [s for _, s in calls[:2]] == ["picks.py", "backtest.py"]
+    assert [s for _, s in calls[:3]] == ["picks.py", "backtest.py", "small_caps.py"]
     in_session = [t for t in bots if open_at <= t < close_at]
     assert len(in_session) > 300                                    # ~ every 60-70 s for 6.5 h
     gaps = [(b - a).total_seconds() for a, b in zip(in_session, in_session[1:])]
@@ -66,8 +66,8 @@ def test_outside_the_session_runs_one_cycle():
     open_at, close_at = _day()
     calls, dispatched = _fake(close_at + timedelta(hours=1, minutes=37), open_at, close_at)
     L.main([])
-    assert [s for _, s in calls] == ["picks.py", "backtest.py", "trader.py", "swing_trader.py", "options_trader.py",
-                                     "fetch_data.py"]
+    assert [s for _, s in calls] == ["picks.py", "backtest.py", "small_caps.py", "trader.py", "swing_trader.py",
+                                     "options_trader.py", "fetch_data.py"]
     os.environ["LIVE_LOOP"] = "off"
     calls, _ = _fake(open_at + timedelta(minutes=5), open_at, close_at)
     L.main([])

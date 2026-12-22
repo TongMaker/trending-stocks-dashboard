@@ -16,7 +16,7 @@
   the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$102 unrealized.
 - **Runner:** `live.py` keeps one Actions run alive around the clock (bots every 60 s, Space every ~2 min, sleeps
   overnight and hands over every 330 min); cron entries are only a backstop (cron missed every pre-open start).
-- **Dashboard:** Market (+ equal-weight basket of the selected list vs SPY) · Paper trading (account change reconciled per bot, chart ends at live equity, positions
+- **Dashboard:** Market (+ equal-weight basket of the selected list vs SPY) · Small companies (newer listings, KPI score you can re-weight) · Paper trading (account change reconciled per bot, chart ends at live equity, positions
   labelled by owning bot) · Options (live book cards: leg diagram, steps, payoff, gauges; explorer for all 44
   strategies with model + real results; risk/return map; per-trade bars).
 - **Open items:** earnings-gap test needs exact SEC EDGAR dates — repository variable `SEC_USER_AGENT`
@@ -54,6 +54,7 @@
 | 25 | Paper-trading tab reconciliation: account change split by bot (`trader.day_breakdown`), chart ends at live equity, owner labels | +$45.70 = +$5.75 intraday closed − $1.03 open + $41.00 options put (Alpaca's 5-min history valued the put differently) |
 | 26 | Options tab rebuilt: per-book illustrated cards + strategy explorer (44 strategies, model + real-price results) | verified desktop + 390 px, no overflow; live data shows 3 books (2 active, 1 retired) |
 | 27 | Market tab: equal-weight basket chart of the selected list (10 stocks, 1/10 each at the period start, held) vs SPY, member contributions | SPY always fetched as the benchmark |
+| 28 | Small companies tab (`small_caps.py`): all Alpaca NYSE/Nasdaq/AMEX stocks listed < 3 y, price ≥ $2, liquid; 10 KPIs → percentiles → weighted score; user-set importance re-ranks live; look-back check (rank 3 months ago → return since) | first live run pending |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

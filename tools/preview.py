@@ -130,7 +130,17 @@ bot = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "enabl
        "trades": [], "stats": {"trades": 5, "wins": 3, "win_rate": 0.6, "profit_factor": 2.31, "net_pnl": 5.75, "avg_r": 0.2},
        "history": {"1D": {"t": [_t0 + 300 * i for i in range(59)], "e": [100015.35 + (66.65 if i > 47 else 2 * (i % 3)) for i in range(59)]},
                    "3M": {"t": [], "e": []}}, "scanner": [], "activity": [], "actions": []}
+import small_caps as SC  # noqa: E402
+from test_small_caps import _fake  # noqa: E402
+_saved = []
+_fake(_saved)
+try:
+    small = SC.run()
+finally:
+    for _m, _n, _f in _saved:
+        setattr(_m, _n, _f)
 payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
+           "small_caps": small,
            "source": "LOCAL PREVIEW · FAKE DATA", "stocks": stocks, "backtest": bt, "lists": lists, "picks": picks,
            "fundamentals": fund, "fundamentals_enabled": True}
 with open(out, "w", encoding="utf-8") as fh:

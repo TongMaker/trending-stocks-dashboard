@@ -124,6 +124,7 @@ def main(argv: list[str]) -> None:
     chain = not off("LIVE_LOOP") and not off("LIVE_CHAIN")   # chain runs overnight instead of relying on cron
     run("picks.py")
     run("backtest.py", "--if-stale", timeout=900)    # ~5 min once a day (40 trending stocks); cached after
+    run("small_caps.py", "--if-stale", timeout=900)  # small-company screener, once a day
     keep, close = in_session(clock(), t0)
     if off("LIVE_LOOP") or (not keep and not chain):
         print("[live] outside the session (or LIVE_LOOP=off): one cycle", flush=True)
@@ -136,6 +137,7 @@ def main(argv: list[str]) -> None:
             return
         run("picks.py")                                # the new session's lists (previous close)
         run("backtest.py", "--if-stale", timeout=900)
+        run("small_caps.py", "--if-stale", timeout=900)
         keep, close = in_session(clock(), now_utc())
         if not keep:
             dispatch_next()

@@ -153,6 +153,12 @@ button{font:inherit;color:inherit}
 .gbar{height:8px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);margin-top:8px;overflow:hidden;position:relative}
 .gbar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--acc)}
 .opay text{font-size:11px;fill:var(--mut)}.opay .lbl{font-weight:600}
+.scw{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px 14px;padding:4px 16px 10px}
+.scw .k{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;color:var(--mut)}
+.scw .seg{flex-wrap:nowrap}.scw .seg button{padding:3px 9px;font-size:12px}
+.scbar{display:grid;grid-template-columns:130px 1fr 52px;gap:8px;align-items:center;font-size:12.5px;padding:3px 16px}
+.scbar .b{height:8px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);position:relative;overflow:hidden}
+.scbar .b i{position:absolute;left:0;top:0;bottom:0;border-radius:5px}
 .opick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:2px 16px 10px}
 .opick>span{font-size:12px;margin-right:4px;min-width:62px}
 .opick button{border:1px solid var(--line);background:var(--panel2);color:var(--mut);border-radius:999px;padding:5px 11px;font-size:12.5px;cursor:pointer}
@@ -206,6 +212,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
 
   <nav class="tabs" role="tablist">
     <button role="tab" id="tab-market" aria-selected="true" aria-controls="v-market">Market</button>
+    <button role="tab" id="tab-small" aria-selected="false" aria-controls="v-small">Small companies</button>
     <button role="tab" id="tab-bot" aria-selected="false" aria-controls="v-bot">Paper trading bot<span class="badge" id="botbadge">—</span></button>
     <button role="tab" id="tab-opt" aria-selected="false" aria-controls="v-opt">Options</button>
   </nav>
@@ -270,6 +277,25 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
 
   </div>
 
+  <div id="v-small" role="tabpanel" aria-labelledby="tab-small" hidden>
+    <h3 class="sect" style="margin-top:2px">Small company market · newer listings on Alpaca <span class="mut" id="scsub" style="font-weight:500;font-size:13px"></span></h3>
+    <section class="kpis" id="sckpis"></section>
+    <section class="panel" style="margin-bottom:16px">
+      <div class="ph"><h2>What matters to you? Set each KPI's importance</h2><button class="tag" id="screset" style="cursor:pointer">reset</button></div>
+      <div class="scw" id="scw"></div>
+      <div class="note">The ranking is a weighted average of each stock's percentile (0–100) on every KPI among all candidates. 0 = ignore, 3 = most important. Click a column to sort by one KPI.</div>
+    </section>
+    <section class="grid2 w">
+      <div class="panel"><div class="ph"><h2>Ranked candidates</h2><span class="mut" id="sctn"></span></div><div class="tscroll" id="sctable"></div></div>
+      <div class="panel"><div class="ph"><h2 id="scdt">—</h2><span class="mut" id="scds"></span></div>
+        <div class="chart" id="scchart"></div><div id="scbars"></div><div class="note" id="scprof"></div></div>
+    </section>
+    <section class="panel" style="margin-bottom:16px">
+      <div class="ph"><h2>Does the score help? The same screen 3 months ago, and what happened next</h2></div>
+      <div id="scval"></div><div class="note" id="scvaln"></div>
+    </section>
+    <div class="note">Universe: active, tradable NYSE / Nasdaq / AMEX stocks on Alpaca, minus ETFs, funds, warrants, units, rights and preferreds. "Newer" = first trade on Alpaca within the last 3 years (history starts in 2016; spin-offs, de-SPACs and re-listings count as new). Volumes are IEX-only (a few % of all trading). Delisted stocks are missing, which flatters every past result. New and small companies swing hard and can lose most of their value. Not financial advice.</div>
+  </div>
   <div id="v-bot" role="tabpanel" aria-labelledby="tab-bot" hidden>
     <h3 class="sect" style="margin-top:2px">Intraday bot <span class="mut" id="ialloc" style="font-weight:500;font-size:13px"></span></h3>
     <div class="bbar">
@@ -779,11 +805,12 @@ function select(sym){st.sel=sym;update();}
 function saveHash(){history.replaceState(null,"",`#v=${st.v}&l=${st.list}&h=${st.h}&s=${st.sel}&c=${st.cmp.join(",")}`);}
 function update(){
   $("tab-market").setAttribute("aria-selected",String(st.v==="market"));$("tab-bot").setAttribute("aria-selected",String(st.v==="bot"));
-  $("tab-opt").setAttribute("aria-selected",String(st.v==="opt"));
+  $("tab-opt").setAttribute("aria-selected",String(st.v==="opt"));$("tab-small").setAttribute("aria-selected",String(st.v==="small"));$("v-small").hidden=st.v!=="small";
   $("v-market").hidden=st.v!=="market";$("v-bot").hidden=st.v!=="bot";$("v-opt").hidden=st.v!=="opt";
   renderBadge();
   if(st.v==="market"){renderLists();const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderBasket();renderCompare();renderHeat();}
   else if(st.v==="opt") renderOptions();
+  else if(st.v==="small") renderSmall();
   else renderBot();
   renderMeta();saveHash();
 }
@@ -982,6 +1009,57 @@ function bookCard(b,spot,B){
   return card;
 }
 function oxSelect(key){st.ox=key;renderOptions();}
+/* ---- Small companies tab */
+function scScore(r,W){let s=0,t=0;for(const[k,w]of Object.entries(W)){if(!w)continue;s+=w*((r.pct||{})[k]??50);t+=w;}return t?s/t:50;}
+function renderSmall(){
+  const D=DATA.small_caps;
+  if(!D||!D.rows||!D.rows.length){$("sckpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The small-company screen runs once a day with the morning workflow; it has not reported yet."}));return;}
+  if(!st.scw)st.scw={...D.default_weights};
+  const W=st.scw, K=D.kpis, LBL=Object.fromEntries(K.map(k=>[k.key,k.label]));
+  const U=D.universe||{};$("scsub").textContent=`· ${U.assets?.toLocaleString?.("en-US")||U.assets} stocks scanned · ${U.newer} listed in the last ${D.rules.new_years} years · ${U.candidates} pass price ≥ $${D.rules.min_price} and liquidity · ${agoTxt(D.as_of)}`;
+  $("scw").replaceChildren(...K.map(k=>el("div",{class:"k"},el("span",{text:k.label}),el("div",{class:"seg"},...[0,1,2,3].map(v=>el("button",{"aria-pressed":String((W[k.key]||0)===v),text:String(v),onclick:()=>{W[k.key]=v;renderSmall();}}))))));
+  const rows=D.rows.map(r=>({...r,live:scScore(r,W)}));
+  const sk=st.scsort||"live";
+  rows.sort((a,b)=>sk==="live"?b.live-a.live:((b.pct||{})[sk]??-1)-((a.pct||{})[sk]??-1));
+  const sel=rows.find(r=>r.sym===st.scsel)||rows[0];
+  const f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%", big=v=>v==null?"—":v>=1e9?"$"+(v/1e9).toFixed(1)+"B":v>=1e6?"$"+(v/1e6).toFixed(0)+"M":"$"+(v/1e3).toFixed(0)+"K";
+  const age=r=>{const y=(Date.now()-Date.parse(r.first))/31557600000;return y<1?Math.round(y*12)+" mo":y.toFixed(1)+" y";};
+  const V=D.validation, top=rows.slice(0,10);
+  const tile=(l,v,vc,sub)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num",text:sub}));
+  $("sckpis").replaceChildren(
+    tile("Top pick now",sel?rows[0].sym:"—","",rows[0]?`${rows[0].name||""} · score ${rows[0].live.toFixed(0)}`:""),
+    tile("Top 10 · 3-month return",f1(top.reduce((a,r)=>a+(r.mom3||0),0)/top.length),cls(top.reduce((a,r)=>a+(r.mom3||0),0)),"average of the current top 10 (looking back)"),
+    tile("Score check · top group since",V?f1(V.top20):"—",V?cls(V.top20-V.all):"",V?`vs ${f1(V.all)} all candidates · ${f1(V.spy)} SPY (since ${V.as_of})`:"not enough history yet"),
+    tile("Top group beat the median",V?Math.round(V.top20_beat_median*100)+"%":"—","",V?`${V.n||20} names ranked ${V.as_of}; 50% = no better than chance`:""));
+  const cols=[["#",null],["Stock",null],["Score","live"],["Listed",null],["Price",null],["3M","mom3"],["6M","mom6"],["vs SPY","rs"],["Off high","high"],["$ vol (IEX)","liq"],["Range","range"],["Vol surge","surge"],["Mkt cap","small"]];
+  const thead=el("thead",{},el("tr",{},...cols.map(([h,k],i)=>{const th=el("th",{class:i<2||i===3?"l":"",text:h});if(k){th.dataset.k=k;th.title=k==="live"?"sort by the weighted score":`sort by ${LBL[k]} percentile`;th.onclick=()=>{st.scsort=k;renderSmall();};if(sk===k)th.append(el("span",{class:"ar",text:"▼"}));}return th;})));
+  const tb=el("tbody",{});
+  rows.forEach((r,i)=>{const tr=el("tr",{style:"cursor:pointer"+(r.sym===sel.sym?";background:var(--panel2)":""),onclick:()=>{st.scsel=r.sym;renderSmall();}},
+    el("td",{class:"l mut",text:String(i+1)}),el("td",{class:"l"},el("span",{class:"sym",text:r.sym}),el("span",{class:"nm",text:" "+(r.name||"").slice(0,26)})),
+    el("td",{},el("b",{text:r.live.toFixed(0)})),el("td",{class:"l",text:age(r)}),
+    el("td",{text:money(r.price)}),el("td",{class:cls(r.mom3),text:f1(r.mom3)}),el("td",{class:cls(r.mom6),text:f1(r.mom6)}),el("td",{class:cls(r.rs),text:f1(r.rs)}),
+    el("td",{text:r.high==null?"—":"−"+((1-r.high)*100).toFixed(0)+"%"}),el("td",{text:big(r.liq)}),el("td",{text:r.range==null?"—":(r.range*100).toFixed(1)+"%"}),
+    el("td",{text:r.surge==null?"—":r.surge.toFixed(1)+"×"}),el("td",{text:big(r.market_cap)}));tb.append(tr);});
+  const tbl=el("table",{class:"tbl num"},thead,tb);$("sctable").replaceChildren(tbl);
+  $("sctn").textContent=`${rows.length} shown (top ${rows.length} of ${U.candidates} by the default score)`;
+  // detail
+  $("scdt").textContent=`${sel.sym} · ${sel.name||""}`;$("scds").textContent=`score ${sel.live.toFixed(0)} · ${sel.exchange||""}`;
+  const end=Date.parse(sel.w_end+"T12:00:00Z"), n=sel.w.length, pts=sel.w.map((c,i)=>{const x=end-(n-1-i)*7*864e5;return {k:new Date(x).toISOString().slice(0,10),x,y:c};});
+  const base=pts[0].y,last=pts[n-1].y;
+  lineChart($("scchart"),{lines:[{sym:sel.sym,pts,color:last>=base?css("--up"):css("--down"),byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}:{month:"short",year:"2-digit",timeZone:"UTC"})}],
+    height:200,area:true,baseline:base,yFmt:v=>"$"+v.toFixed(v<10?2:0),ariaLabel:`${sel.sym} weekly closes, about one year`,tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("b",{text:money(p.y)}),el("span",{class:cls(p.y-base),text:pct((p.y/base-1)*100)})))});
+  const raw={mom3:f1(sel.mom3),mom6:f1(sel.mom6),rs:f1(sel.rs),trend:sel.trend==null?"—":Math.round(sel.trend*3)+"/3",high:sel.high==null?"—":"−"+((1-sel.high)*100).toFixed(0)+"%",liq:big(sel.liq),range:sel.range==null?"—":(sel.range*100).toFixed(1)+"%",surge:sel.surge==null?"—":sel.surge.toFixed(1)+"×",new:age(sel),small:big(sel.market_cap)};
+  $("scbars").replaceChildren(...K.map(k=>{const p=(sel.pct||{})[k.key]??50,c=p>=67?css("--up"):p<=33?css("--down"):css("--s4");
+    return el("div",{class:"scbar",title:`${k.label}: ${raw[k.key]} → percentile ${p.toFixed(0)} · importance ${W[k.key]||0}`},el("span",{class:W[k.key]?"":"mut",text:`${k.label}${W[k.key]?"":" (off)"}`}),el("span",{class:"b"},el("i",{style:`width:${p}%;background:${c}`})),el("span",{class:"num",text:raw[k.key]}));}));
+  const best=K.filter(k=>W[k.key]).map(k=>[k.label,(sel.pct||{})[k.key]??50]).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([l,p])=>`${l} (${p.toFixed(0)})`).join(", ");
+  $("scprof").textContent=`First trade on Alpaca ${sel.first}${sel.ipo?` · IPO ${sel.ipo}`:""}${sel.industry?` · ${sel.industry}`:""}${sel.market_cap?` · market cap ${big(sel.market_cap)}`:""}. Strongest KPIs: ${best}. Bars show each KPI's percentile among all ${U.candidates} candidates (green = top third).`;
+  // validation
+  if(V){const items=[["Top "+(V.n||20)+" by score",V.top20],["All candidates",V.all],["Bottom "+(V.n||20),V.bottom20],["SPY",V.spy]],mx=Math.max(...items.map(x=>Math.abs(x[1])))||1;
+    $("scval").replaceChildren(...items.map(([l,v])=>el("div",{class:"scbar"},el("span",{text:l}),el("span",{class:"b"},el("i",{style:`width:${Math.abs(v)/mx*100}%;background:${v>=0?css("--up"):css("--down")}`})),el("span",{class:"num "+cls(v),text:f1(v)}))),
+      el("div",{class:"note",style:"padding-top:8px",text:"Then-top names: "+(V.top||[]).map(t=>`${t.sym} ${f1(t.fwd)}`).join(" · ")}));
+    $("scvaln").textContent=`Ranked with the default weights on data up to ${V.as_of} (${V.candidates} candidates then), held to today. ${Math.round(V.top20_beat_median*100)}% of the top group beat the median and ${Math.round(V.top20_up*100)}% rose. One 3-month window is a small sample — treat it as a sanity check, not proof.`;}
+  else{$("scval").replaceChildren(el("div",{class:"empty",text:"Not enough history for the look-back check yet."}));$("scvaln").textContent="";}
+}
 function renderOptions(){
   const O=DATA.options_bot, B=(DATA.backtest||{}).options;
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
@@ -1205,11 +1283,12 @@ function renderWalkForward(T,P){
 }
 $("tab-market").onclick=()=>{st.v="market";update();};$("tab-bot").onclick=()=>{st.v="bot";update();};
 $("tab-opt").onclick=()=>{st.v="opt";update();};
+$("tab-small").onclick=()=>{st.v="small";update();};$("screset").onclick=()=>{st.scw=null;renderSmall();};
 function init(){
   prep();
   const q=new URLSearchParams(location.hash.slice(1)), syms=DATA.stocks.map(s=>s.sym);
   if(H.includes(q.get("h"))) st.h=q.get("h");
-  if(["market","bot","opt"].includes(q.get("v"))) st.v=q.get("v");
+  if(["market","bot","opt","small"].includes(q.get("v"))) st.v=q.get("v");
   if(q.get("l")&&(q.get("l")==="active"||((DATA.lists||{})[q.get("l")]||[]).length)) st.list=q.get("l");
   if(!q.get("s")){const c=cur();if(c.length&&!c.some(x=>x.sym===st.sel))st.sel=c[0].sym;}
   st.sel=syms.includes(q.get("s"))?q.get("s"):(syms.includes(st.sel)?st.sel:syms[0]);
