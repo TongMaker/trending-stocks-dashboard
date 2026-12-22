@@ -21,6 +21,7 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 | fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
 | trader.py / swing_trader.py | live paper ticks (stateless, read own tagged orders); trader runs several methods, long/short, bracket orders | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
+| metalabel.py | meta-label ML filter (features at the signal bar, HistGradientBoosting, `Vetoed` wrapper) — research only | `features`, `fit`, `Vetoed` |
 | blend.py | best daily model: fixed / trailing-performance mixes of the daily methods | `RULES`, `blend`, `weights` |
 | backtest.py | daily full-cost backtest for the dashboard | `VERSION` (bump when rules/format change) |
 | alpaca_api.py | stdlib REST client; trading hard-wired to the PAPER endpoint | `trade`, `bars` |

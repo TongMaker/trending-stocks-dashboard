@@ -1047,6 +1047,22 @@ IMPROVED_LABEL = {"v3": "limit entry + trend & RS filters + 3R + no lunch",
                   "mr": "limit entry + trend filter + RSI(2) < 5 + ≥30 bps target",
                   "ldm": "daily-trend filter"}
 SPLIT = {"is": ("2025-12-24", "2026-08-20"), "oos": ("2026-08-21", "2026-12-18")}
+# Live variant per method from research.py --improve (Dec 22 2026): bar size in minutes and settings on top of
+# IMPROVED, each method's best variant by in-sample Sharpe (>= 30 trades). Trending stocks, 3 bps per side:
+#                                       IS net (gross)       OOS net      base IS -> OOS
+#   bbmr  15-min bars                   +3.92% (+9.03%)      -2.77%       -8.48% -> -5.00%
+#   gapgo 5-min (unchanged)             +2.53% (+3.11%)      -0.71%
+#   st    15-min + limit + trend/RS     +3.57% (+5.34%)      -2.37%      -11.59% -> -10.20%
+#   v3    15-min                        +1.20% (+2.33%)      -2.01%       -1.62% -> -1.28%
+#   ema   15-min + limit + trend/RS     +0.54% (+2.46%)      -2.07%      -16.22% -> -17.16%
+# The levers cut losses (7 of 20 methods positive in-sample vs 2) but none is positive out-of-sample; the meta-label
+# ML filter (AUC 0.58 out-of-sample) mostly removed trades. Not a source of margin on this data.
+LIVE_VARIANTS: dict[str, dict] = {
+    "bbmr": {"tf": 15, "cfg": {}},
+    "st": {"tf": 15, "cfg": {"entry": "limit", "daily_trend": True, "rel_strength": True}},
+    "v3": {"tf": 15, "cfg": {}},
+    "ema": {"tf": 15, "cfg": {"entry": "limit", "daily_trend": True, "rel_strength": True}},
+}
 
 
 def make(key, spy=None, improved=True, **override):

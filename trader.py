@@ -27,10 +27,11 @@ import alpaca_api as A
 import strategy as S
 
 TAG, XTAG = "mp3-", "mp3x-"
-DEFAULT = "gapgo,orb,ldm,v3,pdh"   # top 5 of the 20-method benchmark (research.py --bench, Dec 22 2026)
+DEFAULT = "bbmr,gapgo,st,v3,ema"   # top 5 after research.py --improve (Dec 22 2026); variants: strategy.LIVE_VARIANTS
 KEYS = [k.strip() for k in (os.environ.get("BOT_STRATEGY") or DEFAULT).lower().split(",") if k.strip() in S.METHODS
         and k.strip() != "v2"] or ["orb"]
-MS = {k: S.make(k) for k in KEYS}
+TF = {k: S.LIVE_VARIANTS.get(k, {}).get("tf", 5) for k in KEYS}           # bar minutes per method
+MS = {k: S.make(k, **S.LIVE_VARIANTS.get(k, {}).get("cfg", {})) for k in KEYS}
 M, P = MS[KEYS[0]], MS[KEYS[0]].p          # backwards-compatible names (first method)
 ALLOC = float(os.environ.get("INTRADAY_ALLOC") or 0.10)
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
@@ -176,13 +177,16 @@ def universe():
 
 
 def load_series(symbols, now):
-    start = (now - timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """{bar minutes: {symbol: bars}} for 5-minute bars and any larger size a live method uses (resampled)."""
+    start = (now - timedelta(days=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw = A.bars(sorted(set(symbols) | {"SPY"}), "5Min", start)
-    out = {}
+    out = {tf: {} for tf in {5, *TF.values()}}
     for s, rows in raw.items():
-        bars = [b for b in S.to_bars(rows, 5) if b["end"] <= now]  # completed bars only
-        if len(bars) > 60:
-            out[s] = S.add_indicators(bars)
+        for tf in out:
+            r = rows if tf == 5 else S.resample(rows, tf)
+            bars = [b for b in S.to_bars(r, tf) if b["end"] <= now]  # completed bars only
+            if len(bars) > 60:
+                out[tf][s] = S.add_indicators(bars)
     return out
 
 
@@ -203,7 +207,7 @@ def manage_positions(positions, open_entries, series, now):
         elif now_et.time() >= flat:
             exit_position(p, k, "eod")
         elif Mk:
-            bars = series.get(p["symbol"])
+            bars = series.get(TF.get(k, 5), series[5]).get(p["symbol"])
             if not bars:
                 continue
             b = bars[-1]
@@ -235,7 +239,7 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
             until = ts(t["t1"]) + timedelta(minutes=(MS.get(t["method"]) or M).p.cooldown_min)
             if until > now:
                 cooldown[(t["method"], t["sym"])] = until
-    spy = series.get("SPY")
+    spy = series[5].get("SPY")
     held = {p["symbol"] for p in positions}
     busy = {o["symbol"] for o in open_orders()}
     full_eq = f(account["equity"])
@@ -244,8 +248,7 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
     t_et = now_et.time()
     scanner = []
     for s in picked:
-        bars = series[s]
-        b = bars[-1]
+        b = series[5][s][-1]
         row = {"sym": s, "price": b["c"], "day_pct": (b["c"] / b["prev_close"] - 1) * 100 if b["prev_close"] else None,
                "vs_vwap": (b["c"] / b["vwap"] - 1) * 100, "trend": b["ema9"] > b["ema21"], "rsi": b["rsi"],
                "atr_pct": b["atr"] / b["c"] * 100 if b["atr"] else None, "signal": False, "note": "", "action": ""}
@@ -255,7 +258,14 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
             continue
         notes = []
         for k, Mk in MS.items():
-            Mk.spy = spy
+            ser_k = series.get(TF[k], {})
+            if s not in ser_k:
+                continue
+            b = ser_k[s][-1]
+            if now - b["end"] > timedelta(minutes=6):
+                notes.append(f"{k}: waiting for the {TF[k]}-min bar")
+                continue
+            Mk.spy = ser_k.get("SPY")
             if k == "nm":
                 Mk.cfg["syms"] = list(picked)
             side = Mk.decide(b, s)
@@ -321,12 +331,15 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
 
 
 def cancel_stale_entries(max_age_min=10):
-    """Limit/stop entries that did not fill within ~two bars are cancelled."""
+    """Limit/stop entries that did not fill within about one of their method's bars are cancelled (the backtest
+    gives a limit entry exactly one bar)."""
     now = now_utc()
     for o in open_orders():
-        if ((o.get("client_order_id") or "").startswith(TAG) and f(o.get("filled_qty"), 0) == 0
+        cid = o.get("client_order_id") or ""
+        age = max(max_age_min, TF.get((parse_cid(cid) or ("", ""))[0], 5)) if cid.startswith(TAG) else max_age_min
+        if (cid.startswith(TAG) and f(o.get("filled_qty"), 0) == 0
                 and o.get("status") in ("new", "accepted", "pending_new")
-                and now - ts(o.get("submitted_at") or o.get("created_at")) > timedelta(minutes=max_age_min)):
+                and now - ts(o.get("submitted_at") or o.get("created_at")) > timedelta(minutes=age)):
             try:
                 A.trade("DELETE", f"/v2/orders/{o['id']}")
                 act("cancel", f"cancelled unfilled {o['symbol']} entry", sym=o["symbol"])
@@ -349,7 +362,8 @@ def main():
     names = [MS[k].name.split(" · ")[0] for k in KEYS]
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": " + ".join(names),
            "method": ",".join(KEYS), "settings": {k: MS[k].describe() for k in KEYS}, "alloc": ALLOC,
-           "methods": [{"key": k, "name": MS[k].name, "alloc": ALLOC / len(KEYS),
+           "methods": [{"key": k, "name": MS[k].name, "alloc": ALLOC / len(KEYS), "tf": TF[k],
+                        "variant": S.LIVE_VARIANTS.get(k, {}).get("cfg", {}),
                         "window": f"{MS[k].p.entry_start:%H:%M}–{MS[k].window_end():%H:%M} ET"} for k in KEYS],
            "params": {"risk_pct": P.risk_pct, "max_positions": sum(MS[k].p.max_positions for k in KEYS), "rr": None,
                       "time_stop_min": P.time_stop_min, "daily_loss_halt": P.daily_loss_halt,
@@ -365,7 +379,7 @@ def main():
         univ, out["universe_source"] = universe()
         _, open_entries = round_trips(orders)
         series = load_series(list(univ) + list(open_entries), now)
-        picked = [s for s in univ if s in series and series[s][-1]["c"] >= MIN_PRICE][:UNIVERSE_N]
+        picked = [s for s in univ if s in series[5] and series[5][s][-1]["c"] >= MIN_PRICE][:UNIVERSE_N]
         out["universe"] = picked
         if clock.get("is_open"):
             cancel_stale_entries()

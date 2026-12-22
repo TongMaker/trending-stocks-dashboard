@@ -46,6 +46,8 @@ def test_intraday_trader_full_day():
     raw["PNY"] = [dict(r, o=r["o"] / 40, h=r["h"] / 40, l=r["l"] / 40, c=r["c"] / 40) for r in intraday_rows("PNY", 40, seed=7)]
     raw["SPY"] = intraday_rows("SPY", 40, seed=99, drift=0.0001)
     T = _load("trader", BOT_STRATEGY="v3")
+    T.TF["v3"], T.MS["v3"] = 5, S.make("v3")            # this test drives the 5-minute version
+    T.M, T.P = T.MS["v3"], T.MS["v3"].p
     spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
     cands = sorted((b["end"], s) for s in ["AAA", "BBB", "CCC", "DDD"]
                    for b in S.add_indicators(S.to_bars(raw[s], 5))[-78 * 8:]
@@ -79,6 +81,7 @@ def test_intraday_unfilled_limit_is_cancelled():
     raw = {s: intraday_rows(s, 40, seed=i, drift=0.00015 * (i - 1)) for i, s in enumerate(["AAA", "BBB", "CCC", "DDD"])}
     raw["SPY"] = intraday_rows("SPY", 40, seed=99, drift=0.0001)
     T = _load("trader", BOT_STRATEGY="v3")
+    T.TF["v3"] = 5
     T.M = T.MS["v3"] = S.make("v3", entry="limit")
     T.P = T.M.p
     spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
@@ -132,6 +135,31 @@ def test_intraday_runs_several_methods_long_and_short():
     assert abs(tr["pnl"] - (tr["entry"] - tr["exit"]) * tr["qty"]) < 1e-6
     by = {m["key"]: m for m in out["methods"]}
     assert by["vwt"]["stats"]["trades"] >= 1 and abs(by["vwt"]["alloc"] - 0.05) < 1e-9
+
+
+def test_intraday_15_minute_method_acts_on_completed_15_minute_bars():
+    os.chdir(tempfile.mkdtemp())
+    names = ["AAA", "BBB", "CCC", "DDD"]
+    raw = {s: intraday_rows(s, 40, seed=i, drift=0.0002 * (i - 1), vol=0.002) for i, s in enumerate(names)}
+    raw["SPY"] = intraday_rows("SPY", 40, seed=99)
+    T = _load("trader", BOT_STRATEGY="bbmr")
+    assert T.TF["bbmr"] == 15
+    spy15 = S.add_indicators(S.to_bars(S.resample(raw["SPY"], 15), 15))
+    m = T.MS["bbmr"]
+    m.spy = spy15
+    cands = sorted((b["end"], s) for s in names
+                   for b in S.add_indicators(S.to_bars(S.resample(raw[s], 15), 15))[-26 * 6:]
+                   if b["end"].time() < S.dtime(15, 0) and m.decide(b, s))
+    assert cands, "fixture should contain a 15-minute Bollinger signal"
+    end, sym = cands[-1]
+    b = Broker(raw5=raw)
+    with patched(b):
+        b.now = (end - timedelta(minutes=5)).astimezone(timezone.utc) + timedelta(minutes=1)   # bar not complete
+        out = _tick(T, b, "bot.json")
+        assert not any(a["kind"] == "entry" and a["sym"] == sym for a in out["actions"])
+        b.now = end.astimezone(timezone.utc) + timedelta(minutes=1)
+        out = _tick(T, b, "bot.json")
+    assert any(a["kind"] == "entry" and a["sym"] == sym and a["method"] == "bbmr" for a in out["actions"]), out["actions"]
 
 
 def test_swing_trader_turn_of_month_with_holidays():

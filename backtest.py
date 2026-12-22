@@ -23,7 +23,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 9  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 10  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -68,25 +68,35 @@ def run(live_keys=("orb",)):
     ever = sorted({s for d, v in trending.items() if d >= start.date() for s in v})
     raw = A.bars(ever + ["SPY"], "5Min", start.strftime("%Y-%m-%dT%H:%M:%SZ"))
     print(f"fetched {sum(len(v) for v in raw.values()):,} bars for {len(ever)} trending stocks in {time.time()-t0:.0f}s")
-    series = {}
+    tfs = {5} | {S.LIVE_VARIANTS.get(k, {}).get("tf", 5) for k in live_keys}
+    by_tf = {tf: {} for tf in tfs}
     for s_ in list(raw):
-        series[s_] = S.add_indicators(S.to_bars(raw.pop(s_), 5))
-    spy = series.pop("SPY", None)
+        rows = raw.pop(s_)
+        for tf in tfs:
+            by_tf[tf][s_] = S.add_indicators(S.to_bars(rows if tf == 5 else S.resample(rows, tf), tf))
+    spies = {tf: by_tf[tf].pop("SPY", None) for tf in tfs}
+    series, spy = by_tf[5], spies[5]
     from datetime import date
     split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
 
     def mk(key, improved=True):
-        m = S.make(key, spy, improved=improved)
+        v = S.LIVE_VARIANTS.get(key, {})
+        m = S.make(key, spies[v.get("tf", 5)], improved=improved, **(v.get("cfg", {}) if improved else {}))
         m.allowed = trending
         return m
     out = []
     for key in live_keys:
-        improved = bool(S.IMPROVED.get(key))
+        improved = bool(S.IMPROVED.get(key) or S.LIVE_VARIANTS.get(key))
+        series = by_tf[S.LIVE_VARIANTS.get(key, {}).get("tf", 5)]
         res = S.simulate(series, mk(key), CAPITAL)
         extra = {"split": {k: {"improved" if improved else "base": slim(S.metrics(S.simulate(series, mk(key), CAPITAL, days=d)))}
                            for k, d in split.items()}}
         if improved:
-            extra.update(variant=S.IMPROVED_LABEL.get(key, ""), cfg=S.IMPROVED[key],
+            v = S.LIVE_VARIANTS.get(key, {})
+            extra.update(variant=" + ".join(x for x in (S.IMPROVED_LABEL.get(key, ""), f"{v['tf']}-min bars" if v.get("tf", 5) != 5 else "",
+                                                       "limit entry" if v.get("cfg", {}).get("entry") == "limit" else "",
+                                                       "trend & RS filters" if v.get("cfg", {}).get("daily_trend") else "") if x),
+                         cfg={**S.IMPROVED.get(key, {}), **v.get("cfg", {}), "tf": v.get("tf", 5)},
                          base=S.metrics(S.simulate(series, mk(key, False), CAPITAL)))
             for k, d in split.items():
                 extra["split"][k]["base"] = slim(S.metrics(S.simulate(series, mk(key, False), CAPITAL, days=d)))
@@ -100,6 +110,7 @@ def run(live_keys=("orb",)):
         out.append(pack("spy", "SPY buy & hold (benchmark)", S.buy_and_hold(spy, S.Costs(), CAPITAL),
                         split={k: {"base": slim(S.metrics(S.buy_and_hold(spy, S.Costs(), CAPITAL, days=d)))}
                                for k, d in split.items()}))
+    series = by_tf[5]
     days = sorted({b["day"] for bars in series.values() for b in bars})
     print(f"backtest done in {time.time()-t0:.0f}s")
     return {"version": VERSION, "as_of": now.isoformat(timespec="seconds"), "min_trades": 30,

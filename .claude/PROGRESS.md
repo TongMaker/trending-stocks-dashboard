@@ -2,8 +2,9 @@
 
 ## Current state (2026-12-22)
 - **Live (paper):** 10% intraday = **5 methods × 2%** on the trending stocks (Day-trade picks top 10), long and short:
-  gap-and-go, ORB, late-day momentum, VWAP pullback, prior-day breakout (`BOT_STRATEGY` default
-  `gapgo,orb,ldm,v3,pdh`, top 5 of the 20-method benchmark — only 2 of them were positive in-sample), and 90% daily **best model = turn-of-the-month on SPY** (buy at the
+  Bollinger reversion (15-min), gap-and-go (5-min), Supertrend (15-min, limit, trend/RS), VWAP pullback (15-min),
+  EMA cross (15-min, limit, trend/RS) — `BOT_STRATEGY` default `bbmr,gapgo,st,v3,ema`, variants in
+  `strategy.LIVE_VARIANTS`; all 5 positive in-sample, all negative out-of-sample (~−2% avg) — and 90% daily **best model = turn-of-the-month on SPY** (buy at the
   open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
   Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
   A repository variable `SWING_STRATEGY` would override the default (checked Dec 20: the Space shows TOM 90%, so it is empty or `tom`).
@@ -42,6 +43,7 @@
 | 18 | Bots never ran on Dec 21 (cron dropped) → `live.py` market-hours loop, data every 2 min, page polls 60 s | Space updated 18:05:50 → 18:07:41 UTC; ORB only enters 10:00–12:00 ET, TOM next on Dec 31 |
 | 19 | Intraday: noise-area momentum (Zarattini et al. 2024) on SPY/QQQ, 10 variants (`research.py --nm`) | all lose in-sample; ORB stays; costs = 60–80% of NM gross |
 | 20 | 20-method intraday benchmark (`research.py --bench`) on trending stocks + ETFs; live trader rewritten for several methods, long/short | 2/20 positive IS, 0/20 in both; top 5 live at 2% each as requested |
+| 21 | Improvement levers for all 20 (`research.py --improve`): 15-min bars, limit entries, trend/RS filters, meta-label ML filter | losses cut (7/20 positive IS vs 2/20) but 0/20 positive OOS; ML filter AUC 0.58 OOS, mostly skips trades; new IS top 5 live |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -73,6 +75,21 @@
 | best 2 by 6-month Sharpe | +9.29% (1.28) | −1.48% |
 | tom 50 + best other · tom 34 + best 2 others | +4.61% · +9.60% | −0.08% · −2.33% |
 Chasing the recent winner does not work here; TOM's edge is small-sample (~12 trades/yr) but the most consistent.
+
+### Intraday improvement levers — research.py --improve (trending stocks, 3 bps/side)
+| method → in-sample choice | IS net base → chosen | OOS net base → chosen |
+|---|---|---|
+| bbmr → 15-min bars | −8.48% → **+3.92%** | −5.00% → −2.77% |
+| st → 15m + limit + trend/RS | −11.59% → **+3.57%** | −10.20% → −2.37% |
+| gapgo → base | +2.53% | −0.71% |
+| v3 → 15-min | −1.62% → +1.20% | −1.28% → −2.01% |
+| ema → 15m + limit + trend/RS | −16.22% → +0.54% | −17.16% → −2.07% |
+| kelt / donch → 15m + limit + trend/RS | −35.3% / −28.8% → −7.4% / −9.2% | −16.8% / −17.5% → −5.4% / −3.3% |
+| gapfade / drive (OOS positive, IS negative) | −4.26% / −2.50% | +4.36% / +2.74% |
+Meta-label ML (HistGradientBoosting, 15 features, trained on Dec–May, threshold on Jun–Aug): threshold 0.55 turned
+the 20 methods' Jun–Aug sum from −98.9% to +1.8% mostly by skipping trades (0–22 per method); OOS AUC 0.58.
+At 1.5 bps/side the top 5 are still negative OOS (−0.5% to −1.9%). Conclusion: these levers reduce losses; they
+do not create a margin on 5-min IEX data for these stocks.
 
 ### Intraday benchmark — research.py --bench (20 methods, default settings, 3 bps/side; trending = day picks top 10)
 | method | trending IS net (gross) | trending OOS net | ETF (SPY/QQQ/IWM) IS · OOS |
