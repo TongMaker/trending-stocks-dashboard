@@ -119,6 +119,7 @@ def atr(bars, n):
 
 
 OR_ENDS = {15: dtime(9, 45), 30: dtime(10, 0), 60: dtime(10, 30)}
+NOISE_LOOKBACKS = (10, 14, 20)   # days of history for the noise area (NoiseMomentum)
 
 
 def add_indicators(bars: list[dict]) -> list[dict]:
@@ -130,6 +131,7 @@ def add_indicators(bars: list[dict]) -> list[dict]:
     day_closes, dsma = [], None
     orng, c10, c15 = {}, None, None
     first, first_vols, d_hlc, d_trs, datr = None, [], None, [], None
+    tod_moves, d_open = {}, None              # noise area: |close / day open - 1| by time of day, prior days only
     for i, b in enumerate(bars):
         if b["day"] != day:
             if last_close is not None:
@@ -143,6 +145,13 @@ def add_indicators(bars: list[dict]) -> list[dict]:
                 if first:
                     first_vols.append(first["v"])
             d_hlc, first = [b["h"], b["l"], b["c"], prev_close], None
+            d_open = b["o"]
+        tod = b["end"].time()
+        hist = tod_moves.setdefault(tod, [])
+        nz = {n: sum(hist[-n:]) / n for n in NOISE_LOOKBACKS if len(hist) >= n}
+        hist.append(abs(b["c"] / d_open - 1))
+        if len(hist) > max(NOISE_LOOKBACKS):
+            del hist[0]
         tp = (b["h"] + b["l"] + b["c"]) / 3
         pv, vv = pv + tp * b["v"], vv + b["v"]
         d_hlc[0], d_hlc[1], d_hlc[2] = max(d_hlc[0], b["h"]), min(d_hlc[1], b["l"]), b["c"]
@@ -166,7 +175,7 @@ def add_indicators(bars: list[dict]) -> list[dict]:
                  dtrend=(prev_close > dsma) if (prev_close and dsma) else None,
                  f30=(c10 / prev_close - 1) if (c10 and prev_close and t_end > dtime(10, 0)) else None,
                  c1500=c15 if t_end > dtime(15, 0) else None,
-                 first=is_first, f5=first, datr=datr,
+                 first=is_first, f5=first, datr=datr, d_open=d_open, nz=nz,
                  f5_rvol=(first["v"] / (sum(first_vols[-14:]) / len(first_vols[-14:])))
                  if first and len(first_vols) >= 5 and sum(first_vols[-14:]) else None,
                  orh={m: orng[m][0] for m, end in OR_ENDS.items() if m in orng and t_end > end},
@@ -538,6 +547,81 @@ class StocksInPlayORB(Method):
         return (entry - d, entry + far) if side == "long" else (entry + d, entry - far)
 
 
+class NoiseMomentum(Method):
+    """Intraday momentum beyond the "noise area" (Zarattini, Aziz & Barbon, 2024, "Beat the Market"). For each time
+    of day, the noise area is the day's reference price (max/min of today's open and yesterday's close) ± the
+    average absolute move from the open at that time over the last N days. Only at fixed checkpoints (every 30
+    minutes from 10:00): price above the upper bound -> long, below the lower bound -> short. Exit at a checkpoint
+    when price falls back inside — below max(upper bound, VWAP) for a long, above min(lower bound, VWAP) for a short
+    — and always at the close. Few, longer trades in the most liquid ETFs, so costs stay small next to the move."""
+    key, name, short = "nm", "NM · noise-area momentum (SPY)", "Noise-area momentum"
+    DEFAULTS = {"syms": ["SPY"], "lookback": 14, "band": 1.0, "every": 30, "shorts": True,
+                "max_entries_per_day": 6, "vwap_trail": True}
+
+    def default_params(self):
+        n = len(self.cfg["syms"])
+        return Params(entry_start=dtime(10, 0), entry_end=dtime(15, 30), flatten_at=dtime(16, 0), time_stop_min=0,
+                      max_entries_per_day=self.cfg["max_entries_per_day"], max_positions=n,
+                      max_notional_pct=round(0.99 / n, 4), risk_pct=1.0, cooldown_min=0, warmup_bars=0,
+                      daily_loss_halt=-1.0, max_gross=1.0)
+
+    def bounds(self, b):
+        nz, pc = (b.get("nz") or {}).get(self.cfg["lookback"]), b.get("prev_close")
+        if nz is None or pc is None or b.get("d_open") is None:
+            return None
+        w = self.cfg["band"] * nz
+        return max(b["d_open"], pc) * (1 + w), min(b["d_open"], pc) * (1 - w)
+
+    def checkpoint(self, b):
+        t = b["end"].time()
+        return (t.hour * 60 + t.minute - 570) % self.cfg["every"] == 0
+
+    def decide(self, b, sym=None):
+        if sym is not None and sym not in self.cfg["syms"]:
+            return None
+        return super().decide(b, sym)
+
+    def check(self, b, sb=None):
+        t = b["end"].time()
+        if not (self.p.entry_start <= t <= self.p.entry_end) or not self.checkpoint(b):
+            return False, "not a checkpoint"
+        bd = self.bounds(b)
+        if bd is None:
+            return False, "warming up (noise area needs history)"
+        up, lo = bd
+        if b["c"] > up:
+            self._side = "long"
+            return True, "signal"
+        if self.cfg["shorts"] and b["c"] < lo:
+            self._side = "short"
+            return True, "signal"
+        return False, "inside the noise area"
+
+    def levels(self, entry, b):
+        return self.levels_side(entry, b, "long")
+
+    def levels_side(self, entry, b, side):      # disaster stop only; the real exit is the checkpoint rule
+        return (entry * 0.95, entry * 1.5) if side == "long" else (entry * 1.05, entry * 0.5)
+
+    def size(self, equity, cash, entry, stop):
+        p = self.p
+        return max(0, int(math.floor(min(equity * p.max_notional_pct, max(0.0, cash)) / entry)))
+
+    def exit_signal(self, b, pos):
+        if not self.checkpoint(b):
+            return None
+        bd = self.bounds(b)
+        if bd is None:
+            return None
+        up, lo = bd
+        trail = self.cfg["vwap_trail"]
+        if pos["side"] == "long" and b["c"] < (max(up, b["vwap"]) if trail else up):
+            return "back in noise"
+        if pos["side"] == "short" and b["c"] > (min(lo, b["vwap"]) if trail else lo):
+            return "back in noise"
+        return None
+
+
 def in_play(series: dict, top: int = 10, rvol_min: float = 0.0) -> dict:
     """{day: set(symbols)}: the `top` symbols by relative opening-bar volume that day (known at 9:35)."""
     by_day = {}
@@ -548,7 +632,7 @@ def in_play(series: dict, top: int = 10, rvol_min: float = 0.0) -> dict:
     return {d: {s for _, s in sorted(rows, reverse=True)[:top]} for d, rows in by_day.items()}
 
 
-METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2, LateMomentum, StocksInPlayORB)}
+METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2, LateMomentum, StocksInPlayORB, NoiseMomentum)}
 LIVE_METHODS = ("v3", "orb", "mr", "ldm")
 # Improved settings per method, chosen by research.py on the first 2/3 of the year (Dec 24 2025 – Aug 20 2026)
 # by in-sample Sharpe after costs, then checked on the unseen last 1/3 (Aug 21 – Dec 18 2026).

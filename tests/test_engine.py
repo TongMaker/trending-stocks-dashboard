@@ -111,3 +111,38 @@ def test_stop_entry_fills_at_trigger_or_worse():
             assert t["entry"] >= f["h"] - 1e-9, t       # bought at or above the opening-bar high
         else:
             assert t["entry"] <= f["l"] + 1e-9, t       # sold short at or below the opening-bar low
+
+
+def test_noise_momentum_trades_breakouts_only_at_checkpoints():
+    """NM: enters only at :00/:30 checkpoints when price leaves the noise area, flat by the close, and the noise
+    area uses only earlier days (changing the last day's prices does not change its bounds)."""
+    rows = intraday_rows("SPY", 60, seed=7, vol=0.0008)
+    days = sorted({r["t"][:10] for r in rows})
+    last = days[-1]
+    # make the final day a strong steady rally from 10:00 ET (15:00 UTC in winter, 14:00 in summer)
+    today = [r for r in rows if r["t"][:10] == last]
+    p0 = today[0]["o"]
+    for k, r in enumerate(today):                                   # +0.04% every 5 minutes, all day
+        r["o"], r["c"] = p0 * (1 + 0.0004 * k), p0 * (1 + 0.0004 * (k + 1))
+        r["h"], r["l"] = r["c"] * 1.0002, r["o"] * 0.9998
+    ser = {"SPY": S.add_indicators(S.to_bars(rows, 5))}
+    nm = S.make("nm", ser["SPY"])
+    res = S.simulate(ser, nm)
+    assert all(t["side"] in ("long", "short") for t in res["trades"])
+    for t in res["trades"]:
+        t0 = datetime.fromisoformat(t["t0"])
+        assert (t0.hour * 60 + t0.minute - 570) % 30 == 0 and t0.time() >= dtime(10, 0)   # fills right after a checkpoint
+        assert t["t1"][:10] == t["t0"][:10]                       # never held overnight
+    final = [t for t in res["trades"] if t["t0"][:10] == last]
+    assert final and final[0]["side"] == "long"
+    # no look-ahead: the noise area of the last day comes from earlier days only
+    b = [x for x in ser["SPY"] if x["day"].isoformat() == last][20]
+    rows2 = copy.deepcopy(rows)
+    for r in rows2:
+        if r["t"][:10] == last:
+            r["c"] *= 1.05
+    b2 = [x for x in S.add_indicators(S.to_bars(rows2, 5)) if x["day"].isoformat() == last][20]
+    assert b["nz"] == b2["nz"]
+    # symbols outside `syms` are never traded
+    ser["QQQ"] = ser.pop("SPY")
+    assert not S.simulate(ser, S.make("nm", None))["trades"]

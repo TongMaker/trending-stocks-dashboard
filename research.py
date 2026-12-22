@@ -355,6 +355,65 @@ def main_sip():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+NM_VARIANTS = {   # noise-area momentum (strategy.NoiseMomentum), declared before the run
+    "SPY": {},
+    "SPY long-only": {"shorts": False},
+    "SPY hourly checks": {"every": 60},
+    "SPY band x1.25": {"band": 1.25},
+    "SPY 10-day noise": {"lookback": 10},
+    "SPY 20-day noise": {"lookback": 20},
+    "SPY no VWAP trail": {"vwap_trail": False},
+    "QQQ": {"syms": ["QQQ"]},
+    "QQQ long-only": {"syms": ["QQQ"], "shorts": False},
+    "SPY+QQQ": {"syms": ["SPY", "QQQ"]},
+}
+
+
+def main_nm():
+    """Noise-area intraday momentum on SPY/QQQ vs the live ORB (same split, same cost model)."""
+    from datetime import date
+    t0 = time.time()
+    IS = tuple(date.fromisoformat(x) for x in S.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in S.SPLIT["oos"])
+    start = datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc) - timedelta(days=45)
+    raw = A.bars(BASKET + ["SPY", "QQQ"], "5Min", start.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    series = {s: S.add_indicators(S.to_bars(r, 5)) for s, r in raw.items()}
+    spy = series["SPY"]
+    etf = {s: series[s] for s in ("SPY", "QQQ")}
+    basket = {s: series[s] for s in BASKET if s in series}
+    print(f"5-min bars {sum(len(v) for v in series.values()):,} | IS {IS[0]}→{IS[1]} | OOS {OOS[0]}→{OOS[1]} | {time.time()-t0:.0f}s")
+    rows = []
+
+    def emit(method, variant, cfg, ser, make):
+        r = {"method": method, "variant": variant, "cfg": cfg}
+        for label, span in (("is", IS), ("oos", OOS)):
+            res = S.simulate(ser, make(), 100_000.0, days=span)
+            r[label] = slim(S.metrics(res))
+            r[label]["sides"] = {sd: sum(1 for t in res["trades"] if t["side"] == sd) for sd in ("long", "short")}
+        rows.append(r)
+        print("RESULT " + json.dumps(r, default=str))
+        print(f"== {method} {variant}: IS {r['is']['total_return']*100:+.2f}% gross {r['is']['gross_return']*100:+.2f}% "
+              f"Sharpe {r['is']['sharpe'] or 0:.2f} ({r['is']['trades']} tr) | OOS {r['oos']['total_return']*100:+.2f}% "
+              f"gross {r['oos']['gross_return']*100:+.2f}% Sharpe {r['oos']['sharpe'] or 0:.2f} ({r['oos']['trades']} tr)")
+
+    emit("orb", "live (basket 10, improved)", S.IMPROVED["orb"], basket, lambda: S.make("orb", spy))
+    for name, cfg in NM_VARIANTS.items():
+        emit("nm", name, cfg, etf, lambda cfg=cfg: S.NoiseMomentum(spy, **cfg))
+    pool = [r for r in rows if r["is"]["trades"] >= MIN_TRADES and r["is"]["sharpe"] is not None]
+    win = max(pool, key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"]))
+    print(f"BEST intraday: {win['method']} '{win['variant']}' | IS net {win['is']['total_return']*100:+.2f}% "
+          f"Sharpe {win['is']['sharpe']} | OOS net {win['oos']['total_return']*100:+.2f}% Sharpe {win['oos']['sharpe']}")
+    if win["method"] == "nm":          # information only (not used for the choice): ETF fills at tighter costs
+        for label, span in (("is", IS), ("oos", OOS)):
+            m = S.NoiseMomentum(spy, **win["cfg"])
+            m.p.costs = S.Costs(slippage_bps=1.0, half_spread_bps=0.5)
+            print(f"  cost check {label} (1 bp slippage + 0.5 bp half-spread): "
+                  f"{S.metrics(S.simulate(etf, m, 100_000.0, days=span))['total_return']*100:+.2f}%")
+    for label, span in (("is", IS), ("oos", OOS)):
+        print(f"SPY buy&hold {label}: {S.metrics(S.buy_and_hold(spy, S.Costs(), 100_000.0, days=span))['total_return']*100:+.2f}%")
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 def _with(m, allowed):
     m.allowed = allowed
     return m
@@ -412,4 +471,5 @@ def main_blend():
 if __name__ == "__main__":
     import sys
     (main_picks() if "--picks" in sys.argv else main_swing() if "--swing" in sys.argv
-     else main_sip() if "--sip" in sys.argv else main_blend() if "--blend" in sys.argv else main())
+     else main_sip() if "--sip" in sys.argv else main_blend() if "--blend" in sys.argv
+     else main_nm() if "--nm" in sys.argv else main())
