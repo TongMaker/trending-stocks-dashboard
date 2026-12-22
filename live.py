@@ -42,14 +42,14 @@ def ts(s: str) -> datetime:
     return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", s.replace("Z", "+00:00")))
 
 
-def run(script: str, *args: str) -> bool:
+def run(script: str, *args: str, timeout: int = STEP_TIMEOUT) -> bool:
     t = time.time()
     try:
-        r = subprocess.run([sys.executable, script, *args], timeout=STEP_TIMEOUT)
+        r = subprocess.run([sys.executable, script, *args], timeout=timeout)
         ok = r.returncode == 0
     except subprocess.TimeoutExpired:
         ok = False
-        print(f"[live] {script} timed out after {STEP_TIMEOUT}s", flush=True)
+        print(f"[live] {script} timed out after {timeout}s", flush=True)
     print(f"[live] {script} {'ok' if ok else 'FAILED'} in {time.time() - t:.0f}s", flush=True)
     return ok
 
@@ -97,7 +97,7 @@ def main(argv: list[str]) -> None:
     t0 = now_utc()
     deadline = t0 + timedelta(minutes=budget)
     run("picks.py")
-    run("backtest.py", "--if-stale")
+    run("backtest.py", "--if-stale", timeout=900)    # ~5 min once a day (40 trending stocks); cached after
     keep, close = in_session(clock(), t0)
     close = close.astimezone(timezone.utc) if close else None
     if os.environ.get("LIVE_LOOP", "").lower() in ("off", "false", "0", "no") or not keep:

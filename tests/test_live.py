@@ -16,7 +16,7 @@ def _fake(start, open_at, close_at):
         nxt_open = open_at if n < open_at else open_at + timedelta(days=1)
         return {"is_open": is_open, "next_open": nxt_open.isoformat(), "next_close": close_at.isoformat()}
 
-    def run(script, *args):
+    def run(script, *args, timeout=None):
         calls.append((t["now"], script))
         t["now"] += timedelta(seconds=10)       # each step takes a little time
         return True
