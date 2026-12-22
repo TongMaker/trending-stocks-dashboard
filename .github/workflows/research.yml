@@ -37,3 +37,6 @@ jobs:
         run: pip install numpy scikit-learn && python -u research.py --improve
       - if: inputs.mode == 'earnings'
         run: python -u research.py --earnings
+      - if: inputs.mode == 'earnings'
+        run: python -u research.py --earnings
+        env: { EARN_IDENT: gap }

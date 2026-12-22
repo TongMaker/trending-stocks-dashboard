@@ -641,6 +641,7 @@ def main_earnings():
     print(f"daily bars for {len(stocks)} stocks | Finnhub surprises for {sum(1 for v in sur.values() if v)} stocks, "
           f"periods {sorted({str(p) for v in sur.values() for p, _, _ in v})[:8]} | {time.time()-t0:.0f}s", flush=True)
     events = E.find_events(stocks, sur, IS[0], OOS[1])
+    print(f"reaction sessions located by: {E.IDENT}", flush=True)
     print(f"events: {len(events)} (IS {sum(1 for e in events if e['d'] <= IS[1])}, OOS {sum(1 for e in events if e['d'] >= OOS[0])}) | "
           f"with surprise sign {sum(1 for e in events if e['sur'])} | median rvol "
           f"{sorted(e['rvol'] for e in events)[len(events)//2] if events else 0:.1f} | gap >= 2%: "

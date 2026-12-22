@@ -59,16 +59,23 @@ def finnhub_surprises(symbols):
     return out
 
 
-def reaction_session(bars, lo, hi):
-    """Bar with the highest volume / prior-20-session average volume with lo < date <= hi (None if no data)."""
-    best, best_rv = None, 0.0
+IDENT = os.environ.get("EARN_IDENT", "volume")   # how a quarter's reaction session is located (research)
+
+
+def reaction_session(bars, lo, hi, ident=None):
+    """The quarter's reaction session with lo < date <= hi: by "volume" (highest volume / prior-20-session average,
+    known only after the close) or by "gap" (largest |open / previous close - 1|, known at the open — the check
+    that the volume rule's hindsight does not drive the results)."""
+    ident = ident or IDENT
+    best, best_rv, best_key = None, 0.0, -1.0
     for i, b in enumerate(bars):
         if not (lo < b["d"] <= hi) or i < 20:
             continue
         avg = sum(x["v"] for x in bars[i - 20:i]) / 20
         rv = b["v"] / avg if avg else 0.0
-        if rv > best_rv:
-            best, best_rv = (i, b), rv
+        key = rv if ident == "volume" else abs(b["o"] / bars[i - 1]["c"] - 1)
+        if key > best_key:
+            best, best_rv, best_key = (i, b), rv, key
     return best, best_rv
 
 
