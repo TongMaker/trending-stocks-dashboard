@@ -8,6 +8,9 @@
   open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
   Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
   A repository variable `SWING_STRATEGY` would override the default (checked Dec 20: the Space shows TOM 90%, so it is empty or `tom`).
+- **Options (paper, Options tab):** cash-secured at-the-money SPY put, ~30 days, held to expiry (bought back on expiry
+  day; no assignment), up to 75% of equity as collateral = 1 contract (`OPT_STRATEGY=csp_atm_30`, `OPT_ALLOC=0.75`).
+  Overlaps with TOM's SPY on turn-of-month days (margin account).
 - **Runner:** `live.py` chains Actions runs around the clock (sleeps overnight inside its own run; cron missed every
   pre-open start on Dec 22, so cron is only a backstop now) and — bots every 60 s, Space rebuilt every ~2 min
   (verified Dec 21), page polls every 60 s, successor dispatched at 330 min. GitHub cron fired once in 3 days, so
@@ -46,6 +49,7 @@
 | 20 | 20-method intraday benchmark (`research.py --bench`) on trending stocks + ETFs; live trader rewritten for several methods, long/short | 2/20 positive IS, 0/20 in both; top 5 live at 2% each as requested |
 | 21 | Improvement levers for all 20 (`research.py --improve`): 15-min bars, limit entries, trend/RS filters, meta-label ML filter | losses cut (7/20 positive IS vs 2/20) but 0/20 positive OOS; ML filter AUC 0.58 OOS, mostly skips trades; new IS top 5 live |
 | 22 | Earnings-gap research (`research.py --earnings`, ~105 large caps, Finnhub EPS surprises) | volume-located days: intraday gap-and-hold +64/+108 bps (IS/OOS) — but hindsight; gap-located: −8/−24; news-located (144 of 400): −15/+57; needs EDGAR dates (`SEC_USER_AGENT`) |
+| 23 | Options: 13 SPY strategies model-priced (BS on VIX, skew calibrated to real quotes), 2018–23 vs 2024–26; options bot + Options tab | ATM covered call best by worst-case IS Sharpe (1.05; OOS 1.34); live = its put-call twin, ATM cash-secured put |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -77,6 +81,19 @@
 | best 2 by 6-month Sharpe | +9.29% (1.28) | −1.48% |
 | tom 50 + best other · tom 34 + best 2 others | +4.61% · +9.60% | −0.08% · −2.33% |
 Chasing the recent winner does not work here; TOM's edge is small-sample (~12 trades/yr) but the most consistent.
+
+### Options — research_options.py (SPY, model-priced, 2018-11 → 2023 choose · 2024 → 2026 test)
+Model: Black-Scholes, ATM vol = k × VIX, skew 1 − A·m + 0.05·m²; half-spread max($0.01, 1.5%) + $0.02/contract; no
+interest on cash. Uncalibrated (k 0.95, A 0.35) priced real quotes 17% high; calibrated to 222 OTM quotes (k 0.98, A 0.15).
+| strategy | IS Sharpe uncal. / cal. | OOS return, Sharpe (cal.) |
+|---|---|---|
+| **covered call ATM 30d** | 1.12 / 1.05 | +28.6%, 1.34 (SPY +53.9%, 1.00) |
+| **cash-secured put ATM 30d — live (put-call twin)** | 1.00 / 0.96 | +24.7%, 1.20, max DD −7.6% |
+| weekly bull put spread 20Δ | 0.22 / 1.19 | +95.7%, 1.89 — skew-sensitive |
+| iron condor 10Δ 30d | −0.01 / 1.05 | +63.2%, 0.74 — skew-sensitive |
+| long straddle | −0.53 / −0.96 | −47.1% |
+Spreads/condors flip sign with the skew assumption (one day of calibration), so the choice uses each strategy's
+worse IS Sharpe of the two models. Real SPY half-spread median 0.6–0.8% of mid (model assumes 1.5%).
 
 ### Earnings-gap research — research.py --earnings (105 large caps, 3 bps/side, 10% capital per trade)
 | how event days were found | intraday: gap >= 2%, enter 9:35 with the gap, hold to close (IS · OOS bps/trade) | 5-day drift |

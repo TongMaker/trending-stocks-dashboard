@@ -7,7 +7,8 @@ turn-of-the-month on SPY, 90% (`SWING_ALLOC` per daily method; default = the res
 History, results and decisions: `.claude/PROGRESS.md` (read its "Current state" first — not the whole file).
 
 ## Flow (`.github/workflows/update.yml` → `live.py`: start → loop every 60 s / data every 120 s → successor run)
-`picks.py` (top-picks lists → picks.json) → `trader.py` (intraday tick → bot.json) → `swing_trader.py` (daily tick,
+`picks.py` (top-picks lists → picks.json) → `trader.py` (intraday tick → bot.json) → `options_trader.py` (options tick →
+options_bot.json, Options tab) → `swing_trader.py` (daily tick,
 methods in `SWING_STRATEGY`, default `tom` → swing_bot.json) →
 `backtest.py --if-stale` (once/day → backtest.json) → `fetch_data.py` (market data, picks' stocks, Finnhub
 fundamentals cached daily, the JSONs → `render.py` → uploads index.html + data.json to the Space).
@@ -21,6 +22,9 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 | fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
 | trader.py / swing_trader.py | live paper ticks (stateless, read own tagged orders); trader runs several methods, long/short, bracket orders | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
+| options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
+| options_trader.py | options paper bot (Options tab): one structure at a time, delta strikes from snapshots, mleg orders | tags `op-`/`opx-`; `OPT_STRATEGY`, `OPT_ALLOC` |
+| research_options.py | options research + model check vs real quotes (`research.yml` mode `options`) | `run_all`, `model_check` |
 | earnings.py | earnings-day research: event dates (volume / gap / news / SEC EDGAR), intraday + drift rules, summary | `LARGE_CAPS`, `find_events`, `intraday_trades`, `drift_trades` |
 | metalabel.py | meta-label ML filter (features at the signal bar, HistGradientBoosting, `Vetoed` wrapper) — research only | `features`, `fit`, `Vetoed` |
 | blend.py | best daily model: fixed / trailing-performance mixes of the daily methods | `RULES`, `blend`, `weights` |

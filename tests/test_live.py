@@ -66,7 +66,8 @@ def test_outside_the_session_runs_one_cycle():
     open_at, close_at = _day()
     calls, dispatched = _fake(close_at + timedelta(hours=1, minutes=37), open_at, close_at)
     L.main([])
-    assert [s for _, s in calls] == ["picks.py", "backtest.py", "trader.py", "swing_trader.py", "fetch_data.py"]
+    assert [s for _, s in calls] == ["picks.py", "backtest.py", "trader.py", "swing_trader.py", "options_trader.py",
+                                     "fetch_data.py"]
     os.environ["LIVE_LOOP"] = "off"
     calls, _ = _fake(open_at + timedelta(minutes=5), open_at, close_at)
     L.main([])

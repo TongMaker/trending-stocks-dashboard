@@ -192,6 +192,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   <nav class="tabs" role="tablist">
     <button role="tab" id="tab-market" aria-selected="true" aria-controls="v-market">Market</button>
     <button role="tab" id="tab-bot" aria-selected="false" aria-controls="v-bot">Paper trading bot<span class="badge" id="botbadge">—</span></button>
+    <button role="tab" id="tab-opt" aria-selected="false" aria-controls="v-opt">Options</button>
   </nav>
   <div id="v-market" role="tabpanel" aria-labelledby="tab-market">
   <div class="toolbar">
@@ -363,7 +364,30 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
         <div class="note">Paper trading only — orders go to Alpaca's paper endpoint, never a live account. Backtests use IEX bars and simplified fills; they do not predict future results. Not financial advice.</div>
       </div>
     </section>
->
+  </div>
+  <div id="v-opt" role="tabpanel" aria-labelledby="tab-opt" hidden>
+    <h3 class="sect" style="margin-top:2px">Options bot <span class="mut" id="oalloc" style="font-weight:500;font-size:13px"></span></h3>
+    <div class="bbar">
+      <span class="chip"><span class="dot" id="odot"></span><span id="ostat"></span></span>
+      <span><b id="oname"></b></span><span id="otick"></span>
+    </div>
+    <div id="oerr"></div>
+    <section class="kpis" id="okpis"></section>
+    <section class="grid2 w">
+      <div class="panel"><div class="ph"><h2>Open position</h2></div><div id="opos" style="overflow-x:auto"></div></div>
+      <div class="panel"><div class="ph"><h2>Closed trades</h2><span class="mut" id="otrn"></span></div><div id="otrades" style="overflow-x:auto"></div></div>
+    </section>
+    <h3 class="sect">Backtest · SPY option strategies (model-priced, all costs)</h3>
+    <section class="panel" style="margin-bottom:16px">
+      <div class="ph"><h2>Live strategy vs SPY · 2024 → today (not used to choose)</h2></div>
+      <div class="chart" id="ochart"></div><div class="note" id="onote"></div>
+    </section>
+    <section class="panel" style="margin-bottom:16px">
+      <div class="ph"><h2>All strategies · 2018–2023 (choose) vs 2024–2026 (test)</h2></div>
+      <div id="otable" style="overflow-x:auto"></div><div class="note" id="omodel"></div>
+    </section>
+    <section class="panel"><div class="ph"><h2>Options bot activity</h2></div><ul class="acts" id="oacts"></ul>
+      <div class="note">Paper trading only. Option prices in the backtest come from a Black-Scholes model driven by the VIX and recalibrated daily to real SPY quotes — not historical option quotes — so treat them as estimates. Selling puts loses heavily in crashes. Not financial advice.</div></section>
   </div>
 
   <footer>
@@ -694,9 +718,11 @@ function select(sym){st.sel=sym;update();}
 function saveHash(){history.replaceState(null,"",`#v=${st.v}&l=${st.list}&h=${st.h}&s=${st.sel}&c=${st.cmp.join(",")}`);}
 function update(){
   $("tab-market").setAttribute("aria-selected",String(st.v==="market"));$("tab-bot").setAttribute("aria-selected",String(st.v==="bot"));
-  $("v-market").hidden=st.v!=="market";$("v-bot").hidden=st.v!=="bot";
+  $("tab-opt").setAttribute("aria-selected",String(st.v==="opt"));
+  $("v-market").hidden=st.v!=="market";$("v-bot").hidden=st.v!=="bot";$("v-opt").hidden=st.v!=="opt";
   renderBadge();
   if(st.v==="market"){renderLists();const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderCompare();renderHeat();}
+  else if(st.v==="opt") renderOptions();
   else renderBot();
   renderMeta();saveHash();
 }
@@ -747,6 +773,52 @@ function renderSwingBot(){
     {h:"Entry",f:r=>money(r.entry)},{h:"Exit",f:r=>money(r.exit)},{h:"P&L",f:r=>susd(r.pnl)+" ("+pct(r.pct,2)+")",cls:r=>cls(r.pnl)},
     {h:"Exit",f:r=>el("span",{class:"tag",text:(r.reason||"").replace(/_/g," ")})}],tr.slice(0,15),"No closed swing trades yet."));
   $("sacts").replaceChildren(...(W.actions||[]).map(a=>el("li",{},el("b",{class:a.kind==="entry"?"up":a.kind==="error"?"down":"",text:a.kind.toUpperCase()+" "}),document.createTextNode(a.msg))));
+}
+function renderOptions(){
+  const O=DATA.options_bot, B=(DATA.backtest||{}).options;
+  const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
+  if(!O){$("ostat").textContent="Not run yet";$("okpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The options bot has not reported yet. It runs with the live workflow during US market hours."}));}
+  else{
+    const ST={"trading day":["on","Trading day"],"market closed":["","Market closed — idle"],disabled:["","Paused (BOT_ENABLED=false)"],error:["err","Error"]};
+    const [dc,lab]=ST[O.status]||["",O.status||"unknown"];
+    $("odot").className="dot "+dc;$("ostat").textContent=lab;$("oname").textContent=O.name||"";
+    $("otick").textContent="· last run "+agoTxt(O.as_of)+(O.spot?` · SPY ${money(O.spot)}`:"");
+    $("oalloc").textContent=`· up to ${Math.round((O.alloc||0)*100)}% of the paper account as collateral`;
+    $("oerr").replaceChildren(...(O.error?[el("div",{class:"panel",style:"padding:12px 16px;margin-bottom:14px;border-color:var(--down)"},el("b",{class:"down",text:"Last run failed: "}),document.createTextNode(O.error))]:[]));
+    const S_=O.stats||{trades:0},P=O.position;
+    $("okpis").replaceChildren(
+      tile("Options realized P&L",S_.trades?susd(S_.net_pnl):"$0",S_.trades?cls(S_.net_pnl):"",`${S_.trades||0} closed structures`),
+      tile("Win rate",S_.trades?Math.round(S_.win_rate*100)+"%":"—","",S_.trades?`${S_.wins} wins · ${S_.trades-S_.wins} losses`:"no closed trades yet"),
+      tile("Open position",P?`${P.qty}×`:"none","",P?(P.upl!=null?`unrealized ${susd(P.upl)}`:"no quote"):"waiting to open",P&&P.upl!=null?cls(P.upl):""),
+      tile("Expiry",P?P.exp:"—","",P?`${P.dte} days left · credit $${(-P.open).toFixed(2)}/share`:`~${O.dte||30} days out when opened`));
+    $("opos").replaceChildren(P?table([
+      {h:"Leg",l:1,f:r=>`${r.side==="sell"?"Short":"Long"} ${r.kind}`},{h:"Strike",f:r=>money(r.k)},{h:"Expiry",l:1,f:r=>String(r.exp)},
+      {h:"Contract",l:1,f:r=>el("span",{class:"mut",text:r.symbol})}],P.legs,""):el("div",{class:"empty",text:"No open option position — the bot opens one on the next trading day between 10:00 and 15:00 ET."}));
+    const tr=O.trades||[];$("otrn").textContent=tr.length?`last ${Math.min(tr.length,12)}`:"";
+    $("otrades").replaceChildren(table([
+      {h:"Opened",l:1,f:r=>String(r.t0).slice(0,10)},{h:"Closed",l:1,f:r=>String(r.t1).slice(0,10)},
+      {h:"Credit",f:r=>"$"+(-r.open).toFixed(2)},{h:"Paid back",f:r=>"$"+(+r.close||0).toFixed(2)},{h:"Qty",f:r=>String(r.qty)},
+      {h:"P&L",f:r=>susd(r.pnl),cls:r=>cls(r.pnl)},{h:"Exit",f:r=>el("span",{class:"tag",text:String(r.reason).replace(/_/g," ")})}],tr.slice(0,12),"No closed option trades yet."));
+    $("oacts").replaceChildren(...(O.actions||[]).map(a=>el("li",{},el("b",{class:a.kind==="entry"?"up":a.kind==="error"?"down":"",text:a.kind.toUpperCase()+" "}),document.createTextNode(a.msg))));
+  }
+  if(!B||!B.rows){$("otable").replaceChildren(el("div",{class:"empty",text:"The options backtest runs once a day with the dashboard backtests."}));$("ochart").replaceChildren();return;}
+  const live=B.live, f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%", f2=x=>x==null?"—":x.toFixed(2);
+  const rows=[...B.rows].sort((a,b)=>(b.is.sharpe||-9)-(a.is.sharpe||-9));
+  $("otable").replaceChildren(table([
+    {h:"Strategy",l:1,f:r=>{const s=el("span",{},document.createTextNode(r.name));if(r.method===live)s.append(el("span",{class:"tag",text:"live"}));return s;}},
+    {h:"Choose: return",f:r=>f1(r.is.total_return),cls:r=>cls(r.is.total_return)},{h:"Sharpe",f:r=>f2(r.is.sharpe)},{h:"Max DD",f:r=>f1(r.is.max_drawdown)},
+    {h:"Test: return",f:r=>f1(r.oos.total_return),cls:r=>cls(r.oos.total_return)},{h:"Sharpe",f:r=>f2(r.oos.sharpe)},{h:"Max DD",f:r=>f1(r.oos.max_drawdown)}],
+    [...rows,{method:"spy",name:"SPY buy & hold (benchmark)",is:B.spy.is,oos:B.spy.oos}],""));
+  const C=B.calibration;
+  $("omodel").textContent=(C?`Pricing model calibrated today to ${C.n} real out-of-the-money SPY quotes: ATM vol = ${C.atm_mult.toFixed(2)} × VIX, skew ${C.skew_a.toFixed(2)}, median error ${(C.err*100).toFixed(0)}%. `:"")+
+    `Choosing rule: the better of each strategy's worst in-sample Sharpe under the uncalibrated and the calibrated model; the at-the-money covered call won and the bot sells its put-call-parity twin (an at-the-money cash-secured put) so SPY shares stay free for the TOM bot. No interest is credited on idle cash.`;
+  const cv=B.curves||{}, mk=(k,i,dash,label)=>{const c=cv[k];if(!c)return null;const pts=c.d.map((d,j)=>({k:d,x:Date.parse(d+"T12:00:00Z"),y:(c.e[j]/c.e[0]-1)*100}));
+    return {sym:label,pts,color:dash?css("--faint"):css("--s1"),dash,byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{weekday:"short",month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}:{month:"short",year:"2-digit",timeZone:"UTC"})};};
+  const lines=[mk(live,0,false,"Live strategy"),mk("spy",1,true,"SPY")].filter(Boolean);
+  if(lines.length&&lines[0].pts.length>1) lineChart($("ochart"),{lines,height:280,baseline:0,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"%",ariaLabel:"Options strategy vs SPY",
+    tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("b",{text:L.sym}),el("span",{class:cls(p.y),text:(p.y>=0?"+":"−")+Math.abs(p.y).toFixed(1)+"%"})))});
+  const r=B.rows.find(x=>x.method===live);
+  $("onote").textContent=r?`Live strategy 2024 → today: ${f1(r.oos.total_return)}, Sharpe ${f2(r.oos.sharpe)}, max drawdown ${f1(r.oos.max_drawdown)} · SPY ${f1(B.spy.oos.total_return)} (Sharpe ${f2(B.spy.oos.sharpe)}, max DD ${f1(B.spy.oos.max_drawdown)}).`:"";
 }
 function renderBot(){
   renderSwingBot();
@@ -899,11 +971,12 @@ function renderWalkForward(T,P){
   $(P+"wfnote").textContent=`Each improvement was picked from a small, pre-declared set of variants using only the in-sample months (best Sharpe after costs, ≥${T.min_trades||30} trades), then run unchanged on the later out-of-sample months it never saw. Bold = improved beat the original rules. Same costs everywhere; each cell starts from $100K.`;
 }
 $("tab-market").onclick=()=>{st.v="market";update();};$("tab-bot").onclick=()=>{st.v="bot";update();};
+$("tab-opt").onclick=()=>{st.v="opt";update();};
 function init(){
   prep();
   const q=new URLSearchParams(location.hash.slice(1)), syms=DATA.stocks.map(s=>s.sym);
   if(H.includes(q.get("h"))) st.h=q.get("h");
-  if(["market","bot"].includes(q.get("v"))) st.v=q.get("v");
+  if(["market","bot","opt"].includes(q.get("v"))) st.v=q.get("v");
   if(q.get("l")&&(q.get("l")==="active"||((DATA.lists||{})[q.get("l")]||[]).length)) st.list=q.get("l");
   if(!q.get("s")){const c=cur();if(c.length&&!c.some(x=>x.sym===st.sel))st.sel=c[0].sym;}
   st.sel=syms.includes(q.get("s"))?q.get("s"):(syms.includes(st.sel)?st.sel:syms[0]);

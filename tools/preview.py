@@ -15,6 +15,7 @@ from helpers import ROOT, daily_rows, intraday_rows, sessions  # noqa: E402
 sys.path.insert(0, ROOT)
 import alpaca_api as A  # noqa: E402
 import backtest as BT  # noqa: E402
+import strategy as S  # noqa: E402
 from render import render_html  # noqa: E402
 
 out = sys.argv[1] if len(sys.argv) > 1 else "/tmp/dashboard_preview.html"
@@ -31,7 +32,7 @@ def fake_bars(symbols, timeframe, start, end=None, feed="iex", adjustment="split
 
 
 A.bars = fake_bars
-bt = BT.run("orb")
+bt = BT.run(["bbmr", "gapgo", "st", "v3", "ema"])
 bt["swing"] = BT.run_swing("tom")
 stocks = []
 for i, s in enumerate(f"TST{c}" for c in "ABCDEFGHIJ"):
@@ -63,7 +64,37 @@ fund = {s: {"name": f"{s} Test Corp", "industry": "Technology", "country": "US",
             "analysts": {"period": "2026-12-01", "strong_buy": 12, "buy": 20, "hold": 9, "sell": 1, "strong_sell": 0}}
         for i, s in enumerate(syms[:6])}
 fund[syms[6]] = {"etf": True, "as_of_day": END.isoformat()}
-payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX",
+# options tab: model backtest on a synthetic SPY/VIX path + a fake open position
+import options as O  # noqa: E402
+from datetime import date as _d  # noqa: E402
+_days, _x = [], _d(2018, 11, 1)
+while _x <= END:
+    if _x.weekday() < 5:
+        _days.append(_x)
+    _x += timedelta(days=1)
+_spy = {d: 280 * (1.0003 ** i) * (1 + 0.04 * ((i % 90) - 45) / 45) for i, d in enumerate(_days)}
+_vix = {d: 13 + (i % 40) / 4 for i, d in enumerate(_days)}
+_spans = {k: tuple(_d.fromisoformat(x) for x in v) for k, v in O.SPLIT.items()}
+_rows = [{"method": k, "name": sp.name, **{lab: BT.slim(S.metrics(O.simulate(sp, _days, _spy, _vix, span)))
+                                          for lab, span in _spans.items()}} for k, sp in O.SPECS.items()]
+_oos = (_spans["oos"][0], _days[-1])
+_live = O.simulate(O.SPECS["csp_atm_30"], _days, _spy, _vix, _oos)
+_h = O.spy_hold(_days, _spy, _oos)
+bt["options"] = {"live": "csp_atm_30", "rows": _rows, "spy": {lab: BT.slim(S.metrics(O.spy_hold(_days, _spy, sp)))
+                                                              for lab, sp in _spans.items()},
+                 "curves": {"csp_atm_30": {"d": [d for d, _ in _live["curve"]], "e": [e for _, e in _live["curve"]]},
+                            "spy": {"d": [d for d, _ in _h["curve"]], "e": [e for _, e in _h["curve"]]}},
+                 "calibration": {"n": 222, "atm_mult": 0.98, "skew_a": 0.15, "err": 0.076, "half_spread": 0.006}}
+opt_bot = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "enabled": True, "strategy": "csp_atm_30",
+           "name": O.SPECS["csp_atm_30"].name, "alloc": 0.75, "dte": 30, "spot": 731.2, "status": "trading day",
+           "position": {"legs": [{"symbol": "SPY270122P00731000", "side": "sell", "kind": "put", "k": 731.0,
+                                  "exp": "2027-01-22"}], "qty": 1, "open": -11.4, "value": -9.8, "exp": "2027-01-22",
+                        "dte": 31, "upl": 160.0, "t0": "2026-12-22T15:10:00Z"},
+           "trades": [{"t0": "2026-11-20T15:00:00Z", "t1": "2026-12-18T21:00:00Z", "open": -10.2, "close": 0.0, "qty": 1,
+                       "pnl": 1020.0, "reason": "expired"}],
+           "stats": {"trades": 1, "wins": 1, "net_pnl": 1020.0, "win_rate": 1.0},
+           "actions": [{"kind": "entry", "msg": "csp_atm_30: SELL put 731 exp 2027-01-22 ×1 limit -11.40/share (TEST)"}]}
+payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot,
            "source": "LOCAL PREVIEW · FAKE DATA", "stocks": stocks, "backtest": bt, "lists": lists, "picks": picks,
            "fundamentals": fund, "fundamentals_enabled": True}
 with open(out, "w", encoding="utf-8") as fh:

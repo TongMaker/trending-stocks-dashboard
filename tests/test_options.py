@@ -1,0 +1,97 @@
+"""Options: pricing model sanity, strategy simulation accounting, and the paper options bot against the broker."""
+import os
+import tempfile
+from datetime import date, datetime, timedelta, timezone
+
+from helpers import Broker, S, intraday_rows, sessions
+from test_traders import _load, _tick, patched
+import options as O
+
+
+def test_black_scholes_parity_and_delta_strikes():
+    s, k, t, v = 100.0, 100.0, 30 / 365, 0.2
+    c, dc = O.bs("call", s, k, t, v)
+    p, dp = O.bs("put", s, k, t, v)
+    import math
+    assert abs((c - p) - (s * math.exp(-O.Q * t) - k * math.exp(-O.R * t))) < 1e-9     # put-call parity
+    assert 0.45 < dc < 0.6 and -0.55 < dp < -0.4
+    k16 = O.strike_for_delta("put", 500.0, 45 / 365, 0.16, 0.16)
+    assert 440 < k16 < 490 and O.iv_at(k16, 500.0, 45 / 365, 0.16) > 0.16                # skew: OTM puts dearer
+
+
+def test_simulation_reconciles_cash_and_trades():
+    days = [d for d in sessions(date(2024, 1, 2), date(2024, 12, 31))]
+    spy = {d: 470 * (1 + 0.0004 * i + 0.01 * ((i % 13) - 6) / 6) for i, d in enumerate(days)}
+    vix = {d: 14 + (i % 20) / 4 for i, d in enumerate(days)}
+    for key, spec in O.SPECS.items():
+        res = O.simulate(spec, days, spy, vix, (days[0], days[-1]))
+        assert res["trades"], key
+        assert abs(res["capital"] + sum(t["pnl"] for t in res["trades"]) - res["curve"][-1][1]) < 1e-6 * res["capital"], key
+        assert all(t["t1"] >= t["t0"] for t in res["trades"])
+
+
+def _chain(b, today, spot):
+    exp = today + timedelta(days=30)
+    exp += timedelta(days=(4 - exp.weekday()) % 7)
+    t = (exp - today).days / 365
+    for k in range(int(spot * 0.8), int(spot * 1.2) + 1):
+        for kind in ("put", "call"):
+            sym = f"SPY{exp:%y%m%d}{'P' if kind == 'put' else 'C'}{k * 1000:08d}"
+            px, d = O.bs(kind, spot, k, t, 0.18)
+            b.opt_contracts.append({"symbol": sym, "expiration_date": exp.isoformat(), "strike_price": str(k),
+                                    "type": kind, "tradable": True})
+            b.opt_snaps[sym] = {"latestQuote": {"bp": max(0.01, round(px - 0.02, 2)), "ap": round(px + 0.02, 2)},
+                                "greeks": {"delta": d}, "impliedVolatility": 0.18}
+    return exp
+
+
+def test_options_bot_sells_atm_put_and_buys_it_back_on_expiry_day():
+    os.chdir(tempfile.mkdtemp())
+    raw = {"SPY": intraday_rows("SPY", 60, seed=5)}
+    b = Broker(raw5=raw)
+    T = _load("options_trader", OPT_STRATEGY="csp_atm_30", OPT_ALLOC="0.75")
+    day = max(r["t"][:10] for r in raw["SPY"])
+    d0 = date.fromisoformat(day)
+    with patched(b):
+        b.now = datetime(d0.year, d0.month, d0.day, 10, 30, tzinfo=S.ET).astimezone(timezone.utc)
+        spot = b.price("SPY")
+        exp = _chain(b, d0, spot)
+        out = _tick(T, b, "options_bot.json")
+        ent = [a for a in out["actions"] if a["kind"] == "entry"]
+        assert ent and "SELL put" in ent[0]["msg"], out["actions"]
+        short = [s for s, p in b.pos.items() if s.startswith("SPY2") and p["qty"] < 0]
+        assert len(short) == 1
+        k = int(short[0][-8:]) / 1000
+        assert abs(k - spot) <= 1.0                                   # at the money
+        qty = -b.pos[short[0]]["qty"]
+        assert qty == int(100_000 * 0.75 // (k * 100))               # cash-secured sizing
+        assert not [a for a in _tick(T, b, "options_bot.json")["actions"] if a["kind"] == "entry"], "one at a time"
+        # expiry day: the put is in the money -> bought back before the close
+        b.opt_snaps[short[0]]["latestQuote"] = {"bp": 3.00, "ap": 3.10}
+        b.now = datetime(exp.year, exp.month, exp.day, 15, 35, tzinfo=S.ET).astimezone(timezone.utc)
+        out = _tick(T, b, "options_bot.json")
+    assert any(a["kind"] == "exit" and "expiry day" in a["msg"] for a in out["actions"]), out["actions"]
+    assert short[0] not in b.pos
+    tr = out["trades"][0]
+    credit = -tr["open"]
+    assert abs(tr["pnl"] - (credit - 3.10) * 100 * qty) < 1e-6 and tr["reason"] == "expiry_day"
+
+
+def test_options_bot_books_a_worthless_expiry():
+    os.chdir(tempfile.mkdtemp())
+    raw = {"SPY": intraday_rows("SPY", 60, seed=6)}
+    b = Broker(raw5=raw)
+    T = _load("options_trader", OPT_STRATEGY="csp_atm_30", OPT_ALLOC="0.75")
+    d0 = date.fromisoformat(max(r["t"][:10] for r in raw["SPY"]))
+    with patched(b):
+        b.now = datetime(d0.year, d0.month, d0.day, 11, 0, tzinfo=S.ET).astimezone(timezone.utc)
+        exp = _chain(b, d0, b.price("SPY"))
+        _tick(T, b, "options_bot.json")
+        sym = next(s for s in b.pos if s.startswith("SPY2"))
+        b.pos.pop(sym)                                                # expired out of the money
+        b.now = datetime(exp.year, exp.month, exp.day, 17, 0, tzinfo=S.ET).astimezone(timezone.utc)
+        out = _tick(T, b, "options_bot.json")
+    tr = out["trades"][0]
+    assert tr["reason"] == "expired" and abs(tr["pnl"] - (-tr["open"]) * 100 * tr["qty"]) < 1e-6 and tr["pnl"] > 0
+    for k in ("OPT_STRATEGY", "OPT_ALLOC"):
+        os.environ.pop(k, None)

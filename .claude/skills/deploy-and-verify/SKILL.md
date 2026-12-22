@@ -26,6 +26,6 @@ Workflow (`update.yml` → `live.py`): `picks.py` + `backtest.py --if-stale` onc
    only when it ends) or just check the Space's `updated` time. `[live] …` lines summarise each step.
 5. Repository variables that change live behaviour without code: `BOT_ENABLED`, `BOT_STRATEGY`,
    `BOT_UNIVERSE`, `SWING_STRATEGY`, `INTRADAY_ALLOC`, `SWING_ALLOC`, `LIVE_LOOP` (off = one cycle per run),
-   `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120), `LIVE_CHAIN` (off = no overnight chain; cron only).
+   `OPT_STRATEGY`, `OPT_ALLOC` (options bot), `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120), `LIVE_CHAIN` (off = no overnight chain; cron only).
    One `update.yml` run is normally in progress at any time (the chain); a second one waits in the queue.
 6. Live page: https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard

@@ -65,6 +65,8 @@ class Broker:
         self.last_equity = last_equity
         self.ids = itertools.count(1)
         self.rest_limits = False          # True: limit entries rest unfilled
+        self.opt_contracts, self.opt_snaps = [], {}   # options: contracts list, {OCC symbol: snapshot}
+        self.opt_rest = False             # True: option limit orders rest unfilled
 
     # --- prices
     def last5(self, s):
@@ -150,6 +152,41 @@ class Broker:
             return {"timestamp": [1, 2], "equity": [100000, 100100]}
         if path.endswith("/v2/orders") and method == "GET":
             return self.open_orders() if q.get("status") == "open" else list(reversed(self.orders))
+        if path.endswith("/v2/options/contracts"):
+            lo, hi = q.get("expiration_date_gte", "0000"), q.get("expiration_date_lte", "9999")
+            return {"option_contracts": [c for c in self.opt_contracts if lo <= c["expiration_date"] <= hi]}
+        if "/v1beta1/options/snapshots/" in path:
+            exp = q.get("expiration_date")
+            lo, hi = q.get("expiration_date_gte"), q.get("expiration_date_lte")
+            out = {}
+            for sym, sn in self.opt_snaps.items():
+                e = "20" + sym[3:5] + "-" + sym[5:7] + "-" + sym[7:9]
+                if (exp and e != exp) or (lo and e < lo) or (hi and e > hi):
+                    continue
+                out[sym] = sn
+            return {"snapshots": out}
+        if path.endswith("/v2/orders") and method == "POST" and (body.get("order_class") == "mleg"
+                                                                  or len(body.get("symbol", "")) > 10):
+            legs = body.get("legs") or [{"symbol": body["symbol"], "side": body["side"], "ratio_qty": "1"}]
+            o = self._new({"symbol": body.get("symbol", ""), "side": body.get("side", ""), "qty": body["qty"],
+                           "client_order_id": body.get("client_order_id")}, type="limit",
+                          limit_price=body.get("limit_price"), order_class=body.get("order_class", "simple"),
+                          legs=[dict(l, status="new") for l in legs] if body.get("order_class") == "mleg" else None)
+            self.orders.append(o)
+            if not self.opt_rest:
+                q_ = float(body["qty"])
+                for l in legs:
+                    p = self.pos.setdefault(l["symbol"], {"qty": 0.0, "avg": max(0.01, abs(float(body["limit_price"])))})
+                    p["qty"] += q_ if l["side"] == "buy" else -q_
+                    if abs(p["qty"]) < 1e-9:
+                        self.pos.pop(l["symbol"])
+                px = float(body["limit_price"])
+                o.update(status="filled", filled_qty=body["qty"], filled_avg_price=str(px),
+                         filled_at=self.now.isoformat().replace("+00:00", "Z"))
+                for l in o.get("legs") or []:
+                    l["status"] = "filled"
+                self.cash += (-px if body.get("order_class") == "mleg" else (px if body["side"] == "sell" else -px)) * 100 * q_
+            return o
         if path.endswith("/v2/orders") and method == "POST":
             if body.get("order_class") == "bracket":
                 o = self._new(body, limit_price=body.get("limit_price"))

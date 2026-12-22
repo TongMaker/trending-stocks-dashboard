@@ -23,7 +23,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 10  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 11  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -193,6 +193,36 @@ def run_picks():
     return out
 
 
+def run_options(live_key="csp_atm_30"):
+    """SPY option strategies on the pricing model recalibrated to today's real SPY quotes (research_options.py)."""
+    import options as O
+    import research_options as RO
+    from datetime import date
+    t0 = time.time()
+    days, spy, vix = RO.load_data()
+    calib = None
+    try:
+        c = RO.model_check(days, spy, vix)
+        if c:
+            otm = [(d["kind"], d["k"], d["t"], d["mid"]) for d in c["diffs"] if d["otm"]]
+            am, sa, err = O.calibrate(otm, c["s"], c["vix"])
+            calib = {"n": len(otm), "atm_mult": am, "skew_a": sa, "err": err, "half_spread": c["half_spread_median"]}
+    except Exception as e:
+        print("options calibration failed (using defaults):", e)
+    rows, spy_rows, _ = RO.run_all(days, spy, vix)
+    oos = tuple(date.fromisoformat(x) for x in O.SPLIT["oos"])
+    oos = (oos[0], days[-1])
+    curves = {}
+    for key in {live_key}:
+        res = O.simulate(O.SPECS[key], days, spy, vix, oos)
+        curves[key] = {"d": [d for d, _ in res["curve"]], "e": [round(e, 2) for _, e in res["curve"]]}
+    h = O.spy_hold(days, spy, oos)
+    curves["spy"] = {"d": [d for d, _ in h["curve"]], "e": [round(e, 2) for _, e in h["curve"]]}
+    print(f"options backtest: {len(rows)} strategies, calibration {calib} | {time.time()-t0:.0f}s")
+    return {"live": live_key, "rows": rows, "spy": spy_rows, "curves": curves, "calibration": calib,
+            "split": O.SPLIT, "window": [str(days[0]), str(days[-1])]}
+
+
 def cached():
     try:
         from huggingface_hub import hf_hub_download
@@ -223,5 +253,9 @@ if __name__ == "__main__":
             bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "tom").strip().lower())
         except Exception as e:
             print("swing backtest failed:", e)
+        try:
+            bt["options"] = run_options((os.environ.get("OPT_STRATEGY") or "csp_atm_30").strip())
+        except Exception as e:
+            print("options backtest failed:", e)
     with open("backtest.json", "w") as fh:
         json.dump(bt, fh, separators=(",", ":"))

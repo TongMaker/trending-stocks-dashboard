@@ -32,6 +32,8 @@ jobs:
       LIVE_LOOP: ${{ vars.LIVE_LOOP }}
       BOT_EVERY: ${{ vars.BOT_EVERY }}
       DATA_EVERY: ${{ vars.DATA_EVERY }}
+      OPT_STRATEGY: ${{ vars.OPT_STRATEGY }}
+      OPT_ALLOC: ${{ vars.OPT_ALLOC }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

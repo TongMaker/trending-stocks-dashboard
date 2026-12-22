@@ -243,7 +243,7 @@ def simulate(spec: Spec, days, spy, vix, span, capital=100_000.0):
                 cost = 0.0 if why == "expiry" else fill_cost(pos["legs"], s, t, atm) * n
                 sh = 0.0
                 if spec.shares:
-                    sh = pos["shares"] * s * (1 - 3e-4)
+                    sh = pos["shares"] * s
                     cost += pos["shares"] * s * 3e-4
                 cash += v * 100 * n - cost + sh
                 tot["impact"] += cost

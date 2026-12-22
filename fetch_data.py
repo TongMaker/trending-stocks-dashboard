@@ -171,7 +171,8 @@ def collect():
     f = payload["fundamentals"]
     print(f"fundamentals: key {'set' if payload['fundamentals_enabled'] else 'MISSING'} | {len(f)} symbols | "
           f"with P/E {sum(1 for v in f.values() if v.get('pe') is not None)} | ETFs {sum(1 for v in f.values() if v.get('etf'))}")
-    for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json"), ("swing_bot", "swing_bot.json")):  # written by trader.py / backtest.py
+    for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json"), ("swing_bot", "swing_bot.json"),
+                       ("options_bot", "options_bot.json")):  # written by trader.py / backtest.py
         if os.path.exists(fname):
             with open(fname) as fh:
                 payload[key] = json.load(fh)

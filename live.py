@@ -90,6 +90,7 @@ def dispatch_next() -> None:
 def cycle(publish: bool) -> None:
     run("trader.py")
     run("swing_trader.py")
+    run("options_trader.py")
     if publish:
         run("fetch_data.py")
 

@@ -14,6 +14,7 @@ Split dates: `strategy.SPLIT` (IS Dec 24 2025 – Aug 20 2026, OOS Aug 21 – De
 | `both` | intraday + swing | |
 | `picks` | picks lists vs universe/SPY + hit rates; bots limited to picks | `main_picks()` |
 | `sip` | stocks-in-play ORB variants, ORB with shorts vs live ORB (40 stocks, 5-min, ~5 min run) | `SIP_VARIANTS` |
+| `options` | 13 SPY option strategies (model-priced) 2018–23 vs 2024–26 + model check vs real quotes + calibration | `options.SPECS` |
 | `earnings` | earnings-day gap / drift variants on ~105 large caps; event dates via `EARN_IDENT` (volume, gap, news, edgar — edgar needs `SEC_USER_AGENT`) | `earnings.py` |
 | `improve` | the 20 methods × 15-min / limit / filters / meta-label ML filter; CHOSEN + TOP5 lines (~16 min) | `IMPROVE_VARIANTS`, `metalabel.py` |
 | `bench` | all 20 intraday methods on trending stocks (day picks top 10) and SPY/QQQ/IWM; TOP5 lines (~4 min) | `BENCH` |
