@@ -305,7 +305,7 @@ def calibrate(quotes, s, vix_now):
     for am in [x / 100 for x in range(60, 101, 2)]:
         for sa in [x / 100 for x in range(0, 61, 5)]:
             ATM_MULT, SKEW_A = am, sa
-            errs = sorted(abs(math.log(price(kind, s, k, t, am * vix_now / 100) / mid)) for kind, k, t, mid in quotes)
+            errs = sorted(abs(math.log(max(price(kind, s, k, t, am * vix_now / 100), 1e-4) / mid)) for kind, k, t, mid in quotes)
             e = errs[len(errs) // 2]
             if best is None or e < best[2]:
                 best = (am, sa, e)
