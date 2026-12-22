@@ -483,6 +483,144 @@ def main_bench():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+IMPROVE_VARIANTS = {   # (bar minutes, settings) — declared before the run; same for every method
+    "base": (5, {}),
+    "15-min bars": (15, {}),
+    "limit entry": (5, {"entry": "limit"}),
+    "trend+RS filters": (5, {"daily_trend": True, "rel_strength": True}),
+    "15m+limit+filters": (15, {"entry": "limit", "daily_trend": True, "rel_strength": True}),
+}
+ML_THRESHOLDS = (0.45, 0.5, 0.55, 0.6, 0.65, 0.7)
+IS_A_END, IS_B_START = "2026-05-29", "2026-06-01"     # meta-label: train on IS-A, pick the threshold on IS-B
+
+
+def main_improve():
+    """Re-test the 20 methods, then the levers against costs: 15-min bars, passive limit entries, trend/RS filters,
+    and a meta-label ML filter. Honest selection: rule variants by in-sample Sharpe; the ML filter by its
+    validation months (IS-B, model trained on IS-A only). Out-of-sample (Aug 21 – Dec 18) is reported, never used."""
+    import metalabel as ML
+    import picks as P
+    import swing as W
+    from datetime import date
+    t0 = time.time()
+    IS = tuple(date.fromisoformat(x) for x in S.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in S.SPLIT["oos"])
+    ISA, ISB = (IS[0], date.fromisoformat(IS_A_END)), (date.fromisoformat(IS_B_START), IS[1])
+    d0 = datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc)
+    raw = A.bars(sorted(set(P.UNIVERSE) | {"SPY"}), "1Day", (d0 - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 adjustment="all")
+    daily = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    prep = P.prepare(daily, P.UNIVERSE)
+    trending = P.allowed_by_day(prep, sorted(b["d"] for b in daily["SPY"]), "day", 10)
+    ever = sorted({s for d, v in trending.items() if IS[0] <= d <= OOS[1] for s in v})
+    raw5 = A.bars(ever + ["SPY"], "5Min", (d0 - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    by_tf = {5: {}, 15: {}}
+    for s in list(raw5):
+        rows = raw5.pop(s)
+        by_tf[15][s] = S.add_indicators(S.to_bars(S.resample(rows, 15), 15))
+        by_tf[5][s] = S.add_indicators(S.to_bars(rows, 5))
+    spy = {tf: by_tf[tf]["SPY"] for tf in by_tf}
+    stocks = {tf: {s: v for s, v in by_tf[tf].items() if s != "SPY"} for tf in by_tf}
+    print(f"{len(ever)} trending stocks | 5-min bars {sum(len(v) for v in by_tf[5].values()):,} | {time.time()-t0:.0f}s",
+          flush=True)
+
+    def mk(key, tf, cfg):
+        m = _bench_method(key, spy[tf], stocks[tf]) if not cfg else S.make(key, spy[tf], **cfg)
+        if key == "nm":
+            m = S.NoiseMomentum(spy[tf], syms=list(stocks[tf]), **{k: v for k, v in cfg.items()})
+            m.p.max_positions, m.p.max_notional_pct = 5, 0.20
+        m.allowed = trending
+        return m
+
+    def run(m, tf, span, costs=None):
+        if costs:
+            (m.inner if hasattr(m, "inner") else m).p.costs = costs
+        return S.simulate(stocks[tf], m, 100_000.0, days=span)
+
+    rows, base_res = [], {}
+    for key in BENCH:
+        for name, (tf, cfg) in IMPROVE_VARIANTS.items():
+            r = {"method": key, "variant": name, "tf": tf, "cfg": cfg}
+            for label, span in (("is", IS), ("isb", ISB), ("oos", OOS)):
+                res = run(mk(key, tf, cfg), tf, span)
+                r[label] = slim(S.metrics(res))
+                if name == "base" and label == "is":
+                    base_res[key] = res
+            rows.append(r)
+            print("RESULT " + json.dumps(r, default=str), flush=True)
+            print(f"== {key:8s} {name:18s} IS {r['is']['total_return']*100:+7.2f}% (gross {r['is']['gross_return']*100:+6.2f}%, "
+                  f"S {r['is']['sharpe'] or 0:5.2f}, {r['is']['trades']:4d} tr) | OOS {r['oos']['total_return']*100:+7.2f}% "
+                  f"(gross {r['oos']['gross_return']*100:+6.2f}%, S {r['oos']['sharpe'] or 0:5.2f}, {r['oos']['trades']:4d} tr)",
+                  flush=True)
+    # ---- meta-label filter on the base settings (5-min), pooled over the 20 methods
+    mi = {k: i for i, k in enumerate(BENCH)}
+    XA, yA, XI, yI = [], [], [], []
+    for key, res in base_res.items():
+        X, y, t = ML.trade_rows(res, stocks[5], spy[5], mi[key])
+        for x, l, d in zip(X, y, t):
+            XI.append(x), yI.append(l)
+            if d <= ISA[1]:
+                XA.append(x), yA.append(l)
+    print(f"meta-label: {len(XA)} IS-A trades ({sum(yA)/max(1,len(yA)):.0%} winners), {len(XI)} IS trades", flush=True)
+    model_a = ML.fit(XA, yA)
+    valid = {}
+    for thr in ML_THRESHOLDS:
+        tot = 0.0
+        for key in BENCH:
+            res = run(ML.Vetoed(mk(key, 5, {}), model_a, thr, mi[key]), 5, ISB)
+            valid[(key, thr)] = slim(S.metrics(res))
+            tot += valid[(key, thr)]["total_return"]
+        print(f"   threshold {thr:.2f}: IS-B sum of returns over 20 methods {tot*100:+.2f}%", flush=True)
+    base_isb = sum(r["isb"]["total_return"] for r in rows if r["variant"] == "base")
+    thr = max(ML_THRESHOLDS, key=lambda t: sum(valid[(k, t)]["total_return"] for k in BENCH))
+    print(f"   base (no filter) IS-B sum {base_isb*100:+.2f}% | chosen threshold {thr}", flush=True)
+    model = ML.fit(XI, yI)
+    oos_X, oos_y, oos_p = [], [], []
+    for key in BENCH:
+        r = {"method": key, "variant": f"ML filter p>={thr}", "tf": 5, "cfg": {"ml_thr": thr}, "isb": valid[(key, thr)]}
+        res = run(ML.Vetoed(mk(key, 5, {}), model, thr, mi[key]), 5, OOS)
+        r["oos"] = slim(S.metrics(res))
+        r["is"] = dict(r["isb"])                         # the honest in-sample figure for the ML filter = validation
+        rows.append(r)
+        bo = run(mk(key, 5, {}), 5, OOS)
+        X, y, _ = ML.trade_rows(bo, stocks[5], spy[5], mi[key])
+        if X:
+            import numpy as np
+            oos_X += X
+            oos_y += y
+            oos_p += list(model.predict_proba(np.array(X, dtype=float))[:, 1])
+        print("RESULT " + json.dumps(r, default=str), flush=True)
+        print(f"== {key:8s} {'ML filter':18s} valid {r['isb']['total_return']*100:+7.2f}% (S {r['isb']['sharpe'] or 0:5.2f}, "
+              f"{r['isb']['trades']:4d} tr) | OOS {r['oos']['total_return']*100:+7.2f}% (S {r['oos']['sharpe'] or 0:5.2f}, "
+              f"{r['oos']['trades']:4d} tr)", flush=True)
+    print(f"meta-label AUC on all out-of-sample base trades: {ML.auc(oos_y, oos_p)}", flush=True)
+    # ---- per method: best variant by in-sample Sharpe (validation for ML), then the overall top 5
+    best = []
+    for key in BENCH:
+        ok = [r for r in rows if r["method"] == key and r["is"]["trades"] >= MIN_TRADES and r["is"]["sharpe"] is not None]
+        if ok:
+            b = max(ok, key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"]))
+            base = next(r for r in rows if r["method"] == key and r["variant"] == "base")
+            best.append(b)
+            print(f"CHOSEN {key:8s} '{b['variant']}' | IS {b['is']['total_return']*100:+.2f}% S{b['is']['sharpe']:.2f} "
+                  f"(base {base['is']['total_return']*100:+.2f}%) | OOS {b['oos']['total_return']*100:+.2f}% "
+                  f"(base {base['oos']['total_return']*100:+.2f}%)", flush=True)
+    best.sort(key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"]), reverse=True)
+    print("TOP5: " + " | ".join(f"{r['method']} '{r['variant']}' IS {r['is']['total_return']*100:+.2f}% OOS "
+                                f"{r['oos']['total_return']*100:+.2f}%" for r in best[:5]), flush=True)
+    print(f"positive in-sample: {sum(1 for r in best if r['is']['total_return'] > 0)} of {len(best)} methods; "
+          f"positive in both: {sum(1 for r in best if r['is']['total_return'] > 0 and r['oos']['total_return'] > 0)}")
+    cheap = S.Costs(slippage_bps=1.0, half_spread_bps=0.5)   # information only: half the assumed fill costs
+    for r in best[:5]:
+        if r["variant"].startswith("ML"):
+            continue
+        tf, cfg = IMPROVE_VARIANTS[r["variant"]]
+        a = S.metrics(run(mk(r["method"], tf, cfg), tf, IS, cheap))["total_return"]
+        o = S.metrics(run(mk(r["method"], tf, cfg), tf, OOS, cheap))["total_return"]
+        print(f"   cost check {r['method']} '{r['variant']}' at 1.5 bps/side: IS {a*100:+.2f}% OOS {o*100:+.2f}%")
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 def _with(m, allowed):
     m.allowed = allowed
     return m
@@ -541,4 +679,5 @@ if __name__ == "__main__":
     import sys
     (main_picks() if "--picks" in sys.argv else main_swing() if "--swing" in sys.argv
      else main_sip() if "--sip" in sys.argv else main_blend() if "--blend" in sys.argv
-     else main_nm() if "--nm" in sys.argv else main_bench() if "--bench" in sys.argv else main())
+     else main_nm() if "--nm" in sys.argv else main_bench() if "--bench" in sys.argv
+     else main_improve() if "--improve" in sys.argv else main())

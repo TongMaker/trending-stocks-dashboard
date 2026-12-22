@@ -76,6 +76,25 @@ def to_bars(rows: list[dict], tf_min: int) -> list[dict]:
     return out
 
 
+def resample(rows: list[dict], tf_min: int) -> list[dict]:
+    """Alpaca 5-minute bar dicts -> `tf_min`-minute bar dicts (same format), aligned to the clock (9:30, 9:45, ...)."""
+    out, cur, key = [], None, None
+    for r in rows:
+        dt = datetime.fromisoformat(r["t"].replace("Z", "+00:00"))
+        k = dt.replace(minute=dt.minute - dt.minute % tf_min, second=0, microsecond=0)
+        if k != key:
+            if cur:
+                out.append(cur)
+            key, cur = k, {"t": k.strftime("%Y-%m-%dT%H:%M:%SZ"), "o": r["o"], "h": r["h"], "l": r["l"], "c": r["c"],
+                           "v": r.get("v") or 0}
+        else:
+            cur["h"], cur["l"], cur["c"] = max(cur["h"], r["h"]), min(cur["l"], r["l"]), r["c"]
+            cur["v"] += r.get("v") or 0
+    if cur:
+        out.append(cur)
+    return out
+
+
 def ema(vals, n):
     k, e, out = 2 / (n + 1), None, []
     for v in vals:

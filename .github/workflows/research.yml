@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -32,3 +32,5 @@ jobs:
         run: python research.py --nm
       - if: inputs.mode == 'bench'
         run: python -u research.py --bench
+      - if: inputs.mode == 'improve'
+        run: pip install numpy scikit-learn && python -u research.py --improve

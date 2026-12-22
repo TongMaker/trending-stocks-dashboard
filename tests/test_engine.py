@@ -146,3 +146,34 @@ def test_noise_momentum_trades_breakouts_only_at_checkpoints():
     # symbols outside `syms` are never traded
     ser["QQQ"] = ser.pop("SPY")
     assert not S.simulate(ser, S.make("nm", None))["trades"]
+
+
+def test_resample_to_15_minutes_keeps_ohlcv():
+    rows = intraday_rows("AAA", 3, seed=3)
+    r15 = S.resample(rows, 15)
+    assert len(r15) * 3 == len(rows)
+    first3 = rows[:3]
+    assert r15[0]["o"] == first3[0]["o"] and r15[0]["c"] == first3[2]["c"]
+    assert r15[0]["h"] == max(r["h"] for r in first3) and r15[0]["v"] == sum(r["v"] for r in first3)
+    bars = S.to_bars(r15, 15)
+    assert bars[0]["dt"].time() == dtime(9, 30) and bars[0]["end"].time() == dtime(9, 45)
+
+
+def test_meta_label_veto_only_removes_signals():
+    try:
+        import metalabel as ML
+    except Exception:
+        return
+    try:
+        import sklearn  # noqa: F401
+    except ImportError:
+        return
+    ser, spy = _series(60)
+    base = S.simulate(ser, S.make("vwt", spy))
+    X, y, _ = ML.trade_rows(base, ser, spy, 0)
+    assert len(X) == len(base["trades"]) and all(len(x) == len(ML.FEATURES) + 1 for x in X)
+    model = ML.fit(X, y)
+    v = ML.Vetoed(S.make("vwt", spy), model, 0.99, 0)
+    res = S.simulate(ser, v)
+    assert len(res["trades"]) <= len(base["trades"]) and v.vetoed > 0
+    assert ML.auc([1, 0, 1, 0], [0.9, 0.1, 0.8, 0.3]) == 1.0
