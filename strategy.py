@@ -645,6 +645,9 @@ IMPROVED: dict[str, dict] = {
     "mr": {"entry": "limit", "daily_trend": True, "rsi2_max": 5, "min_target_bps": 30},
     "ldm": {"daily_trend": True},   # best LDM variant in-sample (+0.60%), still -2.91% out-of-sample: not used live
 }
+# Noise-area momentum (research.py --nm, Dec 22 2026; SPY/QQQ, same split and costs): every one of 10 variants lost
+# in-sample (SPY -11.5% net / -2.4% gross; QQQ -3.2% / +5.5%), so none is adopted. QQQ was +6.0% out-of-sample,
+# but choosing on that would be choosing on the test data. Live ORB stays the rule-based best (IS +1.21%, OOS -0.19%).
 IMPROVED_LABEL = {"v3": "limit entry + trend & RS filters + 3R + no lunch",
                   "orb": "trend & relative-strength filters",
                   "mr": "limit entry + trend filter + RSI(2) < 5 + ≥30 bps target",

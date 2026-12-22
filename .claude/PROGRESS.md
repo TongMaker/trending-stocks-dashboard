@@ -39,6 +39,7 @@
 | 16 | Progress log moved to `.claude/PROGRESS.md`; skills updated (+ progress-log skill) | one place for session memory |
 | 17 | Best daily model research (`blend.py`, `research.py --blend`): 10 fixed / trailing-winner mixes of the six daily methods | **TOM alone** best IS and only one positive OOS; daily bot → TOM 90%, picks sleeve dropped |
 | 18 | Bots never ran on Dec 21 (cron dropped) → `live.py` market-hours loop, data every 2 min, page polls 60 s | Space updated 18:05:50 → 18:07:41 UTC; ORB only enters 10:00–12:00 ET, TOM next on Dec 31 |
+| 19 | Intraday: noise-area momentum (Zarattini et al. 2024) on SPY/QQQ, 10 variants (`research.py --nm`) | all lose in-sample; ORB stays; costs = 60–80% of NM gross |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -70,6 +71,17 @@
 | best 2 by 6-month Sharpe | +9.29% (1.28) | −1.48% |
 | tom 50 + best other · tom 34 + best 2 others | +4.61% · +9.60% | −0.08% · −2.33% |
 Chasing the recent winner does not work here; TOM's edge is small-sample (~12 trades/yr) but the most consistent.
+
+### Intraday round 3 — research.py --nm (noise-area momentum, 5-min IEX, 3 bps/side)
+| candidate | IS net (gross) | OOS net (gross) | trades IS/OOS |
+|---|---|---|---|
+| ORB live (basket 10) | **+1.21% (+1.73%)** | −0.19% (+0.03%) | 52 / 20 |
+| NM SPY (base) | −11.45% (−2.41%) | −1.30% (+4.15%) | 156 / 91 |
+| NM SPY best IS (band ×1.25 / 20-day) | −8.3% / −9.5% | +0.65% / +0.77% | ~115–150 |
+| NM QQQ | −3.16% (+5.51%) | +5.95% (+10.58%) | 145 / 74 |
+| NM SPY+QQQ | −7.35% (+1.48%) | +2.30% (+7.32%) | 301 / 165 |
+No variant positive in-sample → not adopted. QQQ's OOS gain is not a valid reason to adopt (chosen on test data).
+Costs at 3 bps per side are conservative for SPY/QQQ; even so SPY was negative before costs in-sample.
 
 ### Top-picks lists (top 5 held, all costs) — research.py --picks
 | list | IS net | OOS net | picks up over holding period (OOS) |

@@ -14,6 +14,7 @@ Split dates: `strategy.SPLIT` (IS Dec 24 2025 – Aug 20 2026, OOS Aug 21 – De
 | `both` | intraday + swing | |
 | `picks` | picks lists vs universe/SPY + hit rates; bots limited to picks | `main_picks()` |
 | `sip` | stocks-in-play ORB variants, ORB with shorts vs live ORB (40 stocks, 5-min, ~5 min run) | `SIP_VARIANTS` |
+| `nm` | noise-area momentum on SPY/QQQ vs live ORB (5-min, ~2 min run) | `NM_VARIANTS` |
 | `blend` | best daily model: fixed and trailing-winner mixes of the six daily methods (~1 min) | `blend.RULES` |
 
 1. **Declare variants first** (≈5–10 per method, meaningful, no wide sweeps).
