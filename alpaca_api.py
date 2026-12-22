@@ -74,6 +74,19 @@ def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str 
             return out
 
 
+def news(symbols, start: str, end: str, limit: int = 50, max_pages: int = 20) -> list[dict]:
+    """Alpaca/Benzinga news items (headline, created_at, symbols) for `symbols` between start and end, oldest first."""
+    out, token = [], None
+    for _ in range(max_pages):
+        j = call("GET", DATA + "/v1beta1/news" + _q({"symbols": ",".join(symbols), "start": start, "end": end,
+                                                     "limit": limit, "sort": "asc", "page_token": token}))
+        out += j.get("news") or []
+        token = j.get("next_page_token")
+        if not token:
+            break
+    return out
+
+
 def latest_trade(symbol: str, feed: str = "iex") -> float:
     j = call("GET", f"{DATA}/v2/stocks/{symbol}/trades/latest" + _q({"feed": feed}))
     return float(j["trade"]["p"])

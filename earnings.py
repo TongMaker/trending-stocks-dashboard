@@ -6,6 +6,9 @@ session with the highest relative volume (vs its prior 20 days) 7–80 days afte
 exactly one session (no threshold), so small reactions are kept as well as big ones. The surprise is public before
 that session opens (reports come before the open or after the previous close), so using its sign is not look-ahead.
 Without a Finnhub key the same volume rule runs on fixed calendar windows and only the gap direction is used.
+EARN_IDENT: "volume" (default; hindsight: full-day volume), "gap" (largest opening gap; no hindsight but often not
+the report day) or "news" (the first earnings headline's release time from Alpaca/Benzinga news — the real date,
+no price or volume hindsight; the volume guess only narrows where to look, ±6 days).
 
 Variants (declared before the run), costs 3 bps per side (slippage + half spread) on every fill:
   intraday, 5-minute bars of the event session, flat at the close
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from datetime import date, datetime, time as dtime, timedelta, timezone
 
 import strategy as S
@@ -79,6 +83,32 @@ def reaction_session(bars, lo, hi, ident=None):
     return best, best_rv
 
 
+EARN_RE = re.compile(r"\bQ[1-4]\b.{0,60}\b(EPS|Earnings|Results|Sales|Revenue)\b|"
+                     r"\b(EPS|Earnings)\b.{0,40}\b(Beat|Beats|Miss|Misses|Estimate|Est\.?)\b|"
+                     r"\b(Reports|Posts|Announces)\b.{0,40}\b(Quarter|Q[1-4])\b", re.I)
+
+
+def news_session(sym, around, bars):
+    """The reaction session from the first earnings headline (Alpaca/Benzinga news) within ±6 days of `around`:
+    released before 9:30 ET -> that day's session; after 16:00 (or on a holiday/weekend) -> the next session; during
+    the session -> skipped (no clean pre-open signal). Returns (index, bar, headline) or None."""
+    import alpaca_api as A
+    a = datetime(around.year, around.month, around.day, tzinfo=timezone.utc) - timedelta(days=6)
+    items = A.news([sym], a.strftime("%Y-%m-%dT%H:%M:%SZ"), (a + timedelta(days=12)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    for n in items:
+        if sym not in (n.get("symbols") or []) or not EARN_RE.search(n.get("headline") or ""):
+            continue
+        t = datetime.fromisoformat(n["created_at"].replace("Z", "+00:00")).astimezone(S.ET)
+        if dtime(9, 30) <= t.time() < dtime(16, 0) and t.weekday() < 5:
+            continue                                   # released during the session: not a gap setup; keep looking
+        day = t.date() if t.time() < dtime(9, 30) else t.date() + timedelta(days=1)
+        for i, b in enumerate(bars):
+            if b["d"] >= day:
+                return i, b, n["headline"]
+        return None
+    return None
+
+
 def find_events(daily, surprises, start, end):
     """[{sym, d, i, gap, sur, sur_pct, rvol}] — one reaction session per reported quarter."""
     ev = []
@@ -88,10 +118,22 @@ def find_events(daily, surprises, start, end):
             periods = [(date(y, m, 1) - timedelta(days=1), 0, None) for y in (start.year - 1, start.year, end.year)
                        for m in (1, 4, 7, 10)]
         for p, sign, pct in periods:
-            hit, rv = reaction_session(bars, p + timedelta(days=7), p + timedelta(days=80))
+            hit, rv = reaction_session(bars, p + timedelta(days=7), p + timedelta(days=80),
+                                       "volume" if IDENT == "news" else IDENT)
             if not hit:
                 continue
             i, b = hit
+            if IDENT == "news":               # replace the volume guess by the headline's release time
+                try:
+                    found = news_session(s, b["d"], bars)
+                except Exception as e:
+                    print(f"news {s} {b['d']}: {e}")
+                    found = None
+                if not found:
+                    continue
+                i, b, _ = found
+                avg = sum(x["v"] for x in bars[max(0, i - 20):i]) / max(1, min(20, i))
+                rv = b["v"] / avg if avg else 0.0
             if not (start <= b["d"] <= end) or i == 0:
                 continue
             ev.append({"sym": s, "d": b["d"], "i": i, "gap": b["o"] / bars[i - 1]["c"] - 1, "sur": sign,

@@ -54,3 +54,25 @@ def test_drift_uses_surprise_direction_and_summary():
     assert abs(g - -(113 / 110 - 1)) < 1e-12                           # short on a miss, even though it gapped up
     m = E.summarize([(CAL[1], 0.01), (CAL[2], -0.005)], CAL[:5])
     assert m["trades"] == 2 and abs(m["mean_bps"] - 25) < 1e-9 and m["win_rate"] == 0.5
+
+
+def test_news_release_time_sets_the_reaction_session():
+    import alpaca_api as A
+    bars = [{"d": d, "o": 100.0, "h": 101, "l": 99, "c": 100.0, "v": 1e6, "i": i} for i, d in enumerate(CAL)]
+    saved = A.news
+    try:
+        A.news = lambda syms, a, b, **kw: [
+            {"headline": "Analyst upgrades AAA ahead of earnings", "created_at": "2026-01-27T13:00:00Z", "symbols": ["AAA"]},
+            {"headline": "AAA Q4 2025 Adj. EPS $1.20 Beats $1.10 Estimate", "created_at": "2026-01-27T21:05:00Z",
+             "symbols": ["AAA"]}]
+        i, b, h = E.news_session("AAA", date(2026, 1, 28), bars)
+        assert b["d"] == date(2026, 1, 28) and "Beats" in h        # after the close -> next session
+        A.news = lambda syms, a, b, **kw: [
+            {"headline": "AAA Reports Q4 Results", "created_at": "2026-01-28T11:30:00Z", "symbols": ["AAA"]}]
+        assert E.news_session("AAA", date(2026, 1, 28), bars)[1]["d"] == date(2026, 1, 28)   # 6:30 ET: same day
+        A.news = lambda syms, a, b, **kw: [
+            {"headline": "AAA Q4 EPS $1.20 Beats", "created_at": "2026-01-28T15:00:00Z", "symbols": ["AAA"]}]
+        assert E.news_session("AAA", date(2026, 1, 28), bars) is None                       # 10:00 ET: no gap setup
+    finally:
+        A.news = saved
+    assert not E.EARN_RE.search("Apple unveils new iPhone") and E.EARN_RE.search("NVIDIA Q3 Revenue $57B Beats")
