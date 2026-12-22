@@ -621,6 +621,70 @@ def main_improve():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+def main_earnings():
+    """Earnings-gap and post-earnings-drift variants on ~100 large caps (earnings.py); same split, 3 bps per side."""
+    import earnings as E
+    import swing as W
+    from datetime import date
+    t0 = time.time()
+    IS = tuple(date.fromisoformat(x) for x in S.SPLIT["is"])
+    OOS = tuple(date.fromisoformat(x) for x in S.SPLIT["oos"])
+    start = datetime(IS[0].year, IS[0].month, IS[0].day, tzinfo=timezone.utc) - timedelta(days=200)
+    raw = A.bars(E.LARGE_CAPS + ["SPY"], "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+    daily = {s: W.daily_bars(r) for s, r in raw.items()}
+    for bars in daily.values():
+        for i, b in enumerate(bars):
+            b["i"] = i
+    sessions = sorted(b["d"] for b in daily["SPY"])
+    stocks = {s: v for s, v in daily.items() if s != "SPY"}
+    sur = E.finnhub_surprises(list(stocks))
+    print(f"daily bars for {len(stocks)} stocks | Finnhub surprises for {sum(1 for v in sur.values() if v)} stocks, "
+          f"periods {sorted({str(p) for v in sur.values() for p, _, _ in v})[:8]} | {time.time()-t0:.0f}s", flush=True)
+    events = E.find_events(stocks, sur, IS[0], OOS[1])
+    print(f"events: {len(events)} (IS {sum(1 for e in events if e['d'] <= IS[1])}, OOS {sum(1 for e in events if e['d'] >= OOS[0])}) | "
+          f"with surprise sign {sum(1 for e in events if e['sur'])} | median rvol "
+          f"{sorted(e['rvol'] for e in events)[len(events)//2] if events else 0:.1f} | gap >= 2%: "
+          f"{sum(1 for e in events if abs(e['gap']) >= 0.02)}", flush=True)
+    by_day = {}
+    for e in events:
+        by_day.setdefault(e["d"], []).append(e)
+    results = {}                                   # (variant, gap_min) -> [(exit date, net, gross, event date)]
+    for d, evs in sorted(by_day.items()):
+        a = datetime(d.year, d.month, d.day, 9, 30, tzinfo=S.ET).astimezone(timezone.utc)
+        rows = A.bars(sorted({e["sym"] for e in evs}), "5Min", a.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      end=(a + timedelta(hours=7)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        for e in evs:
+            bars5 = [b for b in S.to_bars(rows.get(e["sym"], []), 5) if b["day"] == d]
+            for g in E.GAPS:
+                for v, (gross, net) in E.intraday_trades(e, bars5, g).items():
+                    results.setdefault((v, g), []).append((d, net, gross, d))
+            bars = stocks[e["sym"]]
+            for v, (gross, net) in E.drift_trades(e, bars).items():
+                n = int(v.split("_")[1])
+                results.setdefault((v, 0.0), []).append((bars[e["i"] + n]["d"], net, gross, d))
+    print(f"5-min event sessions fetched | {time.time()-t0:.0f}s", flush=True)
+    rows = []
+    for (v, g), tr in sorted(results.items()):
+        r = {"variant": v, "gap_min": g}
+        for label, span in (("is", IS), ("oos", OOS)):
+            sel = [(x, net) for x, net, gross, d in tr if span[0] <= d <= span[1]]
+            r[label] = E.summarize(sel, [s for s in sessions if span[0] <= s <= span[1]])
+            r[label]["gross_bps"] = (sum(gross for x, net, gross, d in tr if span[0] <= d <= span[1]) / max(1, len(sel))) * 1e4
+        rows.append(r)
+        print("RESULT " + json.dumps(r, default=str), flush=True)
+        f = lambda m: (f"{m.get('trades', 0):4d} tr, {m.get('mean_bps', 0):+6.1f} bps/trade (gross {m.get('gross_bps', 0):+6.1f}), "
+                       f"t {m.get('t') or 0:+5.2f}, win {m.get('win_rate') or 0:.0%}, port {m.get('total_return', 0)*100:+6.2f}%, "
+                       f"S {m.get('sharpe') or 0:5.2f}")
+        print(f"== {v:11s} gap>={g:.0%}  IS {f(r['is'])} | OOS {f(r['oos'])}", flush=True)
+    ok = [r for r in rows if r["is"].get("trades", 0) >= MIN_TRADES and r["is"].get("sharpe") is not None]
+    ok.sort(key=lambda r: (r["is"]["sharpe"], r["is"]["total_return"]), reverse=True)
+    for r in ok[:5]:
+        print(f"RANK {r['variant']} gap>={r['gap_min']:.0%}: IS {r['is']['total_return']*100:+.2f}% S{r['is']['sharpe']:.2f} "
+              f"({r['is']['mean_bps']:+.1f} bps) | OOS {r['oos'].get('total_return', 0)*100:+.2f}% "
+              f"S{r['oos'].get('sharpe') or 0:.2f} ({r['oos'].get('mean_bps', 0):+.1f} bps, {r['oos'].get('trades', 0)} tr)")
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 def _with(m, allowed):
     m.allowed = allowed
     return m
@@ -680,4 +744,4 @@ if __name__ == "__main__":
     (main_picks() if "--picks" in sys.argv else main_swing() if "--swing" in sys.argv
      else main_sip() if "--sip" in sys.argv else main_blend() if "--blend" in sys.argv
      else main_nm() if "--nm" in sys.argv else main_bench() if "--bench" in sys.argv
-     else main_improve() if "--improve" in sys.argv else main())
+     else main_improve() if "--improve" in sys.argv else main_earnings() if "--earnings" in sys.argv else main())

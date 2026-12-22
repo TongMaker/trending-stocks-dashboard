@@ -1,0 +1,176 @@
+"""Earnings-gap research: trade only the session that reacts to an earnings report (python research.py --earnings).
+
+Events. Finnhub's free API gives each stock's last four quarterly EPS results (actual vs estimate) but only a month of
+past announcement dates, so the reaction session is reconstructed from prices: for each reported quarter, the
+session with the highest relative volume (vs its prior 20 days) 7–80 days after the quarter end. Every quarter yields
+exactly one session (no threshold), so small reactions are kept as well as big ones. The surprise is public before
+that session opens (reports come before the open or after the previous close), so using its sign is not look-ahead.
+Without a Finnhub key the same volume rule runs on fixed calendar windows and only the gap direction is used.
+
+Variants (declared before the run), costs 3 bps per side (slippage + half spread) on every fill:
+  intraday, 5-minute bars of the event session, flat at the close
+    gap_go      |gap| >= G, first 5-min candle agrees -> enter 9:35 in the gap direction, stop beyond that candle
+    gap_go_sur  gap_go, only when the gap agrees with the EPS surprise
+    o2c         enter 9:35 in the gap direction, no stop, exit at the close
+    orb30       first break of the 9:30–10:00 range in the gap direction before 12:00, stop at the range middle
+    fade        |gap| >= G and the first candle reverses -> trade against the gap, stop beyond the day's extreme
+  multi-day (daily bars), the post-earnings drift
+    drift_N     enter at the event session's close in the surprise (or gap) direction, exit at the close N sessions later
+"""
+from __future__ import annotations
+
+import math
+import os
+from datetime import date, datetime, time as dtime, timedelta, timezone
+
+import strategy as S
+
+LARGE_CAPS = [
+    "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "AVGO", "TSLA", "LLY", "JPM", "V", "UNH", "XOM", "MA", "COST",
+    "HD", "PG", "JNJ", "WMT", "NFLX", "ABBV", "BAC", "CRM", "ORCL", "CVX", "KO", "MRK", "AMD", "PEP", "ADBE", "TMO",
+    "LIN", "ACN", "MCD", "CSCO", "ABT", "WFC", "DHR", "QCOM", "GE", "INTU", "TXN", "IBM", "DIS", "AMGN", "CAT", "VZ",
+    "PFE", "NOW", "PM", "CMCSA", "UNP", "ISRG", "SPGI", "NEE", "GS", "HON", "AMAT", "RTX", "LOW", "T", "BKNG", "UBER",
+    "AXP", "BLK", "SYK", "MS", "PLD", "ELV", "SCHW", "BA", "DE", "C", "MDT", "LMT", "GILD", "ADP", "SBUX", "MU", "CB",
+    "TMUS", "LRCX", "BMY", "MO", "SO", "ADI", "PANW", "KLAC", "DUK", "CI", "ICE", "ZTS", "SHW", "CME", "CL", "PYPL",
+    "MDLZ", "USB", "TGT", "GM", "F", "INTC", "PLTR", "COP", "NKE"]
+GAPS = (0.02, 0.04)
+DRIFT_DAYS = (1, 3, 5, 10)
+COST = 3e-4          # per side
+POS = 0.10           # capital per trade in the portfolio curve (max 10 at once)
+
+
+# ---------------------------------------------------------------- events
+def finnhub_surprises(symbols):
+    """{sym: [(period date, surprise sign)]} from Finnhub /stock/earnings (free: last 4 quarters)."""
+    import fundamentals as F
+    if not os.environ.get("FINNHUB_API_KEY"):
+        return {}
+    out = {}
+    for s in symbols:
+        try:
+            rows = F._get("/stock/earnings", symbol=s) or []
+        except Exception as e:
+            print(f"finnhub {s}: {e}")
+            continue
+        out[s] = [(date.fromisoformat(r["period"]),
+                   (1 if r["actual"] > r["estimate"] else -1 if r["actual"] < r["estimate"] else 0)
+                   if r.get("actual") is not None and r.get("estimate") is not None else 0,
+                   r.get("surprisePercent")) for r in rows if r.get("period")]
+    return out
+
+
+def reaction_session(bars, lo, hi):
+    """Bar with the highest volume / prior-20-session average volume with lo < date <= hi (None if no data)."""
+    best, best_rv = None, 0.0
+    for i, b in enumerate(bars):
+        if not (lo < b["d"] <= hi) or i < 20:
+            continue
+        avg = sum(x["v"] for x in bars[i - 20:i]) / 20
+        rv = b["v"] / avg if avg else 0.0
+        if rv > best_rv:
+            best, best_rv = (i, b), rv
+    return best, best_rv
+
+
+def find_events(daily, surprises, start, end):
+    """[{sym, d, i, gap, sur, sur_pct, rvol}] — one reaction session per reported quarter."""
+    ev = []
+    for s, bars in daily.items():
+        periods = surprises.get(s)
+        if periods is None:          # no Finnhub: quarter ends as periods, gap direction only
+            periods = [(date(y, m, 1) - timedelta(days=1), 0, None) for y in (start.year - 1, start.year, end.year)
+                       for m in (1, 4, 7, 10)]
+        for p, sign, pct in periods:
+            hit, rv = reaction_session(bars, p + timedelta(days=7), p + timedelta(days=80))
+            if not hit:
+                continue
+            i, b = hit
+            if not (start <= b["d"] <= end) or i == 0:
+                continue
+            ev.append({"sym": s, "d": b["d"], "i": i, "gap": b["o"] / bars[i - 1]["c"] - 1, "sur": sign,
+                       "sur_pct": pct, "rvol": rv})
+    uniq = {(e["sym"], e["d"]): e for e in ev}
+    return sorted(uniq.values(), key=lambda e: (e["d"], e["sym"]))
+
+
+# ---------------------------------------------------------------- trade rules on one event session
+def _ret(side, entry, exit_):
+    g = (exit_ / entry - 1) * (1 if side > 0 else -1)
+    return g, g - 2 * COST
+
+
+def intraday_trades(e, bars5, gap_min):
+    """{variant: (gross, net)} for one event, from its session's 5-minute bars (ET, regular hours)."""
+    out = {}
+    if len(bars5) < 10:
+        return out
+    gap, first = e["gap"], bars5[0]
+    d = 1 if gap > 0 else -1
+    close = bars5[-1]["c"]
+    nxt = bars5[1]["o"]                                 # 9:35 open = first chance to act on the first candle
+    agree = (first["c"] > first["o"]) if d > 0 else (first["c"] < first["o"])
+
+    def run_stop(side, entry, stop, from_i):
+        for b in bars5[from_i:]:
+            if (side > 0 and b["l"] <= stop) or (side < 0 and b["h"] >= stop):
+                px = min(b["o"], stop) if side > 0 else max(b["o"], stop)
+                return _ret(side, entry, px)
+        return _ret(side, entry, close)
+
+    if abs(gap) >= gap_min:
+        out["o2c"] = _ret(d, nxt, close)
+        if agree:
+            stop = first["l"] if d > 0 else first["h"]
+            out["gap_go"] = run_stop(d, nxt, stop, 1)
+            if e["sur"] == d:
+                out["gap_go_sur"] = out["gap_go"]
+        else:
+            stop = first["h"] if d > 0 else first["l"]  # fade a gap up = short; stop above the first candle
+            out["fade"] = run_stop(-d, nxt, stop, 1)
+        hi = max(b["h"] for b in bars5[:6])
+        lo = min(b["l"] for b in bars5[:6])
+        for k, b in enumerate(bars5[6:], 6):
+            t = b["end"].time() if "end" in b else None
+            if t and t > dtime(12, 0):
+                break
+            if (d > 0 and b["c"] > hi) or (d < 0 and b["c"] < lo):
+                if k + 1 < len(bars5):
+                    out["orb30"] = run_stop(d, bars5[k + 1]["o"], (hi + lo) / 2, k + 1)
+                break
+    return out
+
+
+def drift_trades(e, bars):
+    """{f'drift_{n}': (gross, net)}: enter at the event close in the surprise (else gap) direction, hold n sessions."""
+    i, d = e["i"], e["sur"] or (1 if e["gap"] > 0 else -1)
+    out = {}
+    for n in DRIFT_DAYS:
+        if i + n < len(bars):
+            out[f"drift_{n}"] = _ret(d, bars[i]["c"], bars[i + n]["c"])
+    return out
+
+
+# ---------------------------------------------------------------- portfolio metrics
+def summarize(trades, sessions):
+    """trades: [(exit date, net return)]. Portfolio: POS of capital per trade, P&L booked on the exit date."""
+    if not trades:
+        return {"trades": 0}
+    nets = [r for _, r in trades]
+    n = len(nets)
+    mean = sum(nets) / n
+    sd = (sum((r - mean) ** 2 for r in nets) / (n - 1)) ** .5 if n > 1 else 0.0
+    by_day = {}
+    for d, r in trades:
+        by_day[d] = by_day.get(d, 0.0) + POS * r
+    eq, peak, mdd, daily = 1.0, 1.0, 0.0, []
+    for d in sessions:
+        r = by_day.get(d, 0.0)
+        eq *= 1 + r
+        peak = max(peak, eq)
+        mdd = min(mdd, eq / peak - 1)
+        daily.append(r)
+    m = sum(daily) / len(daily)
+    dsd = (sum((x - m) ** 2 for x in daily) / (len(daily) - 1)) ** .5 if len(daily) > 1 else 0.0
+    return {"trades": n, "mean_bps": mean * 1e4, "t": mean / sd * math.sqrt(n) if sd else None,
+            "win_rate": sum(1 for r in nets if r > 0) / n, "total_return": eq - 1, "max_drawdown": mdd,
+            "sharpe": m / dsd * math.sqrt(252) if dsd else None}

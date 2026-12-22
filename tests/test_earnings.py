@@ -1,0 +1,56 @@
+"""Earnings research: one reaction session per quarter, trade rules, costs, portfolio summary."""
+from datetime import date, datetime, timedelta
+
+from helpers import S, sessions  # noqa: F401  (puts the repo on sys.path)
+import earnings as E
+
+CAL = sessions(date(2025, 9, 1), date(2026, 3, 31))
+
+
+def _daily(spike_day, spike_v=5e6):
+    bars = []
+    for i, d in enumerate(CAL):
+        v = spike_v if d == spike_day else 1e6 + 1e4 * (i % 7)
+        o = 101.0 if d == spike_day else 100.0
+        bars.append({"d": d, "o": o, "h": o + 1, "l": o - 1, "c": 100.0, "v": v, "i": i})
+    return bars
+
+
+def test_one_reaction_session_per_quarter_from_relative_volume():
+    spike = date(2026, 1, 28)
+    daily = {"AAA": _daily(spike)}
+    ev = E.find_events(daily, {"AAA": [(date(2025, 12, 31), 1, 4.2)]}, date(2026, 1, 1), date(2026, 3, 31))
+    assert len(ev) == 1 and ev[0]["d"] == spike and ev[0]["sur"] == 1
+    assert abs(ev[0]["gap"] - 0.01) < 1e-9 and ev[0]["rvol"] > 4
+
+
+def _bars5(d, path):
+    t = datetime(d.year, d.month, d.day, 9, 30, tzinfo=S.ET)
+    out = []
+    for k, (o, h, l, c) in enumerate(path):
+        out.append({"dt": t + timedelta(minutes=5 * k), "end": t + timedelta(minutes=5 * (k + 1)), "day": d,
+                    "o": o, "h": h, "l": l, "c": c, "v": 1})
+    return out
+
+
+def test_gap_and_go_stop_and_close_with_costs():
+    d = date(2026, 1, 28)
+    up = [(103, 104, 102.5, 103.8)] + [(103.8 + 0.1 * k, 104 + 0.1 * k, 103.6 + 0.1 * k, 103.9 + 0.1 * k) for k in range(77)]
+    e = {"gap": 0.03, "sur": 1}
+    out = E.intraday_trades(e, _bars5(d, up), 0.02)
+    g, n = out["gap_go"]
+    assert abs(g - (up[-1][3] / up[1][0] - 1)) < 1e-12 and abs(n - (g - 2 * E.COST)) < 1e-12
+    assert out["gap_go_sur"] == out["gap_go"] and "fade" not in out
+    down = [(103, 104, 102.5, 103.8), (103.8, 103.9, 101.0, 101.5)] + [(101.5, 101.6, 101.4, 101.5)] * 76
+    g, _ = E.intraday_trades(e, _bars5(d, down), 0.02)["gap_go"]
+    assert abs(g - (102.5 / 103.8 - 1)) < 1e-12                        # stopped at the first candle's low
+    assert "gap_go" not in E.intraday_trades({"gap": 0.01, "sur": 1}, _bars5(d, up), 0.02)
+
+
+def test_drift_uses_surprise_direction_and_summary():
+    bars = [{"d": d, "c": 100.0 + i, "i": i} for i, d in enumerate(CAL[:30])]
+    e = {"i": 10, "sur": -1, "gap": 0.02}
+    g, n = E.drift_trades(e, bars)["drift_3"]
+    assert abs(g - -(113 / 110 - 1)) < 1e-12                           # short on a miss, even though it gapped up
+    m = E.summarize([(CAL[1], 0.01), (CAL[2], -0.005)], CAL[:5])
+    assert m["trades"] == 2 and abs(m["mean_bps"] - 25) < 1e-9 and m["win_rate"] == 0.5
