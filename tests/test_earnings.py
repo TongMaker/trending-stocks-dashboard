@@ -76,3 +76,16 @@ def test_news_release_time_sets_the_reaction_session():
     finally:
         A.news = saved
     assert not E.EARN_RE.search("Apple unveils new iPhone") and E.EARN_RE.search("NVIDIA Q3 Revenue $57B Beats")
+
+
+def test_edgar_release_time_sets_the_session():
+    bars = [{"d": d, "o": 100.0, "c": 100.0, "v": 1.0, "i": i} for i, d in enumerate(CAL)]
+    lo, hi = date(2026, 1, 7), date(2026, 3, 21)
+    amc = datetime(2026, 1, 29, 16, 31, tzinfo=S.ET)
+    assert E.edgar_session([amc], bars, lo, hi)[1]["d"] == date(2026, 1, 30)
+    bmo = datetime(2026, 1, 29, 7, 0, tzinfo=S.ET)
+    assert E.edgar_session([bmo], bars, lo, hi)[1]["d"] == date(2026, 1, 29)
+    fri = datetime(2026, 1, 30, 17, 0, tzinfo=S.ET)                     # Friday evening -> Monday
+    assert E.edgar_session([fri], bars, lo, hi)[1]["d"] == date(2026, 2, 2)
+    assert E.edgar_session([datetime(2026, 1, 29, 11, 0, tzinfo=S.ET)], bars, lo, hi) is None
+    assert E.edgar_session([datetime(2025, 12, 1, 7, 0, tzinfo=S.ET)], bars, lo, hi) is None

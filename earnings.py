@@ -88,6 +88,67 @@ EARN_RE = re.compile(r"\bQ[1-4]\b.{0,60}\b(EPS|Earnings|Results|Sales|Revenue)\b
                      r"\b(Reports|Posts|Announces)\b.{0,40}\b(Quarter|Q[1-4])\b", re.I)
 
 
+SEC_UA = os.environ.get("SEC_USER_AGENT") or "MarketPulse research (github.com/TongMaker/trending-stocks-dashboard)"
+
+
+def _sec(url):
+    import json
+    import time
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": SEC_UA, "Accept-Encoding": "identity"})
+    for i in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                time.sleep(0.15)                       # SEC fair access: well under 10 requests per second
+                return json.load(r)
+        except Exception as e:
+            err = e
+            time.sleep(1 + i)
+    raise err
+
+
+def edgar_releases(symbols):
+    """{sym: [acceptance datetime (ET)]} of 8-K filings with Item 2.02 (Results of Operations) from SEC EDGAR."""
+    tick = {v["ticker"]: v["cik_str"] for v in _sec("https://www.sec.gov/files/company_tickers.json").values()}
+    out = {}
+    for s in symbols:
+        cik = tick.get(s.replace(".", "-"))
+        if not cik:
+            continue
+        try:
+            f = _sec(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json")["filings"]["recent"]
+        except Exception as e:
+            print(f"edgar {s}: {e}")
+            continue
+        rel = []
+        for form, acc, items in zip(f["form"], f["acceptanceDateTime"], f.get("items") or [""] * len(f["form"])):
+            if form in ("8-K", "8-K/A") and "2.02" in (items or ""):
+                # EDGAR's acceptanceDateTime is Eastern time despite the trailing Z
+                rel.append(datetime.fromisoformat(acc.replace("Z", "")[:19]).replace(tzinfo=S.ET))
+        out[s] = sorted(set(rel))
+    return out
+
+
+EDGAR: dict | None = None                       # filled by find_events when IDENT == "edgar"
+
+
+def edgar_session(rel_times, bars, lo, hi):
+    """(index, bar, release time) of the first release with lo < date <= hi: before 9:30 ET -> that session,
+    after 16:00 -> the next session; filed during the session -> None (the release itself may have been earlier,
+    so the open is not a clean pre-announcement price)."""
+    for t in rel_times:
+        if not (lo < t.date() <= hi):
+            continue
+        if dtime(9, 30) <= t.time() < dtime(16, 0) and t.weekday() < 5:
+            return None
+        day = t.date() if t.time() < dtime(9, 30) else t.date() + timedelta(days=1)
+        for i, b in enumerate(bars):
+            if b["d"] >= day:
+                return i, b, t
+        return None
+    return None
+
+
 MISSES: list | None = []          # research diagnostics: windows where no earnings headline matched
 
 
@@ -124,6 +185,17 @@ def find_events(daily, surprises, start, end):
             periods = [(date(y, m, 1) - timedelta(days=1), 0, None) for y in (start.year - 1, start.year, end.year)
                        for m in (1, 4, 7, 10)]
         for p, sign, pct in periods:
+            if IDENT == "edgar":
+                found = edgar_session((EDGAR or {}).get(s, []), bars, p + timedelta(days=7), p + timedelta(days=80))
+                if not found:
+                    continue
+                i, b, _ = found
+                if not (start <= b["d"] <= end) or i < 20:
+                    continue
+                avg = sum(x["v"] for x in bars[i - 20:i]) / 20
+                ev.append({"sym": s, "d": b["d"], "i": i, "gap": b["o"] / bars[i - 1]["c"] - 1, "sur": sign,
+                           "sur_pct": pct, "rvol": b["v"] / avg if avg else 0.0})
+                continue
             hit, rv = reaction_session(bars, p + timedelta(days=7), p + timedelta(days=80),
                                        "volume" if IDENT == "news" else IDENT)
             if not hit:
