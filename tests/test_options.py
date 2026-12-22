@@ -24,6 +24,8 @@ def test_simulation_reconciles_cash_and_trades():
     spy = {d: 470 * (1 + 0.0004 * i + 0.01 * ((i % 13) - 6) / 6) for i, d in enumerate(days)}
     vix = {d: 14 + (i % 20) / 4 for i, d in enumerate(days)}
     for key, spec in O.SPECS.items():
+        if "+" in key and not key.endswith("+both"):
+            continue
         res = O.simulate(spec, days, spy, vix, (days[0], days[-1]))
         assert res["trades"], key
         assert abs(res["capital"] + sum(t["pnl"] for t in res["trades"]) - res["curve"][-1][1]) < 1e-6 * res["capital"], key
@@ -95,3 +97,27 @@ def test_options_bot_books_a_worthless_expiry():
     assert tr["reason"] == "expired" and abs(tr["pnl"] - (-tr["open"]) * 100 * tr["qty"]) < 1e-6 and tr["pnl"] > 0
     for k in ("OPT_STRATEGY", "OPT_ALLOC"):
         os.environ.pop(k, None)
+
+
+def test_real_pricer_snaps_to_traded_strikes_and_settles_at_intrinsic():
+    import options_real as R
+    days = sessions(date(2024, 3, 1), date(2024, 5, 31))
+    spy = {d: 500.0 + i * 0.5 for i, d in enumerate(days)}
+    vix = {d: 15.0 for d in days}
+
+    def fetch(symbols, start, end):                      # only even strikes trade; price = model at VIX 15
+        out = {}
+        for sym in symbols:
+            k = int(sym[-8:]) / 1000
+            if int(k) % 2:
+                continue
+            exp = datetime.strptime(sym[3:9], "%y%m%d").date()
+            kind = "call" if sym[9] == "C" else "put"
+            out[sym] = [{"t": f"{d}T04:00:00Z", "c": round(O.price(kind, spy[d], k, max(0, (exp - d).days) / 365, 0.15), 2)}
+                        for d in days if start <= d <= exp]
+        return out
+    pr = R.RealPricer(fetch)
+    res = O.simulate(O.SPECS["csp_atm_30"], days, spy, vix, (days[0], days[-1]), pricer=pr)
+    assert res["trades"] and all(int(k) % 2 == 0 for t in res["trades"] for k in t["strikes"])
+    assert abs(res["capital"] + sum(t["pnl"] for t in res["trades"]) - res["curve"][-1][1]) < 1e-6 * res["capital"]
+    assert any(t["reason"] == "expiry" for t in res["trades"])

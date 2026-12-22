@@ -40,6 +40,6 @@ jobs:
         run: python -u research.py --earnings
         env: { EARN_IDENT: edgar }
       - if: inputs.mode == 'options'
-        run: python -u research_options.py
+        run: python -u research_options.py --v2
       - if: inputs.mode == 'options_probe'
         run: python -u research_options_probe.py

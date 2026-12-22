@@ -114,5 +114,59 @@ def main():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+REAL_START = date(2024, 2, 1)     # first month with Alpaca option bars
+TOP_REAL = 10
+
+
+def robust_rank(rows_uncal, rows_cal, min_trades=20):
+    """Each strategy's worse in-sample Sharpe across the two model settings; highest first."""
+    cal = {r["method"]: r for r in rows_cal}
+    out = []
+    for r in rows_uncal:
+        c = cal[r["method"]]
+        if min(r["is"]["trades"], c["is"]["trades"]) < min_trades or None in (r["is"]["sharpe"], c["is"]["sharpe"]):
+            continue
+        out.append({"method": r["method"], "name": r["name"], "robust_is": min(r["is"]["sharpe"], c["is"]["sharpe"]),
+                    "is_uncal": r["is"], "is_cal": c["is"], "oos_model": c["oos"]})
+    return sorted(out, key=lambda x: x["robust_is"], reverse=True)
+
+
+def main_v2():
+    """Research v2: 44 strategies (13 + trend/VIX-filtered sellers); choose on 2018–2023 by the worse in-sample
+    Sharpe of the uncalibrated and the quote-calibrated model; replay the top 10 on REAL option prices 2024 → today."""
+    import options_real as R
+    t0 = time.time()
+    days, spy, vix = load_data()
+    print(f"SPY + VIX daily: {len(days)} sessions {days[0]} → {days[-1]} | strategies {len(O.SPECS)}", flush=True)
+    O.ATM_MULT, O.SKEW_A = 0.95, 0.35
+    rows_u, spy_rows, _ = run_all(days, spy, vix)
+    c = model_check(days, spy, vix)
+    otm = [(d["kind"], d["k"], d["t"], d["mid"]) for d in c["diffs"] if d["otm"]]
+    am, sa, err = O.calibrate(otm, c["s"], c["vix"])
+    print(f"CALIBRATED on {len(otm)} OTM quotes: ATM = {am:.2f} x VIX, skew {sa:.2f}, error {err:.3f}", flush=True)
+    rows_c, _, _ = run_all(days, spy, vix)
+    ranked = robust_rank(rows_u, rows_c)
+    span = (REAL_START, days[-1])
+    sm = S.metrics(O.spy_hold(days, spy, span))
+    print(f"SPY buy&hold {span[0]} → {span[1]}: {sm['total_return']*100:+.1f}% Sharpe {sm['sharpe']:.2f} DD {sm['max_drawdown']*100:.1f}%")
+    for i, r in enumerate(ranked):
+        line = (f"{i+1:2d}. {r['method']:24s} robust IS Sharpe {r['robust_is']:5.2f} (uncal {r['is_uncal']['sharpe']:.2f}, "
+                f"cal {r['is_cal']['sharpe']:.2f}) | model 2024–26 {r['oos_model']['total_return']*100:+6.1f}% "
+                f"S {r['oos_model']['sharpe'] or 0:5.2f}")
+        if i < TOP_REAL:
+            pr = R.RealPricer()
+            res = O.simulate(O.SPECS[r["method"]], days, spy, vix, span, pricer=pr)
+            m = S.metrics(res)
+            r["real"] = slim(m)
+            r["real"]["missing_opens"], r["real"]["fallback_marks"] = pr.missing_opens, pr.fallback_marks
+            line += (f" | REAL {span[0]}→: {m['total_return']*100:+6.1f}% S {m['sharpe'] or 0:5.2f} DD "
+                     f"{m['max_drawdown']*100:6.1f}% n {m['trades']:3d} win {(m['win_rate'] or 0)*100:3.0f}% "
+                     f"(skipped opens {pr.missing_opens}, model marks {pr.fallback_marks})")
+        print(line, flush=True)
+        print("RESULT " + json.dumps(r, default=str))
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    main_v2() if "--v2" in sys.argv else main()

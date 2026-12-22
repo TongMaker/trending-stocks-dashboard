@@ -61,13 +61,15 @@ def price(kind, s, k, t, atm):
 
 def strike_for_delta(kind, s, t, atm, target):
     """$1-grid strike whose |delta| is closest to `target` (0.5 = at the money)."""
-    best, err = None, 9.0
-    lo, hi = int(s * 0.6), int(s * 1.4)
-    for k in range(lo, hi + 1):
-        d = abs(bs(kind, s, k, t, iv_at(k, s, t, atm))[1])
-        if abs(d - target) < err:
-            best, err = k, abs(d - target)
-    return float(best)
+    dl = lambda k: abs(bs(kind, s, k, t, iv_at(k, s, t, atm))[1])
+    lo, hi = int(s * 0.6), int(s * 1.4)            # |delta| rises with the strike for puts, falls for calls
+    while hi - lo > 1:
+        mid_ = (lo + hi) // 2
+        if (dl(mid_) < target) == (kind == "put"):
+            lo = mid_
+        else:
+            hi = mid_
+    return float(min((lo, hi), key=lambda k: abs(dl(k) - target)))
 
 
 def half_spread(px):
@@ -214,87 +216,137 @@ def max_loss(legs, credit):
     return max(width - credit, 0.01)
 
 
-def simulate(spec: Spec, days, spy, vix, span, capital=100_000.0):
-    """Daily simulation of one strategy over `span` (start, end) -> engine-style result (trades, curve, costs)."""
+class ModelPricer:
+    """Prices legs with the Black-Scholes/VIX model (the default)."""
+    name = "model"
+
+    def open(self, spec, d, s, t, atm, exp):
+        return open_legs(spec, s, t, atm)
+
+    def value(self, legs, d, s, t, atm):
+        return value(legs, s, t, atm)
+
+    def cost(self, legs, d, s, t, atm):
+        return fill_cost(legs, s, t, atm)
+
+
+def intrinsic(legs, s):
+    return sum(l["side"] * (max(0.0, s - l["k"]) if l["kind"] == "call" else max(0.0, l["k"] - s)) for l in legs)
+
+
+def _filters(days, spy, vix):
+    """{date: (SPY > its 200-day average, VIX >= its 252-day median)} using data up to that close only."""
+    out, closes, vs = {}, [], []
+    for d in days:
+        closes.append(spy[d])
+        vs.append(vix[d])
+        sma = sum(closes[-200:]) / 200 if len(closes) >= 200 else None
+        med = sorted(vs[-252:])[len(vs[-252:]) // 2] if len(vs) >= 60 else None
+        out[d] = (None if sma is None else spy[d] > sma, None if med is None else vix[d] >= med)
+    return out
+
+
+def simulate(spec: Spec, days, spy, vix, span, capital=100_000.0, pricer=None):
+    """Daily simulation of one strategy over `span` (start, end) -> engine-style result (trades, curve, costs).
+    `pricer`: ModelPricer (default) or a real-quote pricer (options_real.RealPricer). Expiry settles at intrinsic
+    value. spec.extra["filter"]: "trend" (open only while SPY > 200-day average), "vix" (only while VIX >= its
+    1-year median) or "both"."""
+    pr = pricer or ModelPricer()
+    flt = spec.extra.get("filter")
+    gate = _filters(days, spy, vix) if flt else {}
     cash, pos, trades, curve = capital, None, [], []
     tot = {"impact": 0.0, "fees": 0.0}
     span_days = [d for d in days if span[0] <= d <= span[1]]
+
+    def close(d, s, t, atm, why):
+        nonlocal cash, pos
+        n = pos["n"]
+        v = intrinsic(pos["legs"], s) if why == "expiry" else pr.value(pos["legs"], d, s, t, atm)
+        cost = 0.0 if why == "expiry" else pr.cost(pos["legs"], d, s, t, atm) * n
+        if spec.shares:
+            cost += pos["shares"] * s * 3e-4
+        cash += v * 100 * n - cost + pos["shares"] * s
+        tot["impact"] += cost
+        gross = (v - pos["v0"]) * 100 * n + ((s - pos["s0"]) * pos["shares"] if spec.shares else 0)
+        trades.append({"sym": spec.key, "side": "short" if pos["v0"] < 0 else "long", "t0": pos["d0"].isoformat(),
+                       "t1": d.isoformat(), "entry": pos["v0"], "exit": v, "qty": n, "gross": gross,
+                       "pnl": gross - pos["cost0"] - cost, "cost": pos["cost0"] + cost, "r": None,
+                       "reason": why, "strikes": [l["k"] for l in pos["legs"]]})
+        pos = None
+
     for i, d in enumerate(span_days):
         s, atm = spy[d], ATM_MULT * vix[d] / 100
         if pos:                                          # ---- manage / expire
             t = max(0.0, (pos["exp"] - d).days / 365)
-            v = value(pos["legs"], s, t, atm)
-            pnl_ps = v - pos["v0"]                       # per share, structure value change
-            credit = -pos["v0"]
             why = None
             if d >= pos["exp"]:
                 why = "expiry"
-            elif spec.manage and credit > 0:
-                if pnl_ps >= 0.5 * credit:
-                    why = "50% profit"
-                elif (pos["exp"] - d).days <= 21:
-                    why = "21 days left"
-                elif pnl_ps <= -2 * credit:
-                    why = "2x loss"
-            elif spec.extra.get("exit_dte") and (pos["exp"] - d).days <= spec.extra["exit_dte"]:
-                why = "time"
+            else:
+                v = pr.value(pos["legs"], d, s, t, atm)
+                pnl_ps = v - pos["v0"]
+                credit = -pos["v0"]
+                if spec.manage and credit > 0:
+                    if pnl_ps >= 0.5 * credit:
+                        why = "50% profit"
+                    elif (pos["exp"] - d).days <= 21:
+                        why = "21 days left"
+                    elif pnl_ps <= -2 * credit:
+                        why = "2x loss"
+                elif spec.extra.get("exit_dte") and (pos["exp"] - d).days <= spec.extra["exit_dte"]:
+                    why = "time"
             if why:
-                n = pos["n"]
-                cost = 0.0 if why == "expiry" else fill_cost(pos["legs"], s, t, atm) * n
-                sh = 0.0
-                if spec.shares:
-                    sh = pos["shares"] * s
-                    cost += pos["shares"] * s * 3e-4
-                cash += v * 100 * n - cost + sh
-                tot["impact"] += cost
-                gross = (v - pos["v0"]) * 100 * n + ((s - pos["s0"]) * pos["shares"] if spec.shares else 0)
-                trades.append({"sym": spec.key, "side": "short" if credit > 0 else "long", "t0": pos["d0"].isoformat(),
-                               "t1": d.isoformat(), "entry": pos["v0"], "exit": v, "qty": n, "gross": gross,
-                               "pnl": gross - pos["cost0"] - cost, "cost": pos["cost0"] + cost, "r": None,
-                               "reason": why, "strikes": [l["k"] for l in pos["legs"]]})
-                pos = None
-        if not pos and i < len(span_days) - 1:           # ---- open a new position at the close
+                close(d, s, t, atm, why)
+        ok = True
+        if flt and gate.get(d):
+            up, rich = gate[d]
+            ok = (up is not False if flt in ("trend", "both") else True) and (rich is not False if flt in ("vix", "both") else True)
+        if not pos and ok and i < len(span_days) - 1:    # ---- open a new position at the close
             exp = expiry_for(d, spec.dte, days)
             t = (exp - d).days / 365
-            legs = open_legs(spec, s, t, atm)
-            v0 = value(legs, s, t, atm)
-            eq = cash
-            if spec.sizing == "cash":
-                per = (max(l["k"] for l in legs) if not spec.shares else s) * 100
-                n = int(eq // per)
-            elif spec.sizing == "notional":
-                n = int(eq // (s * 100))
-            else:
-                n = int(eq * spec.risk_pct // (max_loss(legs, -v0) * 100))
-            if n > 0:
-                cost = fill_cost(legs, s, t, atm) * n
-                shares = 100 * n if spec.shares else 0
-                if shares:
-                    cost += shares * s * 3e-4
-                cash -= v0 * 100 * n + cost + shares * s
-                tot["impact"] += cost
-                pos = {"legs": legs, "exp": exp, "n": n, "v0": v0, "d0": d, "s0": s, "cost0": cost, "shares": shares}
-        # ---- mark to model
-        eqv = cash
+            legs = pr.open(spec, d, s, t, atm, exp)
+            if legs:
+                v0 = pr.value(legs, d, s, t, atm)
+                eq = cash
+                if spec.sizing == "cash":
+                    per = (max(l["k"] for l in legs) if not spec.shares else s) * 100
+                    n = int(eq // per)
+                elif spec.sizing == "notional":
+                    n = int(eq // (s * 100))
+                else:
+                    n = int(eq * spec.risk_pct // (max_loss(legs, -v0) * 100))
+                if n > 0:
+                    cost = pr.cost(legs, d, s, t, atm) * n
+                    shares = 100 * n if spec.shares else 0
+                    if shares:
+                        cost += shares * s * 3e-4
+                    cash -= v0 * 100 * n + cost + shares * s
+                    tot["impact"] += cost
+                    pos = {"legs": legs, "exp": exp, "n": n, "v0": v0, "d0": d, "s0": s, "cost0": cost, "shares": shares}
+        eqv = cash                                       # ---- mark
         if pos:
             t = max(0.0, (pos["exp"] - d).days / 365)
-            eqv += value(pos["legs"], s, t, atm) * 100 * pos["n"] + pos["shares"] * s
+            eqv += pr.value(pos["legs"], d, s, t, atm) * 100 * pos["n"] + pos["shares"] * s
         curve.append((d.isoformat(), eqv))
     if pos and span_days:                                 # close at the end of the test
         d = span_days[-1]
         s, atm = spy[d], ATM_MULT * vix[d] / 100
-        t = max(0.0, (pos["exp"] - d).days / 365)
-        v = value(pos["legs"], s, t, atm)
-        cost = fill_cost(pos["legs"], s, t, atm) * pos["n"]
-        cash += v * 100 * pos["n"] - cost + pos["shares"] * s
-        tot["impact"] += cost
-        gross = (v - pos["v0"]) * 100 * pos["n"] + ((s - pos["s0"]) * pos["shares"] if spec.shares else 0)
-        trades.append({"sym": spec.key, "side": "short" if pos["v0"] < 0 else "long", "t0": pos["d0"].isoformat(),
-                       "t1": d.isoformat(), "entry": pos["v0"], "exit": v, "qty": pos["n"], "gross": gross,
-                       "pnl": gross - pos["cost0"] - cost, "cost": pos["cost0"] + cost, "r": None,
-                       "reason": "end of test", "strikes": [l["k"] for l in pos["legs"]]})
+        close(d, s, max(0.0, (pos["exp"] - d).days / 365), atm, "end of test")
         curve[-1] = (d.isoformat(), cash)
     return {"trades": trades, "curve": curve, "capital": capital, "costs": tot}
+
+
+# ---- research v2: filtered variants of the premium sellers (declared before the run)
+FILTERS = {"trend": "only while SPY > 200-day average", "vix": "only while VIX >= its 1-year median",
+           "both": "trend + VIX filters"}
+_SELLERS = ("csp_atm_30", "csp_30d_45m", "cc_atm_30", "cc_30d_45m", "bps_30d_45m", "bps_20d_30", "bps_20d_7",
+            "bcs_20d_30", "ic_16d_45m", "ic_10d_30", "strangle_16d_45m")
+for _k in _SELLERS:
+    for _f, _label in FILTERS.items():
+        if _k.startswith("bcs") and _f != "vix":
+            continue
+        _b = SPECS[_k]
+        SPECS[f"{_k}+{_f}"] = Spec(f"{_k}+{_f}", f"{_b.name}, {_label}", _b.legs, _b.dte, _b.manage, _b.shares, _b.sizing,
+                                   _b.risk_pct, {**_b.extra, "filter": _f})
 
 
 def calibrate(quotes, s, vix_now):
