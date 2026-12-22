@@ -1,45 +1,40 @@
-"""Probe: how much historical SPY option price data does this Alpaca account get? (research.yml mode options_probe)"""
+"""Probe: which index/ETF option roots does this Alpaca account get (contracts, snapshots, historical bars)?"""
 from __future__ import annotations
+
+from datetime import date, timedelta
 
 import alpaca_api as A
 
 
-def bars(symbols, start, end):
-    out, token = {}, None
-    for _ in range(20):
-        j = A.call("GET", A.DATA + "/v1beta1/options/bars" + A._q({"symbols": ",".join(symbols), "timeframe": "1Day",
-                                                                    "start": start, "end": end, "limit": 10000,
-                                                                    "page_token": token}))
-        for s, rows in (j.get("bars") or {}).items():
-            out.setdefault(s, []).extend(rows)
-        token = j.get("next_page_token")
-        if not token:
-            break
-    return out
-
-
 def main():
-    for exp, lo, hi in (("2023-06-16", 420, 440), ("2024-02-16", 490, 505), ("2024-03-15", 505, 515),
-                        ("2025-04-17", 520, 540), ("2026-06-18", 690, 700), ("2026-11-20", 700, 710)):
+    today = date.today()
+    for root in ("XSP", "SPX", "SPXW", "IVV", "VOO", "SPLG", "SPY"):
         try:
-            cs = A.option_contracts("SPY", status="inactive", expiration_date=exp, type="put",
-                                    strike_price_gte=str(lo), strike_price_lte=str(hi))
+            cs = A.option_contracts(root, status="active", expiration_date_gte=(today + timedelta(days=20)).isoformat(),
+                                    expiration_date_lte=(today + timedelta(days=40)).isoformat())
         except Exception as e:
-            print(f"contracts {exp}: {e}")
+            print(f"{root}: contracts error {e}")
             continue
-        syms = [c["symbol"] for c in cs][:6]
-        print(f"contracts expiring {exp} (puts {lo}-{hi}): {len(cs)} | e.g. {syms[:3]}")
-        if not syms:
+        print(f"{root}: {len(cs)} active contracts 20–40 days out" + (f" e.g. {cs[0]['symbol']} style={cs[0].get('style')} "
+              f"root={cs[0].get('root_symbol')} size={cs[0].get('size')}" if cs else ""))
+        if not cs:
             continue
         try:
-            y, m, d = exp.split("-")
-            b = bars(syms, f"{int(y) - (1 if m == '01' else 0)}-{(int(m) - 2) % 12 + 1:02d}-01", exp)
-            for s in syms[:3]:
-                rows = b.get(s, [])
-                print(f"   bars {s}: {len(rows)} days" + (f" first {rows[0]['t'][:10]} c={rows[0]['c']} last {rows[-1]['t'][:10]} c={rows[-1]['c']}"
-                                                         if rows else ""))
+            sn = A.option_snapshots(root, expiration_date=cs[0]["expiration_date"])
+            q = next(iter(sn.values()), {}).get("latestQuote")
+            print(f"   snapshots: {len(sn)} | sample quote {q}")
         except Exception as e:
-            print(f"   bars {exp}: {e}")
+            print(f"   snapshots error {e}")
+        try:
+            old = A.option_contracts(root, status="inactive", expiration_date="2025-06-20")
+            print(f"   expired 2025-06-20 contracts: {len(old)}")
+            if old:
+                sym = old[len(old) // 2]["symbol"]
+                j = A.call("GET", A.DATA + "/v1beta1/options/bars" + A._q({"symbols": sym, "timeframe": "1Day",
+                                                                             "start": "2025-05-01", "end": "2025-06-21"}))
+                print(f"   bars {sym}: {len((j.get('bars') or {}).get(sym, []))} days")
+        except Exception as e:
+            print(f"   history error {e}")
 
 
 if __name__ == "__main__":
