@@ -9,8 +9,10 @@ run stays alive through the session instead of waiting to be woken every 10 minu
   stop    5 minutes after the close (final snapshot), or at --budget minutes; if the market is still open then,
           it dispatches the workflow again (GitHub queues it behind this run) so the next run carries on.
 
-Outside the session (more than PRE_OPEN_MIN before the open, or after the close) it runs one cycle and exits —
-the old single-tick behaviour. Each step is a separate process, so one failing step never stops the others.
+Outside the session (more than PRE_OPEN_MIN before the open, or after the close) it runs one cycle, then sleeps
+until the next pre-open, handing over to a new run whenever its budget runs out — so the chain never depends on
+GitHub's cron (which dropped most events for this repo; public repos have free Actions minutes). LIVE_CHAIN=off
+restores one cycle and exit; the cron entries stay as a backstop that restarts a broken chain. Each step is a separate process, so one failing step never stops the others.
 Env: as the scripts it runs, plus GH_TOKEN + GITHUB_REPOSITORY (to dispatch the next run), LIVE_LOOP=off to disable.
 """
 from __future__ import annotations
@@ -92,18 +94,52 @@ def cycle(publish: bool) -> None:
         run("fetch_data.py")
 
 
+def off(name: str) -> bool:
+    return os.environ.get(name, "").lower() in ("off", "false", "0", "no")
+
+
+def wait_for_session(deadline: datetime) -> bool:
+    """Sleep until PRE_OPEN_MIN (less 5) minutes before the next open. True when that moment arrives within this
+    run's budget; otherwise sleep to the budget, dispatch the next run (which keeps waiting) and return False."""
+    c = clock()
+    if not c or not c.get("next_open"):
+        return False
+    wake = ts(c["next_open"]).astimezone(timezone.utc) - timedelta(minutes=PRE_OPEN_MIN - 5)
+    now = now_utc()
+    if wake <= deadline:
+        print(f"[live] waiting until {wake:%a %H:%M} UTC (pre-open)", flush=True)
+        sleep(max(0.0, (wake - now).total_seconds()))
+        return True
+    print(f"[live] next open {ts(c['next_open']):%a %H:%M %Z} is past this run's budget: chaining", flush=True)
+    sleep(max(0.0, (deadline - now).total_seconds() - 60))
+    dispatch_next()
+    return False
+
+
 def main(argv: list[str]) -> None:
     budget = float(argv[argv.index("--budget") + 1]) if "--budget" in argv else 330.0
     t0 = now_utc()
     deadline = t0 + timedelta(minutes=budget)
+    chain = not off("LIVE_LOOP") and not off("LIVE_CHAIN")   # chain runs overnight instead of relying on cron
     run("picks.py")
     run("backtest.py", "--if-stale", timeout=900)    # ~5 min once a day (40 trending stocks); cached after
     keep, close = in_session(clock(), t0)
-    close = close.astimezone(timezone.utc) if close else None
-    if os.environ.get("LIVE_LOOP", "").lower() in ("off", "false", "0", "no") or not keep:
+    if off("LIVE_LOOP") or (not keep and not chain):
         print("[live] outside the session (or LIVE_LOOP=off): one cycle", flush=True)
         cycle(True)
         return
+    if not keep:
+        print("[live] outside the session: one cycle, then wait for the next pre-open", flush=True)
+        cycle(True)
+        if not wait_for_session(deadline):
+            return
+        run("picks.py")                                # the new session's lists (previous close)
+        run("backtest.py", "--if-stale", timeout=900)
+        keep, close = in_session(clock(), now_utc())
+        if not keep:
+            dispatch_next()
+            return
+    close = close.astimezone(timezone.utc)
     stop = min(close + timedelta(minutes=5), deadline)
     print(f"[live] looping until {stop:%H:%M} UTC (close {close:%H:%M} UTC, budget {budget:.0f} min)", flush=True)
     last_data = 0.0
@@ -122,8 +158,10 @@ def main(argv: list[str]) -> None:
     now = now_utc()
     if stop == deadline and now < close:
         dispatch_next()
-    elif now >= close:
+    else:
         cycle(True)                       # closing snapshot
+        if chain:
+            dispatch_next()               # the next run waits for the next session
     print("[live] done", flush=True)
 
 

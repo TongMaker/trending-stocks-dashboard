@@ -49,7 +49,7 @@ def test_loops_through_the_session_and_takes_a_closing_snapshot():
     pubs = [t for t in data if open_at <= t < close_at]
     assert 150 <= len(pubs) <= 200                                  # ~ every 2 minutes
     assert max(t for t, _ in calls) >= close_at                     # closing snapshot after the bell
-    assert not dispatched
+    assert len(dispatched) == 1 and dispatched[0] >= close_at      # then hands over to the overnight chain
 
 
 def test_hands_over_to_a_new_run_at_its_budget():
@@ -62,6 +62,7 @@ def test_hands_over_to_a_new_run_at_its_budget():
 
 
 def test_outside_the_session_runs_one_cycle():
+    os.environ["LIVE_CHAIN"] = "off"
     open_at, close_at = _day()
     calls, dispatched = _fake(close_at + timedelta(hours=1, minutes=37), open_at, close_at)
     L.main([])
@@ -71,3 +72,29 @@ def test_outside_the_session_runs_one_cycle():
     L.main([])
     assert len([s for _, s in calls if s == "trader.py"]) == 1
     os.environ.pop("LIVE_LOOP", None)
+    os.environ.pop("LIVE_CHAIN", None)
+
+
+def test_evening_run_chains_overnight_without_cron():
+    """After the close: one snapshot, sleep to the budget, hand over to the next run; no trading cycles."""
+    for k in ("LIVE_LOOP", "LIVE_CHAIN"):
+        os.environ.pop(k, None)
+    open_at, close_at = _day()
+    tomorrow = open_at + timedelta(days=1)
+    calls, dispatched = _fake(close_at + timedelta(hours=1), tomorrow, tomorrow + timedelta(hours=6, minutes=30))
+    L.main(["--budget", "330"])
+    assert [s for _, s in calls].count("trader.py") == 1 and len(dispatched) == 1
+    assert dispatched[0] >= close_at + timedelta(hours=1, minutes=320)
+
+
+def test_run_started_before_dawn_waits_then_trades_the_session():
+    for k in ("LIVE_LOOP", "LIVE_CHAIN"):
+        os.environ.pop(k, None)
+    open_at, close_at = _day()
+    calls, dispatched = _fake(open_at - timedelta(hours=4), open_at, close_at)
+    L.main(["--budget", "330"])
+    bots = [t for t, s in calls if s == "trader.py"]
+    assert bots[0] < open_at - timedelta(hours=3)                        # the snapshot right away
+    assert bots[1] >= open_at - timedelta(minutes=L.PRE_OPEN_MIN)         # then nothing until pre-open
+    assert len([t for t in bots if open_at <= t]) > 70                  # then the session, every ~minute
+    assert len(dispatched) == 1                                          # budget ends mid-session: hand over

@@ -8,7 +8,8 @@
   open of a month's last session, sell at the open of session 4; first trade Dec 31, 2026 → Jan 7, 2027).
   Defaults: `SWING_STRATEGY=tom`, `INTRADAY_ALLOC=0.10`, `SWING_ALLOC` = the rest split per daily method.
   A repository variable `SWING_STRATEGY` would override the default (checked Dec 20: the Space shows TOM 90%, so it is empty or `tom`).
-- **Runner:** `live.py` keeps one Actions run up through market hours — bots every 60 s, Space rebuilt every ~2 min
+- **Runner:** `live.py` chains Actions runs around the clock (sleeps overnight inside its own run; cron missed every
+  pre-open start on Dec 22, so cron is only a backstop now) and — bots every 60 s, Space rebuilt every ~2 min
   (verified Dec 21), page polls every 60 s, successor dispatched at 330 min. GitHub cron fired once in 3 days, so
   several odd-minute starts + backstops kick it off. Cost: ~7 h of Actions minutes per trading day (private repo).
 - **Dashboard:** Market tab (Active / Day / Swing / Position lists, 1D–1Y, pick scores + "why", Finnhub
