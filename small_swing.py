@@ -46,6 +46,44 @@ def orders_and_trips(orders):
     return held, trips[::-1]
 
 
+def gain_curve(books, now):
+    """Total gain ($, open + closed) of the small-company books since their first trade: [[iso time, $], ...].
+    Rebuilt from price bars; the last point is the live value from Alpaca's positions. A stock without a bar yet counts as 0."""
+    legs = [(t["sym"], T.ts(t["t0"]), T.ts(t["t1"]), t["entry"], t["qty"], t["side"], t["pnl"])
+            for b in books for t in b.get("trades") or []]
+    held = [p for b in books for p in b.get("positions") or [] if p.get("managed") and p.get("t0")]
+    legs += [(p["sym"], T.ts(p["t0"]), None, p["entry"], abs(p["qty"]), p["side"], None) for p in held]
+    if not legs:
+        return []
+    first = min(l[1] for l in legs)
+    days = (now - first).days
+    tf, step = ("5Min", 5) if days < 3 else ("1Hour", 60) if days < 45 else ("1Day", 390)
+    marks = {}
+    for s, rows in A.bars(sorted({l[0] for l in legs}), tf, (first - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")).items():
+        for r in rows:
+            et = T.ts(r["t"]).astimezone(S.ET)
+            if tf == "1Day":
+                et = et.replace(hour=9, minute=30)
+            elif not dtime(9, 0) <= et.time() < dtime(16, 0):
+                continue
+            end = min(et + timedelta(minutes=step), et.replace(hour=16, minute=0))
+            if first < end <= now:
+                marks.setdefault(end, {})[s] = r["c"]
+    out, last = [[first.isoformat(timespec="seconds"), 0.0]], {}
+    for t in sorted(marks):
+        last.update({s: (t, c) for s, c in marks[t].items()})
+        total = 0.0
+        for s, t0, t1, entry, qty, side, pnl in legs:
+            if t1 and t1 <= t:
+                total += pnl
+            elif t0 < t and s in last and last[s][0] > t0:
+                total += (last[s][1] - entry) * qty * (-1 if side == "short" else 1)
+        out.append([t.astimezone(now.tzinfo).isoformat(timespec="seconds"), round(total, 2)])
+    live = sum(l[6] or 0 for l in legs) + sum(p.get("upl") or 0 for p in held)
+    out.append([now.isoformat(timespec="seconds"), round(live, 2)])
+    return out[:1] + out[1:][-600:]
+
+
 def main():
     acts = []
 

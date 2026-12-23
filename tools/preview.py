@@ -140,7 +140,9 @@ finally:
     for _m, _n, _f in _saved:
         setattr(_m, _n, _f)
 payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
-           "small_caps": small, "small_swing": {"as_of": bot["as_of"], "status": "in cash", "mode": "multi-day", "alloc": 0.1,
+           "small_caps": small,
+           "small_curve": [[(datetime.now(timezone.utc) - timedelta(minutes=5 * (40 - i))).isoformat(timespec="seconds"), round(0.2 * i - (i % 7) + (0 if i else 0), 2)] for i in range(41)],
+           "small_swing": {"as_of": bot["as_of"], "status": "in cash", "mode": "multi-day", "alloc": 0.1,
                          "rules": {"top": 10, "keep": 20, "stop": 0.15}, "trend": {"on": False, "spy": 731.55, "ma200": 736.16},
                          "universe": [r["sym"] for r in small["rows"][:10]], "stats": {"trades": 0}, "positions": [], "trades": [],
                          "methods": [{"key": "swing", "stats": {"trades": 0}}]},

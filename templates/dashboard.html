@@ -300,6 +300,11 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   <div id="v-smbot" role="tabpanel" aria-labelledby="tab-smbot" hidden>
     <h3 class="sect" style="margin-top:2px">Small-company paper trading bot <span class="mut" id="sbsub" style="font-weight:500;font-size:13px"></span></h3>
     <section class="kpis" id="sbkpis"></section>
+    <section class="panel" style="margin-bottom:16px"><div class="ph"><h2>Total gain since the first trade</h2><span class="r">open positions + closed trades</span></div><div class="chart" id="sbcurve"></div><div class="note" id="sbcurven"></div></section>
+    <section class="grid2">
+      <div class="panel"><div class="ph"><h2>Gain or loss per stock</h2><span class="r">open positions, in dollars</span></div><div class="chart" id="sbgain"></div></div>
+      <div class="panel"><div class="ph"><h2>How far from the stop?</h2><span class="r">price change since buying</span></div><div class="chart" id="sbroom"></div><div class="legend" id="sbrooml"></div></div>
+    </section>
     <section class="grid2 w" id="sbcards"></section>
     <section class="panel" style="margin-bottom:16px"><div class="ph"><h2>Today's top 10 and what the bot is doing</h2><span class="mut" id="sbscan"></span></div><div class="tscroll" id="sbtop"></div></section>
     <section class="panel" style="margin-bottom:16px"><div class="ph"><h2>Open positions</h2></div><div class="tscroll" id="sbpos"></div></section>
@@ -1026,12 +1031,63 @@ function smallParts(){
   const w=tag(W,"Multi-day"),d=tag(D,"5-minute");
   return {w,d,pos:[...d.pos,...w.pos],tr:[...d.tr,...w.tr].sort((a,b)=>String(b.t1).localeCompare(String(a.t1)))};
 }
+/* one row per open position; mode "gain": diverging $ bars, mode "room": stop | entry | price now, in % */
+function positionChart(host,pos,mode){
+  host.replaceChildren();
+  if(!pos.length){host.append(el("div",{class:"empty",text:"No open positions right now."}));return;}
+  const rows=pos.map(p=>{const g=p.side==="short"?-1:1;return {...p,pc:g*(p.price/p.entry-1)*100,sp:p.stop?g*(p.stop/p.entry-1)*100:null};}).sort((a,b)=>(b.upl||0)-(a.upl||0));
+  const W=Math.max(280,host.clientWidth-16),rh=28,m={l:62,r:mode==="gain"?14:62,t:8,b:mode==="gain"?6:24},H=m.t+rows.length*rh+m.b,gain=mode==="gain";
+  const mx=Math.max(...rows.map(r=>Math.abs(r.upl||0)),.01),lb=96;
+  const lo=gain?-mx:Math.min(-5,...rows.map(r=>Math.min(r.pc,r.sp??0)))-1,hi=gain?mx:Math.max(5,...rows.map(r=>r.pc))+1;
+  const x0=m.l+(gain?lb:0),x1=W-m.r-(gain?lb:0),X=v=>x0+(v-lo)/(hi-lo)*(x1-x0);
+  const svg=sv("svg",{viewBox:`0 0 ${W} ${H}`,height:H,role:"img","aria-label":gain?"Gain or loss per open stock in dollars":"Price now compared with buying price and stop, per open stock"}),bot=m.t+rows.length*rh;
+  const tx=(x,y,s,a)=>{const e=sv("text",{x,y,"text-anchor":a||"start",fill:css("--mut"),"font-size":12});e.textContent=s;svg.append(e);return e;};
+  if(!gain) niceTicks(lo,hi,4).filter(t=>t>=lo&&t<=hi).forEach(t=>{if(t)svg.append(sv("line",{class:"gridl",x1:X(t),x2:X(t),y1:m.t,y2:bot}));tx(X(t),H-7,t?pct(t,0):"bought","middle");});
+  svg.append(sv("line",{class:"base",x1:X(0),x2:X(0),y1:m.t,y2:bot}));
+  const tip=el("div",{class:"tip num"});
+  rows.forEach((r,i)=>{
+    const y=m.t+i*rh+rh/2,v=gain?(r.upl||0):r.pc,a=Math.min(X(0),X(v)),w=Math.abs(X(v)-X(0)),c=v>=0?css("--up"):css("--down");
+    const n=tx(8,y+4,r.sym);n.setAttribute("fill",css("--txt"));n.setAttribute("font-weight",650);
+    if(gain){
+      const k=Math.min(4,w),s=v>=0?1:-1,e=X(v),h=7;
+      if(w>.3)svg.append(sv("path",{d:`M${X(0)},${y-h}H${e-s*k}Q${e},${y-h} ${e},${y-h+k}V${y+h-k}Q${e},${y+h} ${e-s*k},${y+h}H${X(0)}Z`,fill:c}));
+      tx(e+s*7,y+4,`${susd(v,2)} (${pct(r.pc,1)})`,s>0?"start":"end").setAttribute("fill",css("--txt"));
+    }else{
+      if(r.sp!=null){svg.append(sv("line",{x1:X(r.sp),x2:X(0),y1:y,y2:y,stroke:css("--line"),"stroke-width":4}));svg.append(sv("line",{x1:X(r.sp),x2:X(r.sp),y1:y-7,y2:y+7,stroke:css("--down"),"stroke-width":2}));}
+      svg.append(sv("rect",{x:a,y:y-2,width:w,height:4,fill:c}),sv("circle",{cx:X(v),cy:y,r:5,fill:c,stroke:css("--panel"),"stroke-width":2}));
+      tx(W-8,y+4,pct(v,1),"end").setAttribute("fill",css("--txt"));
+    }
+    const hit=sv("rect",{x:0,y:y-rh/2,width:W,height:rh,fill:"transparent"}),show=ev=>{
+      const rw=(l,t,k)=>el("div",{class:"rw"},el("span",{text:l}),el("b",{class:k||"",text:t}));
+      tip.replaceChildren(el("div",{class:"t",text:`${r.sym} · ${r.side==="short"?"short ":""}${Math.abs(r.qty)} shares · ${r.bot}`}),rw("Bought at",money(r.entry)),rw("Now",money(r.price)),rw("Stop",r.stop?money(r.stop):"—"),
+        rw("Gain",`${susd(r.upl,2)} (${pct(r.pc)})`,cls(r.upl||0)),...(r.sp!=null?[rw("If the stop is hit","about "+susd(r.sp/100*r.entry*Math.abs(r.qty)))]:[]));
+      const b=svg.getBoundingClientRect(),px=ev.clientX-b.left,tw=tip.offsetWidth;tip.style.opacity=1;tip.style.left=Math.max(4,px+tw+24>b.width?px-tw-10:px+16)+"px";
+      tip.style.top=Math.max(0,Math.min(y+14,H-tip.offsetHeight))+"px";};
+    hit.addEventListener("pointermove",show);hit.addEventListener("pointerdown",show);hit.addEventListener("pointerleave",()=>tip.style.opacity=0);svg.append(hit);
+  });
+  host.append(svg,tip);
+}
+function renderSmallCharts(pos){
+  const C=(DATA.small_curve||[]).map(([t,y])=>({k:t,t:new Date(t),y}));
+  if(C.length<2){$("sbcurve").replaceChildren(el("div",{class:"empty",text:"The chart starts with the first trade."}));$("sbcurven").textContent="";}
+  else{
+    const last=C[C.length-1].y,multi=C[C.length-1].t-C[0].t>20*36e5,hi=C.reduce((a,p)=>p.y>a.y?p:a),lo=C.reduce((a,p)=>p.y<a.y?p:a);
+    const fm=(d,o)=>d.toLocaleString("en-US",{timeZone:"America/New_York",...o}),D={month:"short",day:"numeric"},H={hour:"numeric",minute:"2-digit"};
+    const L={sym:"Gain",pts:C,color:last>=0?css("--up"):css("--down"),byKey:new Map(C.map(p=>[p.k,p])),xl:(p,long)=>long?fm(p.t,{...D,...H})+" ET":fm(p.t,multi?D:H)};
+    lineChart($("sbcurve"),{lines:[L],height:220,baseline:0,yFmt:v=>susd(v,Math.abs(v)<10&&v%1?1:0),ariaLabel:"Total gain of the small-company bots over time",
+      tipRows:(tip,_,p)=>tip.append(el("div",{class:"rw"},el("span",{text:"Total gain"}),el("b",{class:cls(p.y),text:susd(p.y,2)})))});
+    $("sbcurven").textContent=`Now ${susd(last,2)} · highest ${susd(hi.y,2)} · lowest ${susd(lo.y,2)}. The last point is Alpaca's live value; earlier points are rebuilt from price bars.`;
+  }
+  positionChart($("sbgain"),pos,"gain");positionChart($("sbroom"),pos,"room");
+  $("sbrooml").replaceChildren(...(pos.length?[el("span",{},el("i",{style:`background:${css("--down")};width:2px;height:12px`}),document.createTextNode("Stop: sold here")),el("span",{},el("i",{style:`background:${css("--mut")};width:9px;height:9px;border-radius:50%`}),document.createTextNode("Price now (green up, red down)"))]:[]));
+}
 function renderSmallBadge(){const {pos,tr}=smallParts(),pl=tr.reduce((a,t)=>a+t.pnl,0)+pos.reduce((a,p)=>a+(p.upl||0),0);$("smbadge").textContent=`${pos.length} open · ${susd(pl)}`;}
 function renderSmallBot(){
   const {w,d,pos,tr}=smallParts(),SC=DATA.small_caps||{},RR=SC.research;
   const sum=(xs,k)=>xs.reduce((a,x)=>a+(x[k]||0),0),n=tr.length,real=sum(tr,"pnl"),wins=tr.filter(t=>t.pnl>0).length,upl=sum(pos,"upl");
   const today=tr.filter(t=>new Date(t.t1).toDateString()===new Date().toDateString());
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
+  renderSmallCharts(pos);
   $("sbsub").textContent=`· ${Math.round(((d.B||{}).alloc||0)*100+((w.B||{}).alloc||0)*100)}% of the paper account · list re-ranked every trading day`;
   $("sbkpis").replaceChildren(
     tile("Realized P&L",n?susd(real):"$0",n?cls(real):"",`${tr.length} closed trades · ${susd(sum(today,"pnl"))} today`),

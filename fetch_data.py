@@ -180,6 +180,12 @@ def collect():
         if os.path.exists(fname):
             with open(fname) as fh:
                 payload[key] = json.load(fh)
+    try:
+        import small_swing
+        payload["small_curve"] = small_swing.gain_curve([payload.get("small_swing") or {}, payload.get("small_intraday") or {}],
+                                                        datetime.now(timezone.utc).replace(microsecond=0))
+    except Exception as e:                       # a chart must never stop the page update
+        print("small-company gain curve failed:", str(e)[:200])
     return payload
 
 
