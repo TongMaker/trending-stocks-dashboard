@@ -32,3 +32,7 @@ Workflow (`update.yml` → `live.py`): `picks.py` + `backtest.py --if-stale` onc
    `OPT_STRATEGY`, `OPT_ALLOC` (options bot), `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120), `LIVE_CHAIN` (off = no overnight chain; cron only).
    One `update.yml` run is normally in progress at any time (the chain); a second one waits in the queue.
 6. Live page: https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard
+
+Timing notes: bumping `small_caps.VERSION` makes the next run rebuild the screen first, so bots and page pause ~7 minutes
+(positions keep their stops at Alpaca); change `RESEARCH` text without a bump. Run `tools/preview.py` alone, not beside the
+tests, and check that it printed "wrote" before trusting a screenshot.

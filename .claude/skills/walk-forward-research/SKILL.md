@@ -38,4 +38,7 @@ Split dates: `strategy.SPLIT` (IS Dec 24 2025 – Aug 20 2026, OOS Aug 21 – De
    stop-first rule.
 6. Tests, push, deploy-and-verify skill, then the progress-log skill.
 
+Before adopting a stock-picking rule, rerun it without its best 1–5 names (`research_smallswing.py --concentration`): one
+stock can make the whole OOS result.
+
 Report honestly: small OOS samples (~4 months), quote OOS as the fair test, say when nothing beat the live method.
