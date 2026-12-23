@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_probe, smallcaps, smallintraday, smallswing, smallrefine]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_probe, smallcaps, smallintraday, smallswing, smallrefine, smallconc]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -51,3 +51,5 @@ jobs:
         run: python -u research_smallswing.py
       - if: inputs.mode == 'smallrefine'
         run: python -u research_smallswing.py --refine
+      - if: inputs.mode == 'smallconc'
+        run: python -u research_smallswing.py --concentration

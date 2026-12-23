@@ -17,8 +17,8 @@
   the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$102 unrealized.
 - **Small companies (tab + bot):** screen of Alpaca listings < 3 y; score weights refit on clean data (calm price 3, near
   high 2.55, newness 2.44, liquidity 2.42, mom6 2.19, momx 1.91, trend 0.92). Two bots, own tab "Small company
-  bot": `small_swing.py` (`ss-` tags, 10%, `SMALL_ALLOC`): buy the daily top 10, keep while in the top 20, stop 15%, cash
-  while SPY < 200-day; and `trader.py` with the `SMALL_BOT` env (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): 5-minute
+  bot": `small_swing.py` (`ss-` tags, 10%, `SMALL_ALLOC`): buy the daily top 10, keep while in the top 30, stop 15%
+  resting at Alpaca, half-size buys while SPY < 200-day (`SMALL_WEAK`, 0 = cash); and `trader.py` with the `SMALL_BOT` env (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): 5-minute
   ldm/orb/drive on the top 10 the first bot does not hold, flat every evening, no tested edge. `SMALL_MODE` = both |
   swing | intraday. Reports: small_swing.json, small_intraday.json.
 - **Runner:** `live.py` keeps one Actions run alive around the clock (bots every 60 s, Space every ~2 min, sleeps
@@ -70,6 +70,7 @@
 | 34 | Screen drops top-40 names whose Finnhub IPO date is > 3 years old (TEVA ranked 3rd: its feed history starts late) | the historical test (row 32) had no IPO dates, so it still contains a few such names |
 | 35 | "Small company bot" tab; 5-minute bot runs again beside the multi-day one (user wants it trading, not only waiting in cash); core 75% → 70% to fund it | fixed on the way: "no target" shorts got a negative take-profit and the rejection aborted the scan of all other symbols; bots read only the last 500 account orders (now `alpaca_api.all_orders` pages) |
 | 36 | Half days: 5-minute bots go flat 5 minutes before the exchange's actual close (`trader.last_flatten`) | before, a position on a 13:00 close (Dec 24) would have stayed open overnight without its stop |
+| 37 | Small company bot audit (user: start trading now, fix bugs, improve): keep band 20 → 30, half-size buys below the 200-day average instead of cash, names with < 1% daily range left out; tab moved after Paper trading bot | grid of 36 in `smallrefine`; chosen on IS (+72.5%, S 1.63), OOS +133.9% but keep 25 gives +18.3%: fragile, see `smallconc`. Bugs: report crashed after the first closed trade (missing `r`); 15% stop existed only in the runner (now GTC at Alpaca); ranking used today's unfinished bar |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

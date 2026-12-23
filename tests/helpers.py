@@ -198,8 +198,15 @@ class Broker:
                 if not (body.get("type") == "limit" and self.rest_limits):
                     self.fill(o, self.price(body["symbol"]))
                 return o
-            o = self._new(body)
+            if body["side"] == "sell" and self.pos.get(body["symbol"], {}).get("qty", 0) > 0:      # like Alpaca: shares held by an open sell
+                rest = sum(float(x["qty"]) for x in self.orders if x["symbol"] == body["symbol"] and x["side"] == "sell" and x["status"] == "new")
+                if rest + float(body["qty"]) > self.pos[body["symbol"]]["qty"] + 1e-9:
+                    import alpaca_api
+                    raise alpaca_api.AlpacaError(403, "insufficient qty available for order")
+            o = self._new(body, stop_price=body.get("stop_price"))
             self.orders.append(o)
+            if body.get("type") == "stop":
+                return o                                         # rests until the price reaches it
             if body.get("time_in_force") != "opg" and self.last5(body["symbol"]) is not None:
                 self.fill(o, self.price(body["symbol"]))
             return o

@@ -213,8 +213,8 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   <nav class="tabs" role="tablist">
     <button role="tab" id="tab-market" aria-selected="true" aria-controls="v-market">Market</button>
     <button role="tab" id="tab-small" aria-selected="false" aria-controls="v-small">Small companies</button>
-    <button role="tab" id="tab-smbot" aria-selected="false" aria-controls="v-smbot">Small company bot<span class="badge" id="smbadge">—</span></button>
     <button role="tab" id="tab-bot" aria-selected="false" aria-controls="v-bot">Paper trading bot<span class="badge" id="botbadge">—</span></button>
+    <button role="tab" id="tab-smbot" aria-selected="false" aria-controls="v-smbot">Small company paper bot<span class="badge" id="smbadge">—</span></button>
     <button role="tab" id="tab-opt" aria-selected="false" aria-controls="v-opt">Options</button>
   </nav>
   <div id="v-market" role="tabpanel" aria-labelledby="tab-market">
@@ -1048,7 +1048,7 @@ function renderSmallBot(){
       `Methods: ${((d.B||{}).methods||[]).map(m=>`${NM[m.key]||m.key} (${String(m.window).replace(/^(\S+)–\1 /,"at $1 ")})`).join(", ")||"—"}.`,
       "Tested on 206 days: none of the 20 methods made money in both test periods. These three lost the least, so expect small gains or losses."]),
     card("Multi-day holding",w.B,[`Buys the top ${R.top} in equal parts, keeps a stock while it ranks in the top ${R.keep}, and sells it 15% below its buying price.`.replace("15%",Math.round(R.stop*100)+"%"),
-      `Holds only cash while SPY is below its 200-day average${T&&T.on!=null?`. Last close ${money(T.spy)}, average ${money(T.ma200)}: ${T.on?"buying is on":"buying is off"}`:""}.`,
+      (R.weak?`Buys at ${Math.round(R.weak*100)}% of normal size while SPY is below its 200-day average`:`Holds only cash while SPY is below its 200-day average`)+(T&&T.on!=null?`. Last close ${money(T.spy)}, average ${money(T.ma200)}: ${T.on?"full size":R.weak?"reduced size":"buying is off"}`:"")+".",
       RR&&RR.bot_oos!=null?`Backtest after costs: ${f1p(RR.bot_is)} in ${RR.is} (SPY ${f1p(RR.spy_is)}), ${f1p(RR.bot_oos)} in ${RR.oos} (SPY ${f1p(RR.spy_oos)}). Similar rules ranged from ${f1p(RR.low_oos)} to ${f1p(RR.high_oos)}, and most delisted companies are missing: promising, not proven.`:""]));
   const scan=Object.fromEntries(((d.B||{}).scanner||[]).map(x=>[x.sym,x])),top=(SC.rows||[]).slice(0,10).map((r,i)=>({...r,rank:i+1,sc:scan[r.sym],p:pos.find(p=>p.sym===r.sym)}));
   $("sbscan").textContent=d.B?`scanned ${agoTxt(d.B.as_of)}`:"";
@@ -1056,7 +1056,7 @@ function renderSmallBot(){
     {h:"Price",f:r=>money(r.sc?r.sc.price:r.price)},{h:"Today",f:r=>r.sc&&r.sc.day_pct!=null?pct(r.sc.day_pct,2):"—",cls:r=>r.sc&&r.sc.day_pct!=null?cls(r.sc.day_pct):""},
     {h:"Bot",l:1,f:r=>r.p?`${r.p.side==="short"?"Short":"Holding"} ${Math.abs(r.p.qty)} (${r.p.bot})`:r.sc?(r.sc.action||r.sc.note||"no signal"):"waiting"}],top,"The daily list is not ready yet."));
   $("sbpos").replaceChildren(table([{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Bot",l:1,f:r=>r.bot},{h:"Method",l:1,f:r=>(r.method||"").toUpperCase()+(r.side==="short"?" · short":""),cls:r=>r.side==="short"?"down":""},
-    {h:"Qty",f:r=>String(Math.abs(r.qty))},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},{h:"Stop",f:r=>r.stop?money(r.stop):r.bot==="Multi-day"?money(r.entry*(1-R.stop)):"—"},{h:"P&L",f:r=>susd(r.upl),cls:r=>cls(r.upl)}],pos,"No open positions."));
+    {h:"Qty",f:r=>String(Math.abs(r.qty))},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},{h:"Stop",f:r=>r.stop?money(r.stop):"—"},{h:"P&L",f:r=>susd(r.upl),cls:r=>cls(r.upl)}],pos,"No open positions."));
   $("sbtn").textContent=tr.length?`last ${Math.min(tr.length,20)}`:"";
   $("sbtrades").replaceChildren(table([{h:"Closed",l:1,f:r=>tET(r.t1)},{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Bot",l:1,f:r=>r.bot},{h:"Method",l:1,f:r=>(r.method||"").toUpperCase()+(r.side==="short"?" · short":"")},
     {h:"Entry",f:r=>money(r.entry)},{h:"Exit",f:r=>money(r.exit)},{h:"P&L",f:r=>susd(r.pnl),cls:r=>cls(r.pnl)},{h:"Reason",f:r=>el("span",{class:"tag",text:r.reason})}],tr.slice(0,20),"No closed trades yet."));

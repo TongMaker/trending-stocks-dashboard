@@ -37,6 +37,7 @@ jobs:
       SMALL_ALLOC: ${{ vars.SMALL_ALLOC }}
       SMALL_STRATEGY: ${{ vars.SMALL_STRATEGY }}
       SMALL_MODE: ${{ vars.SMALL_MODE }}
+      SMALL_WEAK: ${{ vars.SMALL_WEAK }}
       SMALL_INTRADAY_ALLOC: ${{ vars.SMALL_INTRADAY_ALLOC }}
     steps:
       - uses: actions/checkout@v4

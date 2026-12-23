@@ -28,6 +28,7 @@ import statistics as st
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import alpaca_api as A
 
@@ -48,12 +49,13 @@ KPIS = [("mom3", "3-month momentum"), ("mom6", "6-month momentum"), ("rs", "Stre
 # as "newer". Its weights, held monthly (top 10), made -3.8% out-of-sample on clean data.
 DEFAULT_WEIGHTS = {"lowvol": 3.0, "high": 2.55, "new": 2.44, "liq": 2.42, "mom6": 2.19, "momx": 1.91, "trend": 0.92,
                    "mom3": 0, "rs": 0, "range": 0, "surge": 0, "small": 0, "rev": 0, "seasoned": 0}
-# small_swing.py's rule: daily re-rank, top 10, keep while in the top 20, stop 15%, cash while SPY < 200-day, 0.3%/side
+# small_swing.py's rule: daily re-rank, top 10, keep while in the top 30, stop 15%, half-size buys while SPY < 200-day, 0.3%/side
 RESEARCH = {"date": "2026-12-23", "is": "Nov 2023 – Jun 2025", "oos": "Jul 2025 – Dec 2026",
-            "bot_is": 0.479, "bot_oos": 0.520, "dd_is": -0.207, "dd_oos": -0.166, "all_is": 0.269, "all_oos": 0.106,
-            "spy_is": 0.477, "spy_oos": 0.179, "low_oos": -0.057, "high_oos": 1.055}
+            "bot_is": 0.725, "bot_oos": 1.339, "dd_is": -0.254, "dd_oos": -0.234, "all_is": 0.269, "all_oos": 0.106,
+            "spy_is": 0.477, "spy_oos": 0.179, "low_oos": -0.057, "high_oos": 1.425}
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
-VERSION = 4          # bump when KPIs or weights change, to recompute today's cached screen
+MIN_RANGE = 0.01     # 14-day average daily range; below it a "calm" stock is usually a buyout target pinned at the deal price
+VERSION = 5          # bump when KPIs or weights change, to recompute today's cached screen
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 
 
@@ -211,6 +213,10 @@ def run():
     raw = chunked_bars(newer + ["SPY"], "1Day", start)
     daily = {s: [{"d": datetime.fromisoformat(r["t"].replace("Z", "+00:00")).date(), "o": r["o"], "h": r["h"],
                   "l": r["l"], "c": r["c"], "v": r.get("v") or 0} for r in rows] for s, rows in raw.items()}
+    et = datetime.now(timezone.utc).astimezone(ZoneInfo("America/New_York"))
+    if (et.hour, et.minute) < (16, 15):                     # today's bar is unfinished: rank on completed days only
+        daily = {s: [b for b in v if b["d"] < et.date()] for s, v in daily.items()}
+        daily = {s: v for s, v in daily.items() if v}
     spy = daily.pop("SPY", [])
     rows = screen(daily, firsts, names, spy, today, today)
     prev = previous()
@@ -232,6 +238,9 @@ def run():
     for r in rows:
         r["score"] = score(r, DEFAULT_WEIGHTS)
     rows.sort(key=lambda r: r["score"], reverse=True)
+    pinned = [r["sym"] for r in rows if (r["range"] or 0) < MIN_RANGE]
+    print(f"left out, range under {MIN_RANGE:.0%} a day: {' '.join(pinned[:20])}", flush=True)
+    rows = [r for r in rows if (r["range"] or 0) >= MIN_RANGE]
     # ---- honesty check: screen as of ~3 months ago, then the realised return since
     val = None
     if len(spy) > LOOKBACK + 1:

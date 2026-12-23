@@ -294,14 +294,15 @@ def test_core_holds_spy_above_the_200_day_and_through_the_month_turn():
     assert m.exit({**low, "tdm": 3, "tdm_end": -18}, {})                   # sold at the open of session 4
 
 
-def test_small_swing_bot_buys_top_ten_keeps_top_twenty_and_stops():
+def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
     os.chdir(tempfile.mkdtemp())
     cal = sessions(date(2025, 6, 2), date(2026, 12, 11))
-    names = [a + b for a in "ABC" for b in "ABCDEFGHIJ"]
+    names = [a + b for a in "ABCD" for b in "ABCDEFGHIJ"]
     flat = lambda px, ds: [{"t": f"{d}T05:00:00Z", "o": px, "h": px, "l": px, "c": px, "v": 1e6} for d in ds]
     raw = {s: flat(50.0, cal) for s in names}
     raw["SPY"] = [{**r, "c": 500 + i, "o": 500 + i} for i, r in enumerate(flat(500, cal))]
-    T = _load("small_swing", SMALL_ALLOC="0.10")
+    T = _load("small_swing", SMALL_ALLOC="0.10", SMALL_WEAK="0")
+    assert T.KEEP == 30 and T.WEAK == 0.0
     b = Broker(raw1d=raw, cal=cal)
     b.pos["AC"] = {"qty": 5, "avg": 50.0}                                  # held by someone else
     def tick(d, rows, hh=9, mm=35):
@@ -311,16 +312,22 @@ def test_small_swing_bot_buys_top_ten_keeps_top_twenty_and_stops():
         T.T.now_utc = lambda: b.now
         T.main()
         for o in b.orders:
-            if o["status"] == "new":
+            if o["status"] == "new" and (o["type"] != "stop" or b.price(o["symbol"]) <= float(o["stop_price"])):
                 b.fill(o, b.price(o["symbol"]))
-        return json.load(open("small_swing.json"))
+        out = json.load(open("small_swing.json"))
+        assert out["status"] != "error" and "trades" in out, out.get("error")
+        return out
     with patched(b):
         out = tick(cal[-4], names)
         assert out["status"] == "active" and out["trend"]["on"], out
         assert set(b.pos) == set(names[:10]) and b.pos["AC"]["qty"] == 5   # 9 bought, the foreign one untouched
         assert all(p["qty"] == 20 for s, p in b.pos.items() if s != "AC")  # $1,000 slots at $50
-        assert not tick(cal[-4], names, 9, 36)["actions"]                  # nothing twice
-        # next day: AA falls to rank 15 (kept), AB leaves the top 20 (sold); replacements only for free slots
+        acts = tick(cal[-4], names, 9, 36)["actions"]                      # one resting stop per name, 15% below entry
+        assert len(acts) == 9 and all(a["kind"] == "protect" for a in acts), acts
+        st = [o for o in b.orders if o["type"] == "stop"]
+        assert {o["stop_price"] for o in st} == {"42.50"} and {o["time_in_force"] for o in st} == {"gtc"} and "AC" not in {o["symbol"] for o in st}
+        assert not tick(cal[-4], names, 9, 37)["actions"]                  # nothing twice
+        # next day: AA falls to rank 15 (kept), AB leaves the top 30 (sold); replacements only for free slots
         rows = [s for s in names if s not in ("AA", "AB")]
         rows.insert(14, "AA")
         rows.append("AB")
@@ -330,15 +337,26 @@ def test_small_swing_bot_buys_top_ten_keeps_top_twenty_and_stops():
             if r["t"][:10] == cal[-2].isoformat():
                 r.update(o=42.0, c=42.0)                                   # -16%
         out = tick(cal[-2], rows, 14, 0)
-        assert any("stop" in a["msg"] for a in out["actions"]) and "AD" not in b.pos
-        tick(cal[-2], rows, 14, 1)
+        assert "AD" not in b.pos                                           # sold by the resting stop itself
+        n = len(b.pos)
+        out = tick(cal[-2], rows, 14, 1)
+        assert out["trades"][0]["sym"] == "AD" and out["trades"][0]["reason"] == "stop"
+        assert len(b.pos) == n, "a slot freed by a stop refills the next session"
         tick(cal[-1], ["AD"] + [s for s in rows if s != "AD"])
         assert "AD" not in b.pos                                           # not rebought within a week of a stop
         for r in raw["SPY"][-3:]:
             r["c"] = 100.0
         out = tick(cal[-1], rows, 9, 40)
         assert set(b.pos) == {"AC"} and len([a for a in out["actions"] if a["kind"] == "exit"]) >= 8
+        # default: below the average it still trades, at half size, and does not dump what it holds
+        T.WEAK, T.BLOCK_DAYS = 0.5, 0
+        b.orders.clear()
+        out = tick(cal[-1], rows, 9, 41)
+        assert out["status"] == "active" and len(b.pos) >= 9 and all(p["qty"] == 10 or p["avg"] != 50 for s, p in b.pos.items() if s != "AC"), b.pos
+        out = tick(cal[-1], rows, 9, 42)
+        assert not [a for a in out["actions"] if a["kind"] == "exit"]
     os.environ.pop("SMALL_ALLOC", None)
+    os.environ.pop("SMALL_WEAK", None)
 
 
 def test_small_intraday_bot_skips_names_the_multi_day_bot_holds():

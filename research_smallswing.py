@@ -114,7 +114,7 @@ def last_close(p, d):
     return p[1][max(i, 0)]["c"]
 
 
-def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, trend=False, cost=COST, weak=0.0):
+def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, trend=False, cost=COST, weak=0.0, log=None):
     """Daily equity of an equal-slot portfolio; decisions at close i-1, fills at open i. -> {date: return}, stats"""
     sc = [b["c"] for b in spy]
     ma_ok = {b["d"]: (i < 199 or sc[i] > sum(sc[i - 199:i + 1]) / 200) for i, b in enumerate(spy)}
@@ -132,6 +132,8 @@ def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, tren
             p = pos.pop(s)
             cash += p["q"] * price * (1 - cost)
             trades.append(price * (1 - cost) / (p["px"] * (1 + cost)) - 1)
+            if log is not None:
+                log.append((s, d, p["q"] * (price - p["px"])))
         for s in list(pos):
             b = px[s][2].get(d)
             if b is None:
@@ -206,6 +208,31 @@ def refine():
                       f"{len(tr)} tr, invested {inv:.0%}, pinned in top 10 {pinned:.1f}", flush=True)
 
 
+def concentration():
+    """How much of the live rule's result comes from its few best names: rerun without them."""
+    daily, firsts, spy, dead = load()
+    sess = [b["d"] for b in spy]
+    px = {s: ([b["d"] for b in v], v, {b["d"]: b for b in v}) for s, v in daily.items()}
+    pct = build(daily, firsts, spy)
+    w = {k: x for k, x in SC.DEFAULT_WEIGHTS.items() if x}
+    OOS0, end = IS_END + timedelta(days=1), sess[-1]
+    rk = {d: sorted((s for s in p if p[s]["_range"] >= 0.01), key=lambda s: -sum(p[s][k] * x for k, x in w.items())) for d, p in pct.items()}
+    for keep in (20, 25, 30, 35, 40):
+        gone = set()
+        for drop in range(0, 6):
+            log, ranks = [], {d: [s for s in r if s not in gone] for d, r in rk.items()}
+            r, tr, _ = simulate(ranks, px, spy, sess, buffer=keep, stop=0.15, trend=True, weak=0.5, log=log)
+            a, b = metr(r, FIRST, IS_END), metr(r, OOS0, end)
+            gain = {}
+            for s, d, g in log:
+                if d >= OOS0:
+                    gain[s] = gain.get(s, 0.0) + g
+            best = sorted(gain, key=lambda s: -gain[s])[:1]
+            print(f"CONC keep {keep} without {len(gone)} best IS {a['total']*100:+.1f}% OOS {b['total']*100:+.1f}% S {b['sharpe']:.2f} "
+                  f"DD {b['dd']*100:.1f}% | next best {best} | removed {sorted(gone)}", flush=True)
+            gone |= set(best)
+
+
 def main():
     t0 = time.time()
     daily, firsts, spy, dead = load()
@@ -263,4 +290,4 @@ def main():
 
 if __name__ == "__main__":
     import sys
-    refine() if "--refine" in sys.argv else main()
+    concentration() if "--concentration" in sys.argv else refine() if "--refine" in sys.argv else main()
