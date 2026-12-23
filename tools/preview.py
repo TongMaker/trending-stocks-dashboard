@@ -140,10 +140,15 @@ finally:
     for _m, _n, _f in _saved:
         setattr(_m, _n, _f)
 payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
-           "small_caps": small, "small_bot": {"as_of": bot["as_of"], "status": "in cash", "mode": "multi-day", "alloc": 0.1,
+           "small_caps": small, "small_swing": {"as_of": bot["as_of"], "status": "in cash", "mode": "multi-day", "alloc": 0.1,
                          "rules": {"top": 10, "keep": 20, "stop": 0.15}, "trend": {"on": False, "spy": 731.55, "ma200": 736.16},
                          "universe": [r["sym"] for r in small["rows"][:10]], "stats": {"trades": 0}, "positions": [], "trades": [],
                          "methods": [{"key": "swing", "stats": {"trades": 0}}]},
+           "small_intraday": {"as_of": bot["as_of"], "status": "active", "alloc": 0.05,
+                              "methods": [{"key": "ldm", "window": "15:30–15:30 ET"}, {"key": "orb", "window": "10:00–12:00 ET"}],
+                              "scanner": [{"sym": r["sym"], "price": r["price"], "day_pct": 1.2, "note": "orb: inside the opening range", "action": ""} for r in small["rows"][1:10]],
+                              "positions": [{"sym": small["rows"][0]["sym"], "managed": True, "method": "orb", "side": "long", "qty": 3, "entry": 140.0, "price": 142.0, "stop": 137.0, "upl": 6.0}],
+                              "trades": [{"sym": "ZAB", "method": "drive", "side": "short", "entry": 50.0, "exit": 49.0, "pnl": 10.0, "reason": "eod", "t0": bot["as_of"], "t1": bot["as_of"]}]},
            "source": "LOCAL PREVIEW · FAKE DATA", "stocks": stocks, "backtest": bt, "lists": lists, "picks": picks,
            "fundamentals": fund, "fundamentals_enabled": True}
 with open(out, "w", encoding="utf-8") as fh:

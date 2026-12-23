@@ -1,4 +1,4 @@
-"""Small-company paper bot, multi-day version -> small_bot.json (run every tick by live.py; stateless).
+"""Small-company paper bot, multi-day version -> small_swing.json (run every tick by live.py; stateless).
 
 Rule tested in research_smallswing.py: every session take the screen's ranking (small_caps.json, data to yesterday's
 close), hold the TOP names in equal slots, keep a name until it leaves the top KEEP, sell it when it trades STOP below
@@ -61,16 +61,7 @@ def main():
         after = (now - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def mine():
-            got, until = {}, None                      # 500 per page and all bots share the account: page back
-            for _ in range(20):
-                page = A.trade("GET", "/v2/orders", status="all", limit=500, after=after, direction="desc",
-                               **({"until": until} if until else {})) or []
-                fresh = [o for o in page if o["id"] not in got]
-                got.update({o["id"]: o for o in fresh})
-                if len(page) < 500 or not fresh:
-                    break
-                until = page[-1]["submitted_at"]
-            return [o for o in got.values() if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
+            return [o for o in A.all_orders(after) if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
         orders = mine()
         held, trips = orders_and_trips(orders)
         positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
@@ -138,7 +129,7 @@ def main():
         traceback.print_exc()
         out["status"], out["error"] = "error", str(e)[:300]
     out["actions"] = acts
-    with open("small_bot.json", "w") as fh:
+    with open("small_swing.json", "w") as fh:
         json.dump(out, fh, separators=(",", ":"), default=str)
     print("small bot:", out["status"], "| actions:", len(acts))
 

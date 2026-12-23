@@ -87,7 +87,7 @@ def open_orders():
 
 def recent_orders(days=90):
     after = (now_utc() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return A.trade("GET", "/v2/orders", status="all", nested="true", limit=500, after=after, direction="desc") or []
+    return A.all_orders(after, nested=True)
 
 
 def cancel_for(sym):
@@ -170,14 +170,24 @@ def trade_stats(trips):
 
 
 # ---------------------------------------------------------------- market data
+def small_report(path):
+    """Last report of a small-company bot ({} when missing)."""
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
 def universe():
     if (os.environ.get("BOT_UNIVERSE") or "").strip().lower() == "smallcaps":
         try:                                        # small-company screen (small_caps.py): top 10 by the research score
             with open("small_caps.json") as fh:
                 rows = json.load(fh).get("rows") or []
-            top = [r["sym"] for r in rows[:UNIVERSE_N]]
+            own = {x["sym"] for x in small_report("small_swing.json").get("positions") or []}   # held by the multi-day bot
+            top = [r["sym"] for r in rows if r["sym"] not in own][:UNIVERSE_N]
             if top:
-                return top, "Small companies: top 10 by the research score (small_caps.py)"
+                return top, "Small companies: today's ten best-ranked, without those the multi-day bot holds"
         except Exception as e:
             act("error", f"small_caps.json unreadable: {e}")
         return [], "small companies (screen not available yet)"
@@ -317,6 +327,8 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
             kind, trig = Mk.order(b, side)
             price = trig if trig is not None else A.latest_trade(s)
             stop, target = Mk.levels_side(price, b, side)
+            if side == "short":
+                target = max(target, round(price * 0.05, 2), 0.01)     # "no target" shorts: keep the price valid
             if kind == "market" and abs(price - b["c"]) > 0.5 * b["atr"]:
                 row["action"] = f"{k}: skipped: price moved away from signal"
                 continue
@@ -335,7 +347,12 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
                 order["limit_price"] = f"{trig:.2f}"
             elif kind == "stop":
                 order["stop_price"] = f"{trig:.2f}"
-            A.trade("POST", "/v2/orders", order)
+            try:
+                A.trade("POST", "/v2/orders", order)
+            except A.AlpacaError as e:                 # e.g. not shortable: the other symbols must still be scanned
+                row["action"] = f"{k}: rejected by Alpaca: {str(e)[:120]}"
+                act("error", f"{k.upper()} {s}: order rejected: {str(e)[:140]}", sym=s, method=k)
+                continue
             held.add(s)
             what = f"{'BUY' if side == 'long' else 'SHORT'} {qty} ({kind}{f' {trig:.2f}' if trig else ''})"
             row["action"] = f"{k}: {what} · stop {stop:.2f} · target {target:.2f}"
@@ -364,11 +381,16 @@ def cancel_stale_entries(max_age_min=10):
                     raise
 
 
+SMALL_FILES = ("small_swing.json", "small_intraday.json")
+
+
 def owner(sym, open_entries):
     """Which bot a position belongs to: this intraday bot (tagged entry), the options bot (OCC option symbol) or
     another (the daily bot's SPY, or manual)."""
     if sym in open_entries:
         return "intraday"
+    if any(x["sym"] == sym for n in SMALL_FILES for x in small_report(n).get("positions") or [] if x.get("managed")):
+        return "small"
     if re.fullmatch(r"[A-Z]{1,6}\d{6}[CP]\d{8}", sym or ""):
         return "options"
     return "other"
@@ -381,7 +403,9 @@ def day_breakdown(day_pl, trips, positions, open_entries):
         return None
     today = now_utc().astimezone(S.ET).date().isoformat()
     parts = {"intraday_realized": sum(t["pnl"] for t in trips if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today),
-             "intraday_open": 0.0, "options_open": 0.0, "other_open": 0.0}
+             "intraday_open": 0.0, "options_open": 0.0, "other_open": 0.0, "small_open": 0.0,
+             "small_realized": sum(t["pnl"] for n in SMALL_FILES for t in small_report(n).get("trades") or []
+                                   if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today)}
     for p in positions:
         upl = f(p.get("unrealized_intraday_pl"), f(p.get("unrealized_pl"), 0.0))
         parts[owner(p["symbol"], open_entries) + "_open"] += upl

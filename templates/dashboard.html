@@ -117,8 +117,8 @@ button{font:inherit;color:inherit}
 .heat td.cur{box-shadow:inset 0 0 0 1.5px var(--txt)}
 .heat td:not(.l):hover{box-shadow:inset 0 0 0 1px var(--mut)}
 
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px}
-.tabs button{border:0;background:none;padding:9px 14px;font-weight:600;font-size:13.5px;color:var(--mut);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.tabs button{white-space:nowrap;flex:none;border:0;background:none;padding:9px 14px;font-weight:600;font-size:13.5px;color:var(--mut);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tabs button[aria-selected=true]{color:var(--txt);border-bottom-color:var(--acc)}
 .tabs .badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
 .bbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;color:var(--mut)}
@@ -213,6 +213,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   <nav class="tabs" role="tablist">
     <button role="tab" id="tab-market" aria-selected="true" aria-controls="v-market">Market</button>
     <button role="tab" id="tab-small" aria-selected="false" aria-controls="v-small">Small companies</button>
+    <button role="tab" id="tab-smbot" aria-selected="false" aria-controls="v-smbot">Small company bot<span class="badge" id="smbadge">—</span></button>
     <button role="tab" id="tab-bot" aria-selected="false" aria-controls="v-bot">Paper trading bot<span class="badge" id="botbadge">—</span></button>
     <button role="tab" id="tab-opt" aria-selected="false" aria-controls="v-opt">Options</button>
   </nav>
@@ -278,15 +279,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   </div>
 
   <div id="v-small" role="tabpanel" aria-labelledby="tab-small" hidden>
-    <h3 class="sect" style="margin-top:2px">Small-company paper bot <span class="mut" id="sbsub" style="font-weight:500;font-size:13px"></span></h3>
-    <div class="bbar"><span class="chip"><span class="dot" id="sbdot"></span><span id="sbstat"></span></span><span id="sbinfo"></span></div>
-    <div class="note" id="sbnote" style="margin:-4px 0 10px"></div>
-    <section class="kpis" id="sbkpis"></section>
-    <section class="grid2 w">
-      <div class="panel"><div class="ph"><h2>Open positions</h2></div><div class="tscroll" id="sbpos"></div></div>
-      <div class="panel"><div class="ph"><h2>Closed trades</h2><span class="mut" id="sbtn"></span></div><div class="tscroll" id="sbtrades"></div></div>
-    </section>
-    <h3 class="sect">Small company market · newer listings on Alpaca <span class="mut" id="scsub" style="font-weight:500;font-size:13px"></span></h3>
+    <h3 class="sect" style="margin-top:2px">Small company market · newer listings on Alpaca <span class="mut" id="scsub" style="font-weight:500;font-size:13px"></span></h3>
     <section class="kpis" id="sckpis"></section>
     <section class="panel" style="margin-bottom:16px">
       <div class="ph"><h2>What matters to you? Set each KPI's importance</h2><button class="tag" id="screset" style="cursor:pointer">reset</button></div>
@@ -303,6 +296,14 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
       <div id="scval"></div><div class="note" id="scvaln"></div>
     </section>
     <div class="note">Universe: active, tradable NYSE / Nasdaq / AMEX stocks on Alpaca, minus ETFs, funds, warrants, units, rights and preferreds. "Newer" = first trade on Alpaca within the last 3 years (history starts in 2016; spin-offs, de-SPACs and re-listings count as new). Volumes are IEX-only (a few % of all trading). Delisted stocks are missing, which flatters every past result. New and small companies swing hard and can lose most of their value. Not financial advice.</div>
+  </div>
+  <div id="v-smbot" role="tabpanel" aria-labelledby="tab-smbot" hidden>
+    <h3 class="sect" style="margin-top:2px">Small-company paper trading bot <span class="mut" id="sbsub" style="font-weight:500;font-size:13px"></span></h3>
+    <section class="kpis" id="sbkpis"></section>
+    <section class="grid2 w" id="sbcards"></section>
+    <section class="panel" style="margin-bottom:16px"><div class="ph"><h2>Today's top 10 and what the bot is doing</h2><span class="mut" id="sbscan"></span></div><div class="tscroll" id="sbtop"></div></section>
+    <section class="panel" style="margin-bottom:16px"><div class="ph"><h2>Open positions</h2></div><div class="tscroll" id="sbpos"></div></section>
+    <section class="panel" style="margin-bottom:16px"><div class="ph"><h2>Closed trades</h2><span class="mut" id="sbtn"></span></div><div class="tscroll" id="sbtrades"></div></section>
   </div>
   <div id="v-bot" role="tabpanel" aria-labelledby="tab-bot" hidden>
     <h3 class="sect" style="margin-top:2px">Intraday bot <span class="mut" id="ialloc" style="font-weight:500;font-size:13px"></span></h3>
@@ -813,12 +814,13 @@ function select(sym){st.sel=sym;update();}
 function saveHash(){history.replaceState(null,"",`#v=${st.v}&l=${st.list}&h=${st.h}&s=${st.sel}&c=${st.cmp.join(",")}`);}
 function update(){
   $("tab-market").setAttribute("aria-selected",String(st.v==="market"));$("tab-bot").setAttribute("aria-selected",String(st.v==="bot"));
-  $("tab-opt").setAttribute("aria-selected",String(st.v==="opt"));$("tab-small").setAttribute("aria-selected",String(st.v==="small"));$("v-small").hidden=st.v!=="small";
+  $("tab-opt").setAttribute("aria-selected",String(st.v==="opt"));$("tab-small").setAttribute("aria-selected",String(st.v==="small"));$("v-small").hidden=st.v!=="small";$("tab-smbot").setAttribute("aria-selected",String(st.v==="smbot"));$("v-smbot").hidden=st.v!=="smbot";renderSmallBadge();
   $("v-market").hidden=st.v!=="market";$("v-bot").hidden=st.v!=="bot";$("v-opt").hidden=st.v!=="opt";
   renderBadge();
   if(st.v==="market"){renderLists();const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderBasket();renderCompare();renderHeat();}
   else if(st.v==="opt") renderOptions();
   else if(st.v==="small") renderSmall();
+  else if(st.v==="smbot") renderSmallBot();
   else renderBot();
   renderMeta();saveHash();
 }
@@ -1019,31 +1021,48 @@ function bookCard(b,spot,B){
 function oxSelect(key){st.ox=key;renderOptions();}
 /* ---- Small companies tab */
 const f1p=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%";
+function smallParts(){
+  const W=DATA.small_swing,D=DATA.small_intraday,tag=(B,bot)=>B?{B,pos:(B.positions||[]).filter(p=>p.managed).map(p=>({...p,bot})),tr:(B.trades||[]).map(t=>({...t,bot}))}:{B:null,pos:[],tr:[]};
+  const w=tag(W,"Multi-day"),d=tag(D,"5-minute");
+  return {w,d,pos:[...d.pos,...w.pos],tr:[...d.tr,...w.tr].sort((a,b)=>String(b.t1).localeCompare(String(a.t1)))};
+}
+function renderSmallBadge(){const {pos,tr}=smallParts(),pl=tr.reduce((a,t)=>a+t.pnl,0)+pos.reduce((a,p)=>a+(p.upl||0),0);$("smbadge").textContent=`${pos.length} open · ${susd(pl)}`;}
 function renderSmallBot(){
-  const B=DATA.small_bot;
-  if(!B){$("sbstat").textContent="Not run yet";$("sbkpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The small-company bot trades during US market hours; it has not reported yet."}));$("sbpos").replaceChildren();$("sbtrades").replaceChildren();return;}
-  const ST={active:["on","Active — trading"],halted:["warn","Halted (daily loss limit)"],disabled:["","Paused"],"in cash":["","In cash: SPY below its 200-day average"],"market closed":["","Market closed — idle"],error:["err","Error"]};
-  const [dc,lab]=ST[B.status]||["",B.status||"?"];$("sbdot").className="dot "+dc;$("sbstat").textContent=lab;
-  const sw=B.mode==="multi-day",RR=(DATA.small_caps||{}).research;
-  $("sbnote").textContent=sw?`Every morning the list below is re-ranked. The bot buys the top ${B.rules.top} in equal parts, keeps each stock while it stays in the top ${B.rules.keep}, sells at −${Math.round(B.rules.stop*100)}% from its entry, and holds only cash while SPY is below its 200-day average (${B.trend&&B.trend.on!=null?`now ${money(B.trend.spy)} vs ${money(B.trend.ma200)}: ${B.trend.on?"invested":"in cash"}`:"checked daily"}).`+(RR&&RR.bot_oos!=null?` Backtest after costs: ${f1p(RR.bot_is)} in ${RR.is} (SPY ${f1p(RR.spy_is)}) and ${f1p(RR.bot_oos)} in ${RR.oos} (SPY ${f1p(RR.spy_oos)}), worst drop ${f1p(Math.min(RR.dd_is,RR.dd_oos))}. Similar rules ranged from ${f1p(RR.low_oos)} to ${f1p(RR.high_oos)} in the later period, and most delisted companies are missing, so treat it as promising, not proven.`:""):"5-minute intraday version: none of the 20 methods tested made money in both test periods on these stocks.";
-  $("sbsub").textContent=sw?`· ${Math.round((B.alloc||0.1)*100)}% of the paper account · today's top 10, held for days to weeks`:`· ${Math.round((B.alloc||0.1)*100)}% of the paper account · trades today's top 10 of the screen below with the intraday methods · long and short`;
-  $("sbinfo").textContent=`· ${(B.methods||[]).map(m=>m.key.toUpperCase()).join(" · ")} · universe: ${(B.universe||[]).join(" ")||"—"} · last run ${agoTxt(B.as_of)}`;
-  const S_=B.stats||{trades:0},P=(B.positions||[]).filter(p=>p.managed),upl=P.reduce((a,p)=>a+(p.upl||0),0);
+  const {w,d,pos,tr}=smallParts(),SC=DATA.small_caps||{},RR=SC.research;
+  const sum=(xs,k)=>xs.reduce((a,x)=>a+(x[k]||0),0),n=tr.length,real=sum(tr,"pnl"),wins=tr.filter(t=>t.pnl>0).length,upl=sum(pos,"upl");
+  const today=tr.filter(t=>new Date(t.t1).toDateString()===new Date().toDateString());
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
+  $("sbsub").textContent=`· ${Math.round(((d.B||{}).alloc||0)*100+((w.B||{}).alloc||0)*100)}% of the paper account · list re-ranked every trading day`;
   $("sbkpis").replaceChildren(
-    tile("Realized P&L",S_.trades?susd(S_.net_pnl):"$0",S_.trades?cls(S_.net_pnl):"",`${S_.trades||0} closed trades`),
-    tile("Win rate",S_.trades?Math.round(S_.win_rate*100)+"%":"—","",S_.trades?`${S_.wins} wins · ${S_.trades-S_.wins} losses`:"no closed trades yet"),
-    tile("Open positions",String(P.length),"",P.length?`unrealized ${susd(upl)}`:"flat",P.length?cls(upl):""),
-    tile("Per method",(B.methods||[]).filter(m=>(m.stats||{}).trades).length+" of "+(B.methods||[]).length,"",(B.methods||[]).map(m=>`${m.key} ${(m.stats||{}).trades?susd(m.stats.net_pnl):"$0"}`).join(" · ")));
-  $("sbpos").replaceChildren(table([{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Method",l:1,f:r=>(r.method||"").toUpperCase()+(r.side==="short"?" · short":""),cls:r=>r.side==="short"?"down":""},
-    {h:"Qty",f:r=>String(r.qty)},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},{h:"P&L",f:r=>susd(r.upl),cls:r=>cls(r.upl)}],P,"No open positions."));
-  const tr=B.trades||[];$("sbtn").textContent=tr.length?`last ${Math.min(tr.length,12)}`:"";
-  $("sbtrades").replaceChildren(table([{h:"Closed",l:1,f:r=>tET(r.t1)},{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Method",l:1,f:r=>(r.method||"").toUpperCase()+(r.side==="short"?" · short":"")},
-    {h:"Entry",f:r=>money(r.entry)},{h:"Exit",f:r=>money(r.exit)},{h:"P&L",f:r=>susd(r.pnl),cls:r=>cls(r.pnl)},{h:"Exit",f:r=>el("span",{class:"tag",text:r.reason})}],tr.slice(0,12),"No closed trades yet."));
+    tile("Realized P&L",n?susd(real):"$0",n?cls(real):"",`${tr.length} closed trades · ${susd(sum(today,"pnl"))} today`),
+    tile("Win rate",tr.length?Math.round(wins/tr.length*100)+"%":"—","",tr.length?`${wins} wins · ${tr.length-wins} losses`:"no closed trades yet"),
+    tile("Open positions",String(pos.length),"",pos.length?`unrealized ${susd(upl)}`:"none",pos.length?cls(upl):""),
+    tile("By method","5-min "+susd(sum(d.tr,"pnl")),cls(sum(d.tr,"pnl")),"multi-day "+susd(sum(w.tr,"pnl"))));
+  const ST={active:["on","Active"],halted:["warn","Halted: daily loss limit"],disabled:["","Paused"],"in cash":["","In cash: SPY below its 200-day average"],"market closed":["","Market closed"],error:["err","Error"]};
+  const card=(name,B,lines)=>{const [dc,lab]=B?(ST[B.status]||["",B.status||"?"]):["","Not run yet"];
+    return el("div",{class:"panel",style:"padding:14px 16px"},el("div",{class:"ph",style:"padding:0 0 8px"},el("h2",{text:name}),el("span",{class:"chip"},el("span",{class:"dot "+dc}),el("span",{text:lab}))),
+      ...lines.map(x=>el("p",{style:"margin:0 0 8px;font-size:13px;line-height:1.5",text:x})),B&&B.error?el("p",{class:"down",text:"Last run failed: "+B.error}):"",el("p",{class:"mut",style:"margin:0;font-size:12px",text:B?`${Math.round((B.alloc||0)*100)}% of the account · last run ${agoTxt(B.as_of)}`:""}));};
+  const NM={ldm:"late-day momentum",orb:"opening-range breakout",drive:"opening drive"},T=w.B&&w.B.trend,R=(w.B&&w.B.rules)||{top:10,keep:20,stop:.15};
+  $("sbcards").replaceChildren(
+    card("5-minute trading",d.B,[`Checks today's top 10 every minute on 5-minute bars. Buys or shorts on a signal with a stop attached, and closes everything before the market closes.`,
+      `Methods: ${((d.B||{}).methods||[]).map(m=>`${NM[m.key]||m.key} (${String(m.window).replace(/^(\S+)–\1 /,"at $1 ")})`).join(", ")||"—"}.`,
+      "Tested on 206 days: none of the 20 methods made money in both test periods. These three lost the least, so expect small gains or losses."]),
+    card("Multi-day holding",w.B,[`Buys the top ${R.top} in equal parts, keeps a stock while it ranks in the top ${R.keep}, and sells it 15% below its buying price.`.replace("15%",Math.round(R.stop*100)+"%"),
+      `Holds only cash while SPY is below its 200-day average${T&&T.on!=null?`. Last close ${money(T.spy)}, average ${money(T.ma200)}: ${T.on?"buying is on":"buying is off"}`:""}.`,
+      RR&&RR.bot_oos!=null?`Backtest after costs: ${f1p(RR.bot_is)} in ${RR.is} (SPY ${f1p(RR.spy_is)}), ${f1p(RR.bot_oos)} in ${RR.oos} (SPY ${f1p(RR.spy_oos)}). Similar rules ranged from ${f1p(RR.low_oos)} to ${f1p(RR.high_oos)}, and most delisted companies are missing: promising, not proven.`:""]));
+  const scan=Object.fromEntries(((d.B||{}).scanner||[]).map(x=>[x.sym,x])),top=(SC.rows||[]).slice(0,10).map((r,i)=>({...r,rank:i+1,sc:scan[r.sym],p:pos.find(p=>p.sym===r.sym)}));
+  $("sbscan").textContent=d.B?`scanned ${agoTxt(d.B.as_of)}`:"";
+  $("sbtop").replaceChildren(table([{h:"#",l:1,f:r=>String(r.rank)},{h:"Stock",l:1,f:r=>el("span",{},el("span",{class:"sym",text:r.sym}),el("span",{class:"nm",text:r.name||""}))},{h:"Score",f:r=>r.score.toFixed(0)},
+    {h:"Price",f:r=>money(r.sc?r.sc.price:r.price)},{h:"Today",f:r=>r.sc&&r.sc.day_pct!=null?pct(r.sc.day_pct,2):"—",cls:r=>r.sc&&r.sc.day_pct!=null?cls(r.sc.day_pct):""},
+    {h:"Bot",l:1,f:r=>r.p?`${r.p.side==="short"?"Short":"Holding"} ${Math.abs(r.p.qty)} (${r.p.bot})`:r.sc?(r.sc.action||r.sc.note||"no signal"):"waiting"}],top,"The daily list is not ready yet."));
+  $("sbpos").replaceChildren(table([{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Bot",l:1,f:r=>r.bot},{h:"Method",l:1,f:r=>(r.method||"").toUpperCase()+(r.side==="short"?" · short":""),cls:r=>r.side==="short"?"down":""},
+    {h:"Qty",f:r=>String(Math.abs(r.qty))},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},{h:"Stop",f:r=>r.stop?money(r.stop):r.bot==="Multi-day"?money(r.entry*(1-R.stop)):"—"},{h:"P&L",f:r=>susd(r.upl),cls:r=>cls(r.upl)}],pos,"No open positions."));
+  $("sbtn").textContent=tr.length?`last ${Math.min(tr.length,20)}`:"";
+  $("sbtrades").replaceChildren(table([{h:"Closed",l:1,f:r=>tET(r.t1)},{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Bot",l:1,f:r=>r.bot},{h:"Method",l:1,f:r=>(r.method||"").toUpperCase()+(r.side==="short"?" · short":"")},
+    {h:"Entry",f:r=>money(r.entry)},{h:"Exit",f:r=>money(r.exit)},{h:"P&L",f:r=>susd(r.pnl),cls:r=>cls(r.pnl)},{h:"Reason",f:r=>el("span",{class:"tag",text:r.reason})}],tr.slice(0,20),"No closed trades yet."));
 }
 function scScore(r,W){let s=0,t=0;for(const[k,w]of Object.entries(W)){if(!w)continue;s+=w*((r.pct||{})[k]??50);t+=w;}return t?s/t:50;}
 function renderSmall(){
-  renderSmallBot();
   const D=DATA.small_caps;
   if(!D||!D.rows||!D.rows.length){$("sckpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The small-company screen runs once a day with the morning workflow; it has not reported yet."}));return;}
   if(!st.scw)st.scw={...D.default_weights};
@@ -1190,7 +1209,7 @@ function renderBot(){
     const L={pts,color:last>=base?css("--up"):css("--down"),byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>intr?(long?etLong.format(new Date(p.x)):etTime.format(new Date(p.x))):(long?new Date(p.x).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"}):new Date(p.x).toLocaleDateString("en-US",{month:"short",day:"numeric"}))};
     lineChart($("bchart"),{lines:[L],height:250,area:true,baseline:base,yFmt:v=>"$"+Math.round(v).toLocaleString("en-US"),ariaLabel:"Paper account equity "+st.bh,
       tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("b",{text:usd(p.y,2)}),el("span",{class:cls(p.y-base),text:susd(p.y-base)})))});
-    const BD=A.breakdown, parts=BD?[["intraday bot closed trades",BD.intraday_realized],["intraday bot open positions",BD.intraday_open],["options bot open position",BD.options_open],["daily bot / other positions",BD.other_open],["other (closed option/daily trades, fees)",BD.rest]].filter(([,v])=>Math.abs(v)>=0.005):[];
+    const BD=A.breakdown, parts=BD?[["intraday bot closed trades",BD.intraday_realized],["intraday bot open positions",BD.intraday_open],["options bot open position",BD.options_open],["small-company bot closed trades",BD.small_realized||0],["small-company bot open positions",BD.small_open||0],["daily bot / other positions",BD.other_open],["other (closed option/daily trades, fees)",BD.rest]].filter(([,v])=>Math.abs(v)>=0.005):[];
     const today=st.bh==="1D"&&A.day_pl!=null?A.day_pl:last-base, baseNote=st.bh==="1D"&&A.last_equity!=null?" vs yesterday's close":"";
     const c2=v=>(v<0?"−":"+")+"$"+Math.abs(v).toFixed(2);
     $("bnote").textContent=`${st.bh==="1D"?"Today":"Last 3 months"}: ${c2(today)}${baseNote}`+(st.bh==="1D"&&parts.length?` = `+parts.map(([n,v])=>`${c2(v)} ${n}`).join(" + "):"")+
@@ -1199,7 +1218,7 @@ function renderBot(){
   // positions
   const pos=(B.positions||[]);
   $("bpos").replaceChildren(table([
-    {h:"Symbol",l:1,f:r=>{const s=el("span",{},el("span",{class:"sym",text:r.sym}));if(!r.managed)s.append(el("span",{class:"nm",text:r.owner==="options"?"options bot":"other bot / manual"}));return s;}},
+    {h:"Symbol",l:1,f:r=>{const s=el("span",{},el("span",{class:"sym",text:r.sym}));if(!r.managed)s.append(el("span",{class:"nm",text:r.owner==="options"?"options bot":r.owner==="small"?"small company bot":"other bot / manual"}));return s;}},
     {h:"Method",l:1,f:r=>r.method?r.method.toUpperCase()+(r.side==="short"?" · short":""):"—",cls:r=>r.side==="short"?"down":""},
     {h:"Qty",f:r=>String(r.qty)},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},
     {h:"P&L",f:r=>susd(r.upl)+" ("+pct(r.upl_pct,1)+")",cls:r=>cls(r.upl)},
@@ -1318,12 +1337,12 @@ function renderWalkForward(T,P){
 }
 $("tab-market").onclick=()=>{st.v="market";update();};$("tab-bot").onclick=()=>{st.v="bot";update();};
 $("tab-opt").onclick=()=>{st.v="opt";update();};
-$("tab-small").onclick=()=>{st.v="small";update();};$("screset").onclick=()=>{st.scw=null;renderSmall();};
+$("tab-small").onclick=()=>{st.v="small";update();};$("tab-smbot").onclick=()=>{st.v="smbot";update();};$("screset").onclick=()=>{st.scw=null;renderSmall();};
 function init(){
   prep();
   const q=new URLSearchParams(location.hash.slice(1)), syms=DATA.stocks.map(s=>s.sym);
   if(H.includes(q.get("h"))) st.h=q.get("h");
-  if(["market","bot","opt","small"].includes(q.get("v"))) st.v=q.get("v");
+  if(["market","bot","opt","small","smbot"].includes(q.get("v"))) st.v=q.get("v");
   if(q.get("l")&&(q.get("l")==="active"||((DATA.lists||{})[q.get("l")]||[]).length)) st.list=q.get("l");
   if(!q.get("s")){const c=cur();if(c.length&&!c.some(x=>x.sym===st.sel))st.sel=c[0].sym;}
   st.sel=syms.includes(q.get("s"))?q.get("s"):(syms.includes(st.sel)?st.sel:syms[0]);

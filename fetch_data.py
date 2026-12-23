@@ -176,7 +176,7 @@ def collect():
           f"with P/E {sum(1 for v in f.values() if v.get('pe') is not None)} | ETFs {sum(1 for v in f.values() if v.get('etf'))}")
     for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json"), ("swing_bot", "swing_bot.json"),
                        ("options_bot", "options_bot.json"), ("small_caps", "small_caps.json"),
-                       ("small_bot", "small_bot.json")):  # written by trader.py / backtest.py
+                       ("small_swing", "small_swing.json"), ("small_intraday", "small_intraday.json")):  # written by trader.py / backtest.py
         if os.path.exists(fname):
             with open(fname) as fh:
                 payload[key] = json.load(fh)

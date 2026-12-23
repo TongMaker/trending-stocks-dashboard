@@ -3,7 +3,7 @@
 ## Current state (2026-12-22, evening)
 - **Account (paper, ~$100k):** three bots, all stateless (they read back their own tagged orders); trading client is
   hard-wired to Alpaca's PAPER endpoint. Repo is **public** (free Actions minutes).
-- **Daily (75%, `SWING_STRATEGY=core`, since Dec 23):** SPY while it closed above its 200-day average, and always through
+- **Daily (70%, `SWING_STRATEGY=core`, since Dec 23):** SPY while it closed above its 200-day average, and always through
   the month turn (last session's open → open of session 4). 1994–2026 evidence in `swing.Core`; TOM alone made only
   0.7–5.8% a year. SPY is below its 200-day (Dec 22) → next buy is the turn, Dec 31 → Jan 7.
 - **Intraday (10% = 5 × 2%, `BOT_STRATEGY` default `bbmr,gapgo,st,v3,ema`, variants in `strategy.LIVE_VARIANTS`):**
@@ -16,9 +16,11 @@
   need SPY shares (would collide with TOM). Dec 22: trend filter OFF (SPY 731.55 < 200-day 736.16) → no new opens;
   the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$102 unrealized.
 - **Small companies (tab + bot):** screen of Alpaca listings < 3 y; score weights refit on clean data (calm price 3, near
-  high 2.55, newness 2.44, liquidity 2.42, mom6 2.19, momx 1.91, trend 0.92). Bot = `small_swing.py` (`ss-` tags, 10%,
-  `SMALL_ALLOC`): daily re-rank, buy top 10, keep while in top 20, stop 15%, cash while SPY < 200-day (now in cash).
-  `SMALL_MODE=intraday` brings back the 5-minute version (`SMALL_VARIANTS`, no edge).
+  high 2.55, newness 2.44, liquidity 2.42, mom6 2.19, momx 1.91, trend 0.92). Two bots, own tab "Small company
+  bot": `small_swing.py` (`ss-` tags, 10%, `SMALL_ALLOC`): buy the daily top 10, keep while in the top 20, stop 15%, cash
+  while SPY < 200-day; and `trader.py` with the `SMALL_BOT` env (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): 5-minute
+  ldm/orb/drive on the top 10 the first bot does not hold, flat every evening, no tested edge. `SMALL_MODE` = both |
+  swing | intraday. Reports: small_swing.json, small_intraday.json.
 - **Runner:** `live.py` keeps one Actions run alive around the clock (bots every 60 s, Space every ~2 min, sleeps
   overnight and hands over every 330 min); cron entries are only a backstop (cron missed every pre-open start).
 - **Dashboard:** Market (+ equal-weight basket of the selected list vs SPY) · Small companies (newer listings, KPI score you can re-weight) · Paper trading (account change reconciled per bot, chart ends at live equity, positions
@@ -66,6 +68,7 @@
 | 32 | Small-company multi-day test on corrected data (`research_smallswing.py`; next-open fills, 0.3%/side, IS Nov 2023–Jun 2025, OOS Jul 2025–Dec 2026, 36 rules) | **Rows 28–29 were flawed:** free feed starts 2018–2020 so mid-2023 "newer" lists held old companies, and fills were at the ranking close. Clean: old live score top 10 monthly −3.8% OOS. Rule groups (median Sharpe IS/OOS): leave top 20 1.41/1.10, top 40 1.31/1.06, 21 days 1.40/0.57, 10 days 1.24/0.80, 5 days 0.83/0.15, leave top 10 0.56/0.25. Single best IS (21 days, stop 15%) only +19.0% OOS, S 0.59. Live: leave top 20 + stop 15% + trend: IS +47.9% (SPY +47.7%), OOS +52.0% (SPY +17.9%), DD −21% — picked by rule group plus risk filters, not the single IS winner. Only 16 delisted names have prices → still survivorship-biased |
 | 33 | Capital split: daily CORE replaces TOM (90% → 75%), put book retired, spread book kept, small companies multi-day | modelled 2018-11–2023 / 2024–26 per year: old mix (TOM 90 + put 75 + spread 25) +8.2% / +7.0%, DD −19%; core 75 + spread 25 +9.6% / +10.5%, DD −16%. SPY hold +13.5% / +17.1%, DD −34%. IS (1994–2009) Sharpe favoured pure 200-day (0.65 vs 0.56); core kept because it also contains TOM |
 | 34 | Screen drops top-40 names whose Finnhub IPO date is > 3 years old (TEVA ranked 3rd: its feed history starts late) | the historical test (row 32) had no IPO dates, so it still contains a few such names |
+| 35 | "Small company bot" tab; 5-minute bot runs again beside the multi-day one (user wants it trading, not only waiting in cash); core 75% → 70% to fund it | fixed on the way: "no target" shorts got a negative take-profit and the rejection aborted the scan of all other symbols; bots read only the last 500 account orders (now `alpaca_api.all_orders` pages) |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

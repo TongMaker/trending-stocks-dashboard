@@ -74,6 +74,20 @@ def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str 
             return out
 
 
+def all_orders(after: str, nested: bool = False, pages: int = 20) -> list[dict]:
+    """Every account order since `after`, newest first. All bots share one account and Alpaca returns 500 at a time."""
+    got, until = {}, None
+    for _ in range(pages):
+        page = trade("GET", "/v2/orders", status="all", limit=500, after=after, direction="desc",
+                     **({"nested": "true"} if nested else {}), **({"until": until} if until else {})) or []
+        fresh = [o for o in page if o["id"] not in got]
+        got.update({o["id"]: o for o in fresh})
+        if len(page) < 500 or not fresh:
+            break
+        until = page[-1]["submitted_at"]
+    return list(got.values())
+
+
 def option_contracts(underlying: str, **params) -> list[dict]:
     """Option contracts (trading API, paper) for an underlying, following pagination."""
     out, token = [], None

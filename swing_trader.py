@@ -11,8 +11,8 @@ Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED,
      SWING_STRATEGY  comma-separated daily methods (default "core" — SPY above its 200-day average plus the turn of
                      the month, swing.Core), each with its own tagged orders,
      SWING_ALLOC     share of account equity per method (default: what the intraday bot leaves, INTRADAY_ALLOC
-                     default 0.10, and the small-company bot, SMALL_ALLOC default 0.10, leave, minus 5% cash for
-                     option-spread collateral, split evenly across the daily methods -> CORE alone gets 75%).
+                     default 0.10, and the small-company bots, SMALL_ALLOC 0.10 + SMALL_INTRADAY_ALLOC 0.05, leave,
+                     minus 5% cash for option-spread collateral, split across the daily methods -> CORE gets 70%).
 """
 from __future__ import annotations
 
@@ -32,7 +32,8 @@ KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "core").lower().
 MS = {k: W.make(k) for k in KEYS}
 KEY, M = KEYS[0], MS[KEYS[0]]          # backwards-compatible names
 ALLOC = float(os.environ.get("SWING_ALLOC") or 
-              max(0.0, 0.95 - float(os.environ.get("INTRADAY_ALLOC") or 0.10) - float(os.environ.get("SMALL_ALLOC") or 0.10)) / len(KEYS))
+              max(0.0, 0.95 - float(os.environ.get("INTRADAY_ALLOC") or 0.10) - float(os.environ.get("SMALL_ALLOC") or 0.10)
+                  - float(os.environ.get("SMALL_INTRADAY_ALLOC") or 0.05)) / len(KEYS))
 ACTIONS: list[dict] = []
 
 
@@ -60,7 +61,7 @@ def act(kind, msg, **kw):
 
 def tagged_orders(days=400):
     after = (now_utc() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    out = A.trade("GET", "/v2/orders", status="all", nested="true", limit=500, after=after, direction="desc") or []
+    out = A.all_orders(after, nested=True)
     return [o for o in out if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
 
 

@@ -44,8 +44,8 @@ def ts(s: str) -> datetime:
     return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", s.replace("Z", "+00:00")))
 
 
-SMALL_BOT = {"BOT_TAG": "sc", "BOT_OUT": "small_bot.json", "BOT_UNIVERSE": "smallcaps", "MIN_PRICE": "2", "BOT_PROFILE": "small",
-             "INTRADAY_ALLOC": os.environ.get("SMALL_ALLOC") or "0.10",
+SMALL_BOT = {"BOT_TAG": "sc", "BOT_OUT": "small_intraday.json", "BOT_UNIVERSE": "smallcaps", "MIN_PRICE": "2", "BOT_PROFILE": "small",
+             "INTRADAY_ALLOC": os.environ.get("SMALL_INTRADAY_ALLOC") or "0.05",
              "BOT_STRATEGY": os.environ.get("SMALL_STRATEGY") or ""}      # small-company paper bot (trader.py again)
 
 
@@ -94,10 +94,11 @@ def dispatch_next() -> None:
 
 def cycle(publish: bool) -> None:
     run("trader.py")
-    if (os.environ.get("SMALL_MODE") or "swing").strip().lower() == "intraday":
-        run("trader.py", env=SMALL_BOT)                       # 5-minute version (no tested edge)
-    else:
+    mode = (os.environ.get("SMALL_MODE") or "both").strip().lower()       # small companies: both | swing | intraday
+    if mode != "intraday":
         run("small_swing.py")
+    if mode != "swing":
+        run("trader.py", env=SMALL_BOT)                       # 5-minute bars, flat every evening
     run("swing_trader.py")
     run("options_trader.py")
     if publish:

@@ -225,9 +225,9 @@ def test_swing_trader_runs_two_methods_with_separate_books():
 
 def test_swing_defaults_are_the_best_daily_model():
     T = _load("swing_trader", SWING_STRATEGY="", SWING_ALLOC="", INTRADAY_ALLOC="")
-    assert T.KEYS == ["core"] and abs(T.ALLOC - 0.75) < 1e-9         # what intraday, small companies and 5% cash leave
+    assert T.KEYS == ["core"] and abs(T.ALLOC - 0.70) < 1e-9         # what the other bots and 5% cash leave
     T = _load("swing_trader", SWING_STRATEGY="tom,picks", SWING_ALLOC="", INTRADAY_ALLOC="0.2")
-    assert abs(T.ALLOC - 0.325) < 1e-9                                 # split evenly per daily method
+    assert abs(T.ALLOC - 0.30) < 1e-9                                 # split evenly per daily method
     for k in ("SWING_STRATEGY", "SWING_ALLOC", "INTRADAY_ALLOC"):
         os.environ.pop(k, None)
 
@@ -252,7 +252,7 @@ def test_small_company_bot_trades_the_screen_top_ten_with_its_own_tags():
     raw["SPY"] = intraday_rows("SPY", 40, seed=99)
     with open("small_caps.json", "w") as fh:
         json.dump({"rows": [{"sym": s} for s in ["CCC", "AAA"]]}, fh)
-    T = _load("trader", BOT_TAG="sc", BOT_OUT="small_bot.json", BOT_UNIVERSE="smallcaps", MIN_PRICE="2",
+    T = _load("trader", BOT_TAG="sc", BOT_OUT="small_intraday.json", BOT_UNIVERSE="smallcaps", MIN_PRICE="2",
               BOT_STRATEGY="vwt", INTRADAY_ALLOC="0.10")
     b = Broker(raw5=raw)
     spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
@@ -262,7 +262,7 @@ def test_small_company_bot_trades_the_screen_top_ten_with_its_own_tags():
                     if bb["end"].time() < S.dtime(14, 0) and m.decide(bb, s))
     b.now = end.astimezone(timezone.utc) + timedelta(minutes=1)
     with patched(b):
-        out = _tick(T, b, "small_bot.json")
+        out = _tick(T, b, "small_intraday.json")
     assert out["universe"] == ["CCC", "AAA"] and "Small companies" in out["universe_source"]
     assert any(a["kind"] == "entry" and a["sym"] == sym for a in out["actions"]), out["actions"]
     assert all(o["client_order_id"].startswith("sc-") for o in b.orders if o.get("client_order_id"))
@@ -313,7 +313,7 @@ def test_small_swing_bot_buys_top_ten_keeps_top_twenty_and_stops():
         for o in b.orders:
             if o["status"] == "new":
                 b.fill(o, b.price(o["symbol"]))
-        return json.load(open("small_bot.json"))
+        return json.load(open("small_swing.json"))
     with patched(b):
         out = tick(cal[-4], names)
         assert out["status"] == "active" and out["trend"]["on"], out
@@ -339,3 +339,46 @@ def test_small_swing_bot_buys_top_ten_keeps_top_twenty_and_stops():
         out = tick(cal[-1], rows, 9, 40)
         assert set(b.pos) == {"AC"} and len([a for a in out["actions"] if a["kind"] == "exit"]) >= 8
     os.environ.pop("SMALL_ALLOC", None)
+
+
+def test_small_intraday_bot_skips_names_the_multi_day_bot_holds():
+    os.chdir(tempfile.mkdtemp())
+    json.dump({"rows": [{"sym": f"S{i}"} for i in range(14)]}, open("small_caps.json", "w"))
+    json.dump({"positions": [{"sym": "S0", "managed": True}, {"sym": "S3", "managed": True}], "trades": []}, open("small_swing.json", "w"))
+    T = _load("trader", BOT_TAG="sc", BOT_UNIVERSE="smallcaps", BOT_PROFILE="small")
+    assert T.universe()[0] == ["S1", "S2"] + [f"S{i}" for i in range(4, 12)]
+    assert T.owner("S3", {}) == "small" and T.owner("SPY", {}) == "other"
+    for k in ("BOT_TAG", "BOT_UNIVERSE", "BOT_PROFILE"):
+        os.environ.pop(k, None)
+    _load("trader")
+
+
+def test_one_rejected_order_does_not_stop_the_scan_and_short_targets_stay_positive():
+    os.chdir(tempfile.mkdtemp())
+    names = ["AAA", "BBB", "CCC"]
+    raw = {s: intraday_rows(s, 40, seed=1, vol=0.002) for s in names}       # identical paths: identical signals
+    raw["SPY"] = intraday_rows("SPY", 40, seed=99)
+    T = _load("trader", BOT_STRATEGY="drive")
+    b = Broker(raw5=raw)
+    m, sent = T.MS["drive"], []
+    m.decide = lambda bar, s: "short"
+    m.levels_side = lambda entry, bar, side: (entry * 1.01, -5.0)
+    real = b.call
+    def call(method, url, body=None, retries=3):
+        if method == "POST":
+            sent.append(body)
+            if body["symbol"] == "AAA":
+                raise T.A.AlpacaError(403, "asset is not shortable")
+        return real(method, url, body, retries)
+    b.call = call
+    day = S.to_bars(raw["AAA"], 5)[-1]["end"].date()
+    T.universe = lambda: (names, "test")
+    at = datetime.combine(day, m.p.entry_start, S.ET)                       # the bar that closes as the window opens
+    b.now = (at + timedelta(minutes=1)).astimezone(timezone.utc)
+    m.window_end = lambda: S.dtime(15, 0)
+    with patched(b):
+        out = _tick(T, b, "bot.json")
+    assert [x["symbol"] for x in sent][:2] == ["AAA", "BBB"], (sent, out.get("scanner"), out.get("error"))
+    assert all(float(x["take_profit"]["limit_price"]) > 0 for x in sent)
+    assert any(a["kind"] == "error" and "not shortable" in a["msg"] for a in out["actions"])
+    os.environ.pop("BOT_STRATEGY", None)
