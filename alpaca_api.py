@@ -74,6 +74,25 @@ def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str 
             return out
 
 
+def crypto_bars(symbols, timeframe: str, start: str, end: str | None = None) -> dict:
+    """Historical crypto bars (pairs like "BTC/USD"), following pagination -> {pair: [bar, ...] oldest first}."""
+    out, token = {}, None
+    while True:
+        j = call("GET", DATA + "/v1beta3/crypto/us/bars" + _q({
+            "symbols": ",".join(symbols), "timeframe": timeframe, "start": start, "end": end, "limit": 10000,
+            "sort": "asc", "page_token": token}), retries=6)
+        for sym, rows in (j.get("bars") or {}).items():
+            out.setdefault(sym, []).extend(rows)
+        token = j.get("next_page_token")
+        if not token:
+            return out
+
+
+def crypto_quotes(symbols) -> dict:
+    """{pair: latest quote (ap, bp, as, bs, t)} from Alpaca's own book."""
+    return call("GET", DATA + "/v1beta3/crypto/us/latest/quotes" + _q({"symbols": ",".join(symbols)})).get("quotes") or {}
+
+
 def all_orders(after: str, nested: bool = False, pages: int = 20) -> list[dict]:
     """Every account order since `after`, newest first. All bots share one account and Alpaca returns 500 at a time."""
     got, until = {}, None

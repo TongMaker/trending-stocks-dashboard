@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_probe, smallcaps, smallintraday, smallswing, smallrefine, smallconc, stops_small, stops_intraday]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_probe, smallcaps, smallintraday, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -57,3 +57,5 @@ jobs:
         run: python -u research_stops.py
       - if: inputs.mode == 'stops_intraday'
         run: python -u research_stops.py --intraday
+      - if: inputs.mode == 'crypto'
+        run: pip install numpy && python -u research_crypto.py
