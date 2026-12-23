@@ -54,7 +54,7 @@
 | 25 | Paper-trading tab reconciliation: account change split by bot (`trader.day_breakdown`), chart ends at live equity, owner labels | +$45.70 = +$5.75 intraday closed − $1.03 open + $41.00 options put (Alpaca's 5-min history valued the put differently) |
 | 26 | Options tab rebuilt: per-book illustrated cards + strategy explorer (44 strategies, model + real-price results) | verified desktop + 390 px, no overflow; live data shows 3 books (2 active, 1 retired) |
 | 27 | Market tab: equal-weight basket chart of the selected list (10 stocks, 1/10 each at the period start, held) vs SPY, member contributions | SPY always fetched as the benchmark |
-| 28 | Small companies tab (`small_caps.py`): all Alpaca NYSE/Nasdaq/AMEX stocks listed < 3 y, price ≥ $2, liquid; 10 KPIs → percentiles → weighted score; user-set importance re-ranks live; look-back check (rank 3 months ago → return since) | first live run pending |
+| 28 | Small companies tab (`small_caps.py`): all Alpaca NYSE/Nasdaq/AMEX stocks listed < 3 y, price ≥ $2, liquid; 10 KPIs → percentiles → weighted score; user-set importance re-ranks live; look-back check (rank 3 months ago → return since) | Dec 22: 5,044 stocks → 861 listed < 3 y → 221 candidates; top NAVN, MBX, MOBI. Look-back (ranked Sep 23): top 20 −13.3% vs all −7.9%, bottom 20 −34.7%, SPY −5.1%; top beat median 35% → score avoids losers, does not pick winners (one window) |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
