@@ -269,3 +269,14 @@ def test_small_company_bot_trades_the_screen_top_ten_with_its_own_tags():
     for k in ("BOT_TAG", "BOT_OUT", "BOT_UNIVERSE", "MIN_PRICE", "BOT_STRATEGY", "INTRADAY_ALLOC"):
         os.environ.pop(k, None)
     _load("trader")
+
+
+def test_small_profile_uses_5_minute_bars_and_the_tested_settings():
+    T = _load("trader", BOT_PROFILE="small", BOT_TAG="sc")
+    assert T.KEYS == list(S.SMALL_VARIANTS) and all(T.TF[k] == 5 for k in T.KEYS)
+    assert T.MS["ldm"].cfg["entry"] == "limit" and T.MS["ldm"].cfg["daily_trend"] is True
+    assert T.MS["orb"].cfg["rel_strength"] is True and T.MS["orb"].cfg["entry"] == "limit"
+    for k in ("BOT_PROFILE", "BOT_TAG"):
+        os.environ.pop(k, None)
+    T = _load("trader")
+    assert "bbmr" in T.KEYS and T.TF["bbmr"] == 15

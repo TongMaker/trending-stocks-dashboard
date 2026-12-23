@@ -29,11 +29,15 @@ import strategy as S
 BOT_TAG = (os.environ.get("BOT_TAG") or "mp3").strip()       # a second instance (small companies) uses "sc"
 TAG, XTAG = f"{BOT_TAG}-", f"{BOT_TAG}x-"
 OUT = os.environ.get("BOT_OUT") or "bot.json"
-DEFAULT = "bbmr,gapgo,st,v3,ema"   # top 5 after research.py --improve (Dec 22 2026); variants: strategy.LIVE_VARIANTS
+PROFILE = (os.environ.get("BOT_PROFILE") or "").strip().lower()   # "small": small-company bot (5-min bars only)
+VARIANTS = S.SMALL_VARIANTS if PROFILE == "small" else S.LIVE_VARIANTS
+DEFAULT = (",".join(S.SMALL_VARIANTS) if PROFILE == "small" and S.SMALL_VARIANTS
+           else "bbmr,gapgo,st,v3,ema")   # top 5 after research.py --improve (Dec 22 2026); variants: strategy.LIVE_VARIANTS
 KEYS = [k.strip() for k in (os.environ.get("BOT_STRATEGY") or DEFAULT).lower().split(",") if k.strip() in S.METHODS
         and k.strip() != "v2"] or ["orb"]
-TF = {k: S.LIVE_VARIANTS.get(k, {}).get("tf", 5) for k in KEYS}           # bar minutes per method
-MS = {k: S.make(k, **S.LIVE_VARIANTS.get(k, {}).get("cfg", {})) for k in KEYS}
+TF = {k: (5 if PROFILE == "small" else VARIANTS.get(k, {}).get("tf", 5)) for k in KEYS}   # bar minutes per method
+MS = {k: S.METHODS[k](None, **VARIANTS[k]["cfg"]) if PROFILE == "small" and k in VARIANTS and VARIANTS[k].get("raw")
+      else S.make(k, **VARIANTS.get(k, {}).get("cfg", {})) for k in KEYS}
 M, P = MS[KEYS[0]], MS[KEYS[0]].p          # backwards-compatible names (first method)
 ALLOC = float(os.environ.get("INTRADAY_ALLOC") or 0.10)
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))

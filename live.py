@@ -44,7 +44,7 @@ def ts(s: str) -> datetime:
     return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", s.replace("Z", "+00:00")))
 
 
-SMALL_BOT = {"BOT_TAG": "sc", "BOT_OUT": "small_bot.json", "BOT_UNIVERSE": "smallcaps", "MIN_PRICE": "2",
+SMALL_BOT = {"BOT_TAG": "sc", "BOT_OUT": "small_bot.json", "BOT_UNIVERSE": "smallcaps", "MIN_PRICE": "2", "BOT_PROFILE": "small",
              "INTRADAY_ALLOC": os.environ.get("SMALL_ALLOC") or "0.10",
              "BOT_STRATEGY": os.environ.get("SMALL_STRATEGY") or ""}      # small-company paper bot (trader.py again)
 

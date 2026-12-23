@@ -25,6 +25,7 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
 | options_trader.py | options paper bot (Options tab): several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |
+| research_smallintraday.py | intraday methods (5-min only) on the daily small-company top 10 + optimisation grid (`research.yml` mode `smallintraday`) | `OPT_GRID`, `START`, `IS_END` |
 | research_smallcaps.py | small-company score research: 43 monthly snapshots, KPI ICs, score variants, IS/OOS (`research.yml` mode `smallcaps`) | `VARIANTS` |
 | small_caps.py | Small companies tab: daily scan of Alpaca's listed stocks, newer than 3 y, 10 KPIs as percentiles, weighted score, 3-month look-back check | `KPIS`, `DEFAULT_WEIGHTS`, `screen`, `run` |
 | options_real.py | real-price replay pricer (Alpaca historical SPY option bars, Feb 2024 →) | `RealPricer` |
