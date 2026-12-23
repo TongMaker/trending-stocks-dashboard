@@ -8,10 +8,11 @@ It reads its own history from orders tagged `sw-<method>-` (entries) and `swx-<r
 not open are never touched. Each method uses SWING_ALLOC of account equity; the intraday bot uses INTRADAY_ALLOC.
 
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED,
-     SWING_STRATEGY  comma-separated daily methods (default "tom" — the best daily model by walk-forward research,
-                     research.py --blend), each with its own tagged orders,
+     SWING_STRATEGY  comma-separated daily methods (default "core" — SPY above its 200-day average plus the turn of
+                     the month, swing.Core), each with its own tagged orders,
      SWING_ALLOC     share of account equity per method (default: what the intraday bot leaves, INTRADAY_ALLOC
-                     default 0.10, split evenly across the daily methods -> TOM alone gets 90%).
+                     default 0.10, and the small-company bot, SMALL_ALLOC default 0.10, leave, minus 5% cash for
+                     option-spread collateral, split evenly across the daily methods -> CORE alone gets 75%).
 """
 from __future__ import annotations
 
@@ -27,10 +28,11 @@ import strategy as S
 import swing as W
 
 TAG, XTAG = "sw-", "swx-"
-KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "tom").lower().split(",") if k.strip() in W.SWING] or ["tom"]
+KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "core").lower().split(",") if k.strip() in W.SWING] or ["core"]
 MS = {k: W.make(k) for k in KEYS}
 KEY, M = KEYS[0], MS[KEYS[0]]          # backwards-compatible names
-ALLOC = float(os.environ.get("SWING_ALLOC") or (1 - float(os.environ.get("INTRADAY_ALLOC") or 0.10)) / len(KEYS))
+ALLOC = float(os.environ.get("SWING_ALLOC") or 
+              max(0.0, 0.95 - float(os.environ.get("INTRADAY_ALLOC") or 0.10) - float(os.environ.get("SMALL_ALLOC") or 0.10)) / len(KEYS))
 ACTIONS: list[dict] = []
 
 
@@ -224,7 +226,7 @@ def main():
         out["pending"] = [{"t": o.get("submitted_at"), "sym": o["symbol"], "side": o["side"], "qty": f(o.get("qty")),
                            "tif": o.get("time_in_force"), "status": o["status"]}
                           for o in orders if o["status"] in ("new", "accepted", "pending_new", "held")]
-        out["schedule"] = next_turn(sessions, today) if "tom" in KEYS else None
+        out["schedule"] = next_turn(sessions, today) if {"tom", "core"} & set(KEYS) else None
         out["status"] = "disabled" if not enabled else ("trading day" if trading_day else "market closed")
     except Exception as e:
         traceback.print_exc()

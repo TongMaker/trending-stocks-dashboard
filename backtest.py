@@ -23,7 +23,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 13  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 14  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -135,7 +135,7 @@ def run_swing(live_key=None):
     P.annotate_ranks(series, "swing")
     full = (full[0], max(b["d"] for b in series["SPY"]))   # extend through the latest close
     out = []
-    for key in ("trend", "pullback", "regime", "rotation", "tom", "picks"):
+    for key in ("trend", "pullback", "regime", "rotation", "tom", "core", "picks"):
         imp = W.make(key)
         res = W.simulate(series, imp, CAPITAL, days=full)
         extra = {"variant": W.SWING_LABEL.get(key, ""), "cfg": W.SWING_IMPROVED.get(key, {}),
@@ -211,7 +211,7 @@ def date_wk(d):
     return date.fromisoformat(d).isocalendar()[:2]
 
 
-def run_options(live_keys=("csp_atm_30+trend", "bps_20d_7+trend"), real_top=8):
+def run_options(live_keys=("bps_20d_7+trend",), real_top=8):
     """SPY option strategies for the Options tab: every strategy on the model (uncalibrated and recalibrated to
     today's real quotes) for the robust ranking, real-price replays (Alpaca option bars, Feb 2024 → yesterday) for
     the top strategies and the live books, and the shapes needed to draw each one."""
@@ -237,7 +237,7 @@ def run_options(live_keys=("csp_atm_30+trend", "bps_20d_7+trend"), real_top=8):
     for r in rows:
         r["robust_rank"], r["robust_is"] = rank.get(r["method"], (None, None))
     span = (RO.REAL_START, days[-1])
-    real_keys = [k for k, (n, _) in sorted(rank.items(), key=lambda kv: kv[1][0])[:real_top]] + list(live_keys)
+    real_keys = [k for k, (n, _) in sorted(rank.items(), key=lambda kv: kv[1][0])[:real_top]] + list(live_keys) + ["csp_atm_30+trend"]
     real, curves = {}, {}
     for key in dict.fromkeys(real_keys):
         try:
@@ -296,7 +296,7 @@ if __name__ == "__main__":
         except Exception as e:
             print("picks backtest failed:", e)
         try:
-            bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "tom").strip().lower())
+            bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "core").strip().lower())
         except Exception as e:
             print("swing backtest failed:", e)
         try:

@@ -280,7 +280,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   <div id="v-small" role="tabpanel" aria-labelledby="tab-small" hidden>
     <h3 class="sect" style="margin-top:2px">Small-company paper bot <span class="mut" id="sbsub" style="font-weight:500;font-size:13px"></span></h3>
     <div class="bbar"><span class="chip"><span class="dot" id="sbdot"></span><span id="sbstat"></span></span><span id="sbinfo"></span></div>
-    <div class="note" style="margin:-4px 0 10px">Re-ranks the top 10 every morning from the screen below and trades them on 5-minute bars only. Methods were chosen by testing all 20 intraday methods on each day's top 10 (Mar–Sep 2026) and checking on Oct–Dec 2026: the best three are used (late-day momentum and opening-range breakout with limit entries, opening drive). None made money in both periods: expect small gains or losses, not a proven edge.</div>
+    <div class="note" id="sbnote" style="margin:-4px 0 10px"></div>
     <section class="kpis" id="sbkpis"></section>
     <section class="grid2 w">
       <div class="panel"><div class="ph"><h2>Open positions</h2></div><div class="tscroll" id="sbpos"></div></div>
@@ -851,7 +851,7 @@ function renderSwingBot(){
   const S=W.stats||{trades:0},H=W.holdings||[],upl=H.reduce((a,h)=>a+(h.upl||0),0);
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
   const fd=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
-  const sch=W.schedule, nextTxt=sch?`buy SPY at the open ${fd(sch.buy_open)} → sell at the open ${fd(sch.sell_open)}`:"—";
+  const sch=W.schedule, nextTxt=sch?`buy SPY at the open ${fd(sch.buy_open)} → sell at the open ${fd(sch.sell_open)}${(W.methods||[]).some(m=>m.key==="core")?", or earlier/later while SPY closes above its 200-day average":""}`:"—";
   const per=(W.methods||[]).map(m=>{const t=m.stats||{trades:0};return `${m.key.toUpperCase()} ${t.trades?susd(t.net_pnl):"$0"} (${t.trades||0})`;}).join(" · ");
   $("skpis").replaceChildren(
     tile("Daily realized P&L",S.trades?susd(S.net_pnl):"$0",S.trades?cls(S.net_pnl):"",per||`${S.trades||0} closed trades`),
@@ -1018,12 +1018,15 @@ function bookCard(b,spot,B){
 }
 function oxSelect(key){st.ox=key;renderOptions();}
 /* ---- Small companies tab */
+const f1p=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%";
 function renderSmallBot(){
   const B=DATA.small_bot;
   if(!B){$("sbstat").textContent="Not run yet";$("sbkpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The small-company bot trades during US market hours; it has not reported yet."}));$("sbpos").replaceChildren();$("sbtrades").replaceChildren();return;}
-  const ST={active:["on","Active — trading"],halted:["warn","Halted (daily loss limit)"],disabled:["","Paused"],"market closed":["","Market closed — idle"],error:["err","Error"]};
+  const ST={active:["on","Active — trading"],halted:["warn","Halted (daily loss limit)"],disabled:["","Paused"],"in cash":["","In cash: SPY below its 200-day average"],"market closed":["","Market closed — idle"],error:["err","Error"]};
   const [dc,lab]=ST[B.status]||["",B.status||"?"];$("sbdot").className="dot "+dc;$("sbstat").textContent=lab;
-  $("sbsub").textContent=`· ${Math.round((B.alloc||0.1)*100)}% of the paper account · trades today's top 10 of the screen below with the intraday methods · long and short`;
+  const sw=B.mode==="multi-day",RR=(DATA.small_caps||{}).research;
+  $("sbnote").textContent=sw?`Every morning the list below is re-ranked. The bot buys the top ${B.rules.top} in equal parts, keeps each stock while it stays in the top ${B.rules.keep}, sells at −${Math.round(B.rules.stop*100)}% from its entry, and holds only cash while SPY is below its 200-day average (${B.trend&&B.trend.on!=null?`now ${money(B.trend.spy)} vs ${money(B.trend.ma200)}: ${B.trend.on?"invested":"in cash"}`:"checked daily"}).`+(RR&&RR.bot_oos!=null?` Backtest after costs: ${f1p(RR.bot_is)} in ${RR.is} (SPY ${f1p(RR.spy_is)}) and ${f1p(RR.bot_oos)} in ${RR.oos} (SPY ${f1p(RR.spy_oos)}), worst drop ${f1p(Math.min(RR.dd_is,RR.dd_oos))}. Similar rules ranged from ${f1p(RR.low_oos)} to ${f1p(RR.high_oos)} in the later period, and most delisted companies are missing, so treat it as promising, not proven.`:""):"5-minute intraday version: none of the 20 methods tested made money in both test periods on these stocks.";
+  $("sbsub").textContent=sw?`· ${Math.round((B.alloc||0.1)*100)}% of the paper account · today's top 10, held for days to weeks`:`· ${Math.round((B.alloc||0.1)*100)}% of the paper account · trades today's top 10 of the screen below with the intraday methods · long and short`;
   $("sbinfo").textContent=`· ${(B.methods||[]).map(m=>m.key.toUpperCase()).join(" · ")} · universe: ${(B.universe||[]).join(" ")||"—"} · last run ${agoTxt(B.as_of)}`;
   const S_=B.stats||{trades:0},P=(B.positions||[]).filter(p=>p.managed),upl=P.reduce((a,p)=>a+(p.upl||0),0);
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
@@ -1049,7 +1052,7 @@ function renderSmall(){
   $("scw").replaceChildren(...K.map(k=>el("div",{class:"k"},el("span",{text:k.label}),el("div",{class:"seg"},...[0,1,2,3].map(v=>el("button",{"aria-pressed":String(Math.round(W[k.key]||0)===v),text:String(v),onclick:()=>{W[k.key]=v;renderSmall();}}))))));
   const f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%";
   const RS=D.research;
-  if(RS)$("scwn").textContent=`Default weights come from research: each KPI's track record of predicting next month's return (${RS.snapshots} monthly snapshots). Picking the top 20 each month made ${f1(RS.top20_is)} in ${RS.is} (all candidates ${f1(RS.all_is)}, SPY ${f1(RS.spy_is)}) and ${f1(RS.top20_oos)} in the unseen ${RS.oos} (all candidates ${f1(RS.all_oos)}, SPY ${f1(RS.spy_oos)}), worst drop ${f1(RS.dd_oos)}. Calm prices, liquidity and being near the 52-week high mattered most; big daily swings and buying last month's losers hurt. Change any weight to re-rank; "reset" restores the research weights.`;
+  if(RS)$("scwn").textContent=`Default weights come from each KPI's record of predicting the next month's return in ${RS.is}. Calm prices, nearness to the 52-week high, newness, liquidity and 6-month momentum helped; big daily swings and last month's losers hurt. 0 = ignore, 3 = most important. Your changes re-rank this page only; the bot uses the default weights.`;
   const rows=D.rows.map(r=>({...r,live:scScore(r,W)}));
   const sk=st.scsort||"live";
   rows.sort((a,b)=>sk==="live"?b.live-a.live:((b.pct||{})[sk]??-1)-((a.pct||{})[sk]??-1));
@@ -1156,7 +1159,7 @@ function renderOptions(){
   $("otable").replaceChildren(tbl);
   const C=B.calibration;
   $("omodel").textContent=(C?`Model calibrated today to ${C.n} real out-of-the-money SPY quotes (ATM vol ${C.atm_mult.toFixed(2)} × VIX, skew ${C.skew_a.toFixed(2)}, median error ${(C.err*100).toFixed(0)}%). `:"")+
-    `Ranking: each strategy's worse in-sample Sharpe (2018–2023) under the uncalibrated and the calibrated model. The live books are the best-ranked strategies that need no SPY shares (covered calls would collide with the TOM bot). No interest is credited on idle cash.`;
+    `Ranking: each strategy's worse in-sample Sharpe (2018–2023) under the uncalibrated and the calibrated model. The live book is the weekly bull put spread. The cash-secured put stopped opening trades on Dec 23, 2026: it tied up most of the account and earned less than holding SPY above its 200-day average, which the daily bot now does. No interest is credited on idle cash.`;
 }
 function renderBot(){
   renderSwingBot();

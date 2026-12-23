@@ -139,7 +139,7 @@ def test_options_bot_runs_two_books_with_filters_and_keeps_a_retired_book_manage
         old = {s for s, p in b.pos.items() if s.startswith("SPY2")}
         assert len(old) == 1
         # 2) the new two-book default; the trend filter is off today for the CSP book only
-        T = _load("options_trader", OPT_STRATEGY="", OPT_ALLOC="")
+        T = _load("options_trader", OPT_STRATEGY="csp_atm_30+trend:0.75,bps_20d_7+trend:0.25", OPT_ALLOC="")
         assert T.KEYS == ["csp_atm_30+trend", "bps_20d_7+trend"] and T.WEIGHTS["csp_atm_30+trend"] == 0.75
         T.gate_today = lambda: {"trend": True, "vix": True}
         b.now += timedelta(minutes=30)
@@ -169,7 +169,7 @@ def test_committed_collateral_blocks_a_second_cash_secured_put():
         _chain(b, d0, b.price("SPY"), 30)
         _chain(b, d0, b.price("SPY"), 7)
         _tick(T, b, "options_bot.json")
-        T = _load("options_trader", OPT_STRATEGY="", OPT_ALLOC="")
+        T = _load("options_trader", OPT_STRATEGY="csp_atm_30+trend:0.75,bps_20d_7+trend:0.25", OPT_ALLOC="")
         T.gate_today = lambda: {"trend": True, "vix": True}
         b.now += timedelta(minutes=30)
         out = _tick(T, b, "options_bot.json")
@@ -178,3 +178,8 @@ def test_committed_collateral_blocks_a_second_cash_secured_put():
     assert csp and csp[0]["kind"] == "skip", (csp, shorts)          # no room left: the old put holds the collateral
     for k in ("OPT_STRATEGY", "OPT_ALLOC"):
         os.environ.pop(k, None)
+
+
+def test_default_book_is_the_spread_only():
+    T = _load("options_trader", OPT_STRATEGY="", OPT_ALLOC="")
+    assert T.KEYS == ["bps_20d_7+trend"] and T.WEIGHTS["bps_20d_7+trend"] == 0.25

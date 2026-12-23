@@ -2,8 +2,8 @@
 
 1. Universe: every active, tradable US stock on Alpaca listed on NYSE / Nasdaq / AMEX, minus ETFs, funds, warrants,
    units, rights and preferreds (by name and symbol pattern).
-2. Newer companies: first monthly bar on Alpaca within the last NEW_YEARS years (Alpaca's history starts in 2016,
-   so a first bar at that floor means "older"); price >= MIN_PRICE; median 20-day IEX dollar volume >= MIN_DV
+2. Newer companies: first monthly bar on Alpaca within the last NEW_YEARS years (the free feed's
+   history starts in 2018-2020, so this is only reliable for screens after ~Nov 2023); price >= MIN_PRICE; median 20-day IEX dollar volume >= MIN_DV
    (IEX carries a few % of all trading, so this is roughly $10M+ a day on the whole market).
 3. KPIs per candidate, each turned into a 0–100 percentile among all candidates (higher = more potential):
      mom3 / mom6  3- and 6-month return (6-month: since the first trade if younger)
@@ -42,18 +42,18 @@ KPIS = [("mom3", "3-month momentum"), ("mom6", "6-month momentum"), ("rs", "Stre
         ("surge", "Volume surge"), ("new", "Newness"), ("small", "Small size"),
         ("rev", "1-month pullback"), ("momx", "6-month momentum, skip last month"), ("lowvol", "Calm price"),
         ("seasoned", "Listed longer")]
-# Default weights from research_smallcaps.py (Dec 23 2026): each KPI's in-sample information coefficient (rank
-# correlation with the next month's return, 2023-06 → 2025-06, 25 monthly snapshots), scaled so the largest = 3;
-# KPIs with no positive IC get 0. Top 20 monthly, 0.3%/side costs: in-sample +66.3% (all candidates +35.1%, SPY
-# +46.4%, max DD −11.6%); out-of-sample 2025-07 → 2026-12 +37.2% (all candidates +10.8%, SPY +18.0%, DD −10.8%),
-# beating the candidates in 61% of months. The previous default (momentum/range-heavy) lagged in-sample (−0.61%/mo).
-DEFAULT_WEIGHTS = {"lowvol": 3.0, "liq": 2.29, "high": 1.94, "new": 1.53, "mom6": 1.19, "momx": 0.95, "trend": 0.52,
+# Default weights from research_smallswing.py (Dec 23 2026, corrected data): each KPI's in-sample information
+# coefficient (rank correlation with the next month's return, 2023-11 -> 2025-06), scaled so the largest = 3. The first
+# fit (research_smallcaps.py) was contaminated: the free feed starts in 2018-2020, so in mid-2023 old companies counted
+# as "newer". Its weights, held monthly (top 10), made -3.8% out-of-sample on clean data.
+DEFAULT_WEIGHTS = {"lowvol": 3.0, "high": 2.55, "new": 2.44, "liq": 2.42, "mom6": 2.19, "momx": 1.91, "trend": 0.92,
                    "mom3": 0, "rs": 0, "range": 0, "surge": 0, "small": 0, "rev": 0, "seasoned": 0}
-RESEARCH = {"date": "2026-12-23", "snapshots": 43, "is": "2023-06 → 2025-06", "oos": "2025-07 → 2026-12",
-            "top20_is": 0.663, "all_is": 0.351, "spy_is": 0.464, "top20_oos": 0.372, "all_oos": 0.108, "spy_oos": 0.180,
-            "beat_all_months_oos": 0.61, "dd_is": -0.116, "dd_oos": -0.108, "old_default_is": 0.109, "old_default_oos": 0.116}
+# small_swing.py's rule: daily re-rank, top 10, keep while in the top 20, stop 15%, cash while SPY < 200-day, 0.3%/side
+RESEARCH = {"date": "2026-12-23", "is": "Nov 2023 – Jun 2025", "oos": "Jul 2025 – Dec 2026",
+            "bot_is": 0.479, "bot_oos": 0.520, "dd_is": -0.207, "dd_oos": -0.166, "all_is": 0.269, "all_oos": 0.106,
+            "spy_is": 0.477, "spy_oos": 0.179, "low_oos": -0.057, "high_oos": 1.055}
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
-VERSION = 2          # bump when KPIs or weights change, to recompute today's cached screen
+VERSION = 3          # bump when KPIs or weights change, to recompute today's cached screen
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 
 

@@ -225,9 +225,9 @@ def test_swing_trader_runs_two_methods_with_separate_books():
 
 def test_swing_defaults_are_the_best_daily_model():
     T = _load("swing_trader", SWING_STRATEGY="", SWING_ALLOC="", INTRADAY_ALLOC="")
-    assert T.KEYS == ["tom"] and abs(T.ALLOC - 0.90) < 1e-9          # TOM gets what the intraday bot leaves
+    assert T.KEYS == ["core"] and abs(T.ALLOC - 0.75) < 1e-9         # what intraday, small companies and 5% cash leave
     T = _load("swing_trader", SWING_STRATEGY="tom,picks", SWING_ALLOC="", INTRADAY_ALLOC="0.2")
-    assert abs(T.ALLOC - 0.40) < 1e-9                                 # split evenly per daily method
+    assert abs(T.ALLOC - 0.325) < 1e-9                                 # split evenly per daily method
     for k in ("SWING_STRATEGY", "SWING_ALLOC", "INTRADAY_ALLOC"):
         os.environ.pop(k, None)
 
@@ -280,3 +280,62 @@ def test_small_profile_uses_5_minute_bars_and_the_tested_settings():
         os.environ.pop(k, None)
     T = _load("trader")
     assert "bbmr" in T.KEYS and T.TF["bbmr"] == 15
+
+
+def test_core_holds_spy_above_the_200_day_and_through_the_month_turn():
+    import swing as W
+    m = W.make("core")
+    b = {"c": 101.0, "sma200": 100.0, "tdm": 10, "tdm_end": -9}
+    assert m.signal(b, None) and m.exit(b, {}) is None
+    low = {**b, "c": 99.0}
+    assert m.signal(low, None) is None and m.exit(low, {}) == "below 200-day"
+    for turn in ({"tdm_end": -2}, {"tdm_end": -1}, {"tdm": 1, "tdm_end": -20}, {"tdm": 2, "tdm_end": -19}):
+        assert m.signal({**low, **turn}, None), turn                       # bought / kept for the turn
+    assert m.exit({**low, "tdm": 3, "tdm_end": -18}, {})                   # sold at the open of session 4
+
+
+def test_small_swing_bot_buys_top_ten_keeps_top_twenty_and_stops():
+    os.chdir(tempfile.mkdtemp())
+    cal = sessions(date(2025, 6, 2), date(2026, 12, 11))
+    names = [a + b for a in "ABC" for b in "ABCDEFGHIJ"]
+    flat = lambda px, ds: [{"t": f"{d}T05:00:00Z", "o": px, "h": px, "l": px, "c": px, "v": 1e6} for d in ds]
+    raw = {s: flat(50.0, cal) for s in names}
+    raw["SPY"] = [{**r, "c": 500 + i, "o": 500 + i} for i, r in enumerate(flat(500, cal))]
+    T = _load("small_swing", SMALL_ALLOC="0.10")
+    b = Broker(raw1d=raw, cal=cal)
+    b.pos["AC"] = {"qty": 5, "avg": 50.0}                                  # held by someone else
+    def tick(d, rows, hh=9, mm=35):
+        with open("small_caps.json", "w") as fh:
+            json.dump({"as_of_day": d.isoformat(), "rows": [{"sym": s} for s in rows]}, fh)
+        b.now = datetime(d.year, d.month, d.day, hh, mm, tzinfo=S.ET).astimezone(timezone.utc)
+        T.T.now_utc = lambda: b.now
+        T.main()
+        for o in b.orders:
+            if o["status"] == "new":
+                b.fill(o, b.price(o["symbol"]))
+        return json.load(open("small_bot.json"))
+    with patched(b):
+        out = tick(cal[-4], names)
+        assert out["status"] == "active" and out["trend"]["on"], out
+        assert set(b.pos) == set(names[:10]) and b.pos["AC"]["qty"] == 5   # 9 bought, the foreign one untouched
+        assert all(p["qty"] == 20 for s, p in b.pos.items() if s != "AC")  # $1,000 slots at $50
+        assert not tick(cal[-4], names, 9, 36)["actions"]                  # nothing twice
+        # next day: AA falls to rank 15 (kept), AB leaves the top 20 (sold); replacements only for free slots
+        rows = [s for s in names if s not in ("AA", "AB")]
+        rows.insert(14, "AA")
+        rows.append("AB")
+        tick(cal[-3], rows)
+        assert "AA" in b.pos and "AB" not in b.pos
+        for r in raw["AD"]:
+            if r["t"][:10] == cal[-2].isoformat():
+                r.update(o=42.0, c=42.0)                                   # -16%
+        out = tick(cal[-2], rows, 14, 0)
+        assert any("stop" in a["msg"] for a in out["actions"]) and "AD" not in b.pos
+        tick(cal[-2], rows, 14, 1)
+        tick(cal[-1], ["AD"] + [s for s in rows if s != "AD"])
+        assert "AD" not in b.pos                                           # not rebought within a week of a stop
+        for r in raw["SPY"][-3:]:
+            r["c"] = 100.0
+        out = tick(cal[-1], rows, 9, 40)
+        assert set(b.pos) == {"AC"} and len([a for a in out["actions"] if a["kind"] == "exit"]) >= 8
+    os.environ.pop("SMALL_ALLOC", None)

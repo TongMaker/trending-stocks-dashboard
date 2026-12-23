@@ -20,11 +20,13 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 | swing.py | daily methods (long/short), engine | `Trend` `Pullback` `Regime` `Rotation` `TurnOfMonth` `PicksMomentum`, `SWING_IMPROVED`, `add_ranks`, `simulate` |
 | picks.py | day/swing/position pick scores (prev close only), list backtest + hit rates | `UNIVERSE`, `PERIODS`, `rank`, `evaluate`, `annotate_ranks`, `allowed_by_day` |
 | fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
-| trader.py (2nd instance) | small-company paper bot: `BOT_TAG=sc`, `BOT_UNIVERSE=smallcaps` (screen top 10), `SMALL_ALLOC` (0.10), `SMALL_STRATEGY` | run by `live.py` (`SMALL_BOT` env) → small_bot.json |
+| trader.py (2nd instance) | small-company paper bot: `BOT_TAG=sc`, `BOT_UNIVERSE=smallcaps` (screen top 10), `SMALL_ALLOC` (0.10), `SMALL_STRATEGY` | only with `SMALL_MODE=intraday` (`live.py` `SMALL_BOT` env) → small_bot.json |
 | trader.py / swing_trader.py | live paper ticks (stateless, read own tagged orders); trader runs several methods, long/short, bracket orders | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
 | options_trader.py | options paper bot (Options tab): several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |
+| small_swing.py | small-company paper bot: daily re-ranked top 10 held for days (`ss-` tags) → small_bot.json | `TOP`, `KEEP`, `STOP`, `SMALL_ALLOC` |
+| research_smallswing.py | multi-day small-company test on corrected data (`research.yml` mode `smallswing`) | `RULES`, `STOPS` |
 | research_smallintraday.py | intraday methods (5-min only) on the daily small-company top 10 + optimisation grid (`research.yml` mode `smallintraday`) | `OPT_GRID`, `START`, `IS_END` |
 | research_smallcaps.py | small-company score research: 43 monthly snapshots, KPI ICs, score variants, IS/OOS (`research.yml` mode `smallcaps`) | `VARIANTS` |
 | small_caps.py | Small companies tab: daily scan of Alpaca's listed stocks, newer than 3 y, 10 KPIs as percentiles, weighted score, 3-month look-back check | `KPIS`, `DEFAULT_WEIGHTS`, `screen`, `run` |

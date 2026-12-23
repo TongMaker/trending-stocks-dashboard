@@ -34,6 +34,9 @@ jobs:
       DATA_EVERY: ${{ vars.DATA_EVERY }}
       OPT_STRATEGY: ${{ vars.OPT_STRATEGY }}
       OPT_ALLOC: ${{ vars.OPT_ALLOC }}
+      SMALL_ALLOC: ${{ vars.SMALL_ALLOC }}
+      SMALL_STRATEGY: ${{ vars.SMALL_STRATEGY }}
+      SMALL_MODE: ${{ vars.SMALL_MODE }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

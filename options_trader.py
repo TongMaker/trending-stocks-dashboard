@@ -33,10 +33,12 @@ TAG, XTAG = "op-", "opx-"
 # no SPY shares (covered calls would collide with the TOM bot), checked on REAL option prices Feb 2024 → Dec 2026:
 #   csp_atm_30+trend  robust IS 0.62 · real +10.9%, Sharpe 0.73, max DD −5.9%  — 1 contract (~$73k collateral)
 #   bps_20d_7+trend   robust IS 0.48 · real +21.3%, Sharpe 0.56, max DD −17.5% — several small spreads
-DEFAULT = "csp_atm_30+trend:0.75,bps_20d_7+trend:0.25"
+# Dec 23 2026: the put book no longer opens trades. It ties up ~75% of equity for SPY exposure the daily CORE earns more
+# on (modelled 2018-23 / 2024-26: put +2.6% / +4.6% a year, core +12.3% / +12.1%). An open put is managed to expiry.
+DEFAULT = "bps_20d_7+trend:0.25"
 _raw = [x.strip() for x in (os.environ.get("OPT_STRATEGY") or DEFAULT).split(",") if x.strip()]
 _parsed = [(x.split(":")[0], float(x.split(":")[1]) if ":" in x else None) for x in _raw]
-_parsed = [(k, w) for k, w in _parsed if k in O.SPECS] or [("csp_atm_30+trend", 0.75), ("bps_20d_7+trend", 0.25)]
+_parsed = [(k, w) for k, w in _parsed if k in O.SPECS] or [("bps_20d_7+trend", 0.25)]
 KEYS = [k for k, _ in _parsed]
 SPECS = {k: O.SPECS[k] for k in KEYS}
 SPEC = SPECS[KEYS[0]]

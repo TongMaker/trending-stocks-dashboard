@@ -250,6 +250,25 @@ class TurnOfMonth(Swing):
         return "month turn over" if b["tdm"] == self.cfg["exit_day"] and b["d"] > pos["t0"] else None
 
 
+class Core(TurnOfMonth):
+    """TOM plus the idle time: hold SPY while it closed above its 200-day average, and always through the turn of the
+    month (last session's open -> open of session 4). SPY 1994-2026, 3 bps per switch, CAGR / Sharpe / max drawdown:
+        1994-2009  TOM +2.8% 0.36 -24% | core +7.1% 0.56 -34% | SPY +7.5%  0.46 -55%
+        2010-2019  TOM +0.7% 0.14 -16% | core +9.6% 0.82 -21% | SPY +13.5% 0.93 -19%
+        2020-2026  TOM +5.8% 0.72 -10% | core +11.6% 0.86 -18% | SPY +14.1% 0.76 -34%"""
+    key, name = "core", "CORE · SPY trend + turn of the month"
+
+    def _want(self, b):
+        turn = b.get("tdm_end") in (-2, -1) or b["tdm"] <= 2           # the next session is a turn-of-month session
+        return turn or (b["sma200"] is not None and b["c"] > b["sma200"])
+
+    def signal(self, b, spy):
+        return ("long", 1.0) if self._want(b) else None
+
+    def exit(self, b, pos):
+        return None if self._want(b) else "below 200-day"
+
+
 class PicksMomentum(Swing):
     """Hold the top-N of the swing picks list (picks.py: 1- and 3-month momentum, strength vs SPY, trend, volume),
     equal weight, rebalanced weekly; a holding is sold when it drops below rank N + buffer. Needs
@@ -280,7 +299,7 @@ class PicksMomentum(Swing):
         return "dropped from picks" if r is None or r > self.cfg["top"] + self.cfg["buffer"] else None
 
 
-SWING = {m.key: m for m in (Trend, Pullback, Regime, Rotation, TurnOfMonth, PicksMomentum)}
+SWING = {m.key: m for m in (Trend, Pullback, Regime, Rotation, TurnOfMonth, Core, PicksMomentum)}
 # Improved settings, chosen by research on the first 2/3 of the test year (see research.py --swing); {} = defaults
 # Chosen by research.py --swing on Dec 24 2025 – Aug 20 2026 (in-sample Sharpe after costs), then tested unchanged
 # on Aug 21 – Dec 18 2026. Universe: 10 large caps + 13 index/sector ETFs + TLT + GLD.

@@ -94,7 +94,10 @@ def dispatch_next() -> None:
 
 def cycle(publish: bool) -> None:
     run("trader.py")
-    run("trader.py", env=SMALL_BOT)
+    if (os.environ.get("SMALL_MODE") or "swing").strip().lower() == "intraday":
+        run("trader.py", env=SMALL_BOT)                       # 5-minute version (no tested edge)
+    else:
+        run("small_swing.py")
     run("swing_trader.py")
     run("options_trader.py")
     if publish:
