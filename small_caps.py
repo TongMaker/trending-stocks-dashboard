@@ -39,7 +39,9 @@ EXCLUDE = re.compile(r"\b(ETF|ETN|Fund|Trust|Warrant|Warrants|Unit|Units|Rights?
                      r"Notes?|Bond|Acquisition Corp|Index|iShares|SPDR|ProShares|Direxion|Invesco|Vanguard)\b", re.I)
 KPIS = [("mom3", "3-month momentum"), ("mom6", "6-month momentum"), ("rs", "Strength vs SPY"),
         ("trend", "Trend"), ("high", "Near 52-week high"), ("liq", "Liquidity"), ("range", "Daily range"),
-        ("surge", "Volume surge"), ("new", "Newness"), ("small", "Small size")]
+        ("surge", "Volume surge"), ("new", "Newness"), ("small", "Small size"),
+        ("rev", "1-month pullback"), ("momx", "6-month momentum, skip last month"), ("lowvol", "Calm price"),
+        ("seasoned", "Listed longer")]
 DEFAULT_WEIGHTS = {"mom3": 2, "mom6": 1, "rs": 2, "trend": 2, "high": 1, "liq": 2, "range": 1, "surge": 1, "new": 1,
                    "small": 1}
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
@@ -92,10 +94,16 @@ def kpis(bars, first: date, spy_ret3, today: date):
         trend += 1 if c[-1] > s50 else 0
         trend += (1 if c[-1] > s200 else 0) if s200 else 0.5
         trend += (1 if s50_prev and s50 > s50_prev else 0)
+    rng = (sum(trs) / len(trs)) / c[-1] if trs else None
+    age_m = (today - first).days / 30.4
     return {"price": c[-1], "mom3": ret(63), "mom6": ret(126), "rs": ret(63) - spy_ret3, "trend": trend / 3,
-            "high": c[-1] / max(c[-252:]), "liq": dv[len(dv) // 2], "range": (sum(trs) / len(trs)) / c[-1] if trs else None,
+            "high": c[-1] / max(c[-252:]), "liq": dv[len(dv) // 2], "range": rng,
             "surge": (sum(v10) / len(v10)) / (sum(v60) / len(v60)) if sum(v60) else None,
-            "new": -((today - first).days / 30.4), "ret1m": ret(21)}
+            "new": -age_m, "ret1m": ret(21),
+            "rev": -ret(21),                                                   # last month's losers score high
+            "momx": (1 + ret(126)) / (1 + ret(21)) - 1,                        # 6-month momentum without the last month
+            "lowvol": -rng if rng is not None else None,                       # calmer stocks score high
+            "seasoned": age_m}
 
 
 def percentiles(rows, key):
