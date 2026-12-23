@@ -5,25 +5,27 @@ description: Publish changes and confirm the live pipeline and Space are healthy
 # Deploy and verify
 
 Workflow (`update.yml` → `live.py`): `picks.py` + `backtest.py --if-stale` once, then in market hours a loop —
-`trader.py` + `swing_trader.py` + `options_trader.py` every 60 s, `fetch_data.py` (+ Finnhub fundamentals, cached daily) → Space upload.
+`crypto_trader.py`, `trader.py`, `small_swing.py`, `swing_trader.py`, `options_trader.py` every 60 s, `fetch_data.py` (+ Finnhub fundamentals, cached daily) → Space upload.
+Stock market closed: `crypto_trader.py` alone every 60 s, page every ~10 min.
 
 1. `python3 -I tests/run.py` → commit → push to `main` (or PR → CI → merge).
 2. UI changes: `python3 -I tools/preview.py /tmp/p.html` (fake data incl. picks + fundamentals) and one
    Playwright screenshot per changed view; check desktop and 390-px width for horizontal overflow and JS errors.
-   Views by link: `#v=market&m=trend|small`, `#v=trade&b=all|intraday|small|daily|options`, `#v=strat&r=intraday|small|daily|options`.
+   Views by link: `#v=market&m=trend|small`, `#v=trade&b=all|intraday|small|daily|options|crypto`, `#v=strat&r=intraday|small|daily|options|crypto`.
 3. Rebuild now (also runs the paper bots — a normal tick in market hours, idle when closed):
    ```bash
    gh api -X POST repos/TongMaker/trending-stocks-dashboard/actions/workflows/update.yml/dispatches -f ref=main
    sleep 150; python3 -I tools/run_log.py update.yml
    ```
    Healthy lines: `bot status: active|market closed`, `swing bot: trading day|market closed`,
+   `crypto bot: active | coins: … | open: N | actions: N` (day and night),
    `options bot: trading day|market closed | books: N`, `options backtest: 44 strategies, real replays N`,
    `fundamentals: key set | 31 symbols | …`, `uploaded N stocks`. `halted` = daily loss limit;
    `key MISSING` = repository secret `FINNHUB_API_KEY` not visible; errors: `--grep 'Error|Traceback'`.
-4. Space spot-check (HF MCP): `hf_fs stat …/data.json` (~900 KB), then `cat --offset N --max-bytes 1500`.
+4. Space spot-check (HF MCP): `hf_fs stat …/data.json` (~970 KB), then `cat --offset N --max-bytes 1500`.
    Rough layout: stocks (0–~400 KB) → lists/picks → fundamentals (~430 KB) → bot (~455 KB) → backtest
    (intraday, picks, swing, options with real replays) → swing_bot → options_bot → small_caps →
-   small_swing (~884 KB) → small_intraday → curves (the end). Bot positions of the Trading tab come from `bot` (~450 KB);
+   small_swing → small_intraday (~868 KB) → crypto_bot (~878 KB) → bt_small → bt_crypto → curves (the end). Bot positions of the Trading tab come from `bot` (~450 KB);
    `small_intraday.positions` is that bot's own view (labels others "other", bracket stops show as null).
    Never cat the whole file.
    To ship code mid-session, cancel the in-progress `update.yml` run (not a queued one) and dispatch a new one — the
@@ -32,9 +34,12 @@ Workflow (`update.yml` → `live.py`): `picks.py` + `backtest.py --if-stale` onc
    only when it ends) or just check the Space's `updated` time. `[live] …` lines summarise each step.
 5. Repository variables that change live behaviour without code: `BOT_ENABLED`, `BOT_STRATEGY`,
    `BOT_UNIVERSE`, `SWING_STRATEGY`, `INTRADAY_ALLOC`, `SWING_ALLOC`, `LIVE_LOOP` (off = one cycle per run),
-   `OPT_STRATEGY`, `OPT_ALLOC` (options bot), `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120), `LIVE_CHAIN` (off = no overnight chain; cron only).
+   `OPT_STRATEGY`, `OPT_ALLOC` (options bot), `CRYPTO_ALLOC` (default 0.02; 0 = no new buys), `NIGHT_DATA` (s, default 600; needs adding to `update.yml` first), `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120), `LIVE_CHAIN` (off = no overnight chain; cron only).
    One `update.yml` run is normally in progress at any time (the chain); a second one waits in the queue.
 6. Live page: https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard
+
+Research and export runs share Alpaca's request limit with the live bots: one at a time, stock market closed. If the page's
+`updated` time stalls, look for HTTP 429 in the log.
 
 Timing notes: bumping `small_caps.VERSION` makes the next run rebuild the screen first, so bots and page pause ~7 minutes
 (positions keep their stops at Alpaca); change `RESEARCH` text without a bump. Run `tools/preview.py` alone, not beside the

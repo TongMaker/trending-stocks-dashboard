@@ -1,22 +1,21 @@
 # Progress log
 
-## Current state (2026-12-23, 13:35 ET)
-- **Snapshot 13:33 ET:** equity $100,333 (+$226 today: options put +$219, small companies +$10, intraday −$3).
-- **Account (paper, ~$100k):** five bots (daily, intraday, small multi-day, small 5-minute, options), all stateless (they read back their own tagged orders); trading client is
+## Current state (2026-12-23, 18:30 ET, stock market closed)
+- **Snapshot 18:27 ET:** equity $100,412 (+$304.72 today: options put +$301.00, small multi-day +$19.15, small 5-minute −$6.71, trending −$8.72, crypto $0). Open: ten small-company positions and the short SPY put; both 5-minute bots ended the day flat.
+- **Account (paper, ~$100k):** six bots (daily, intraday, small multi-day, small 5-minute, options, crypto), all stateless (they read back their own tagged orders); trading client is
   hard-wired to Alpaca's PAPER endpoint. Repo is **public** (free Actions minutes).
 - **Daily (70%, `SWING_STRATEGY=core`, since Dec 23):** SPY while it closed above its 200-day average, and always through
   the month turn (last session's open → open of session 4). 1994–2026 evidence in `swing.Core`; TOM alone made only
   0.7–5.8% a year. SPY is below its 200-day (Dec 22) → next buy is the turn, Dec 31 → Jan 7.
 - **Intraday (10% = 5 × 2%, `BOT_STRATEGY` default `bbmr,gapgo,st,v3,ema`, variants in `strategy.LIVE_VARIANTS`):**
   trending stocks (Day-trade picks top 10), long/short, brackets. All 5 positive in-sample, ~−2% OOS: no proven edge
-  on 5-min IEX data (40+ variants, 20 methods, ML filter tried). Live since Dec 22: 10 closed, 3 won, +$0.95 in total; six open,
-  each with its stop.
+  on 5-min IEX data (40+ variants, 20 methods, ML filter tried). Live since Dec 22: 18 closed, 6 won, −$4.68 in total. Pausing it was offered (row 40), not decided.
 - **Options (`OPT_STRATEGY` default `bps_20d_7+trend:0.25`; put book retired Dec 23, row 33):** weekly bull put spread
   (several contracts), only while SPY > 200-day average; shared
   collateral check; retired books managed only. Real-price replay 2024-02 → 2026-12: +10.9% (S 0.73, DD −5.9%) and
   +21.3% (S 0.56, DD −17.5%; lost ~17% in Nov–Dec 2026) vs SPY +49.5%. Covered calls were best on real prices but
   need SPY shares (would collide with TOM). Trend filter OFF (last close SPY 728.62 < 200-day 736.41) → no new opens;
-  the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$307 unrealized.
+  the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$389 unrealized.
 - **Small companies (Market tab):** screen of Alpaca listings < 3 y, ranked once a day on completed bars; weights refit on clean
   data (calm price 3, near high 2.55, newness 2.44, liquidity 2.42, mom6 2.19, momx 1.91, trend 0.92); names under 1%
   daily range (buyout targets) are left out.
@@ -26,15 +25,15 @@
     sells what it holds). First trades Dec 23 12:18 ET: MBGL HNGE CHYM MMED CON SUNB VYLR TRAX MFP MICC, ~$4,700, all
     ten stops confirmed; held over Christmas (gap risk).
   - 5-minute, `trader.py` with the `SMALL_BOT` env (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): ldm/orb/drive on the ten
-    best names the first book does not hold, flat before the close. No tested edge; no trades as of 13:33 ET Dec 23.
-  - Evidence after costs, IS / OOS: +72.5% / +133.9% (SPY +47.7% / +17.9%), but +14.0% OOS without SNDK. **No proven
+    best names the first book does not hold, flat before the close. No tested edge. First trades Dec 23 (all ldm, 15:31–15:40 ET): 5 closed, 1 won, −$6.71.
+  - Evidence after costs, IS / OOS: +72.5% / +133.6% (SPY +46.2% / +18.9%), but +13.8% OOS without SNDK. **No proven
     edge over SPY.**
-- **Runner:** `live.py` keeps one Actions run alive around the clock (bots every 60 s, Space every ~2 min, sleeps
-  overnight and hands over every 330 min); cron entries are only a backstop (cron missed every pre-open start).
+- **Runner:** `live.py` keeps one Actions run alive around the clock (bots every 60 s, Space every ~2 min; while the stock
+  market is closed only the crypto bot runs, every 60 s, and the Space refreshes every ~10 min; hands over every 330 min); cron entries are only a backstop (cron missed every pre-open start).
 - **Dashboard (row 39):** three tabs. **Market** (trending | small companies; equal-weight basket, KPI ranking with
   adjustable weights) · **Trading** (all bots on one layout, bot cards as the filter: rules + test result, 4 numbers,
   gain chart, gain and stop distance per position, one open and one closed table; option diagrams under Options) ·
-  **Strategies** (backtests per bot, option explorer). Detail sits in `<details class="more">`. To add a bot: one `mk(…)`
+  **Strategies** (one backtest layout for every bot, row 42; option explorer). Detail sits in `<details class="more">`. To add a bot: one `mk(…)`
   entry in `allBots()` plus `BNAME` and `botHow`, and a curve in `fetch_data.gain_curves`.
 - **Open items:** earnings-gap test needs exact SEC EDGAR dates — repository variable `SEC_USER_AGENT`
   ("Name contact@email"); paper fills omit regulatory fees/slippage (backtests include them); real-time option data
@@ -42,6 +41,10 @@
   together can exceed equity on month-end days (margin); small samples (TOM ~12 trades/yr);
   small-company tests lack most delisted names; after Christmas check the ten stops and the Dec 24 early close (13:00 ET).
 - **Crypto bot (paper, 24/7):** 2% of the account (`CRYPTO_ALLOC`), rule and evidence in row 41. No edge: expected to lose slowly to fees. `CRYPTO_ALLOC=0` stops new buys and only manages what is open.
+  No order placed yet (18:27 ET Dec 23): **check the first real fill and that its stop-limit rests at Alpaca about a minute later**
+  (so far tested only on a simulated broker). A slower BTC/ETH trend version was offered and declined by the user.
+- **Alpaca request limits:** free plan 200/min for market data and, separately, 200/min per account for trading. Over it: HTTP 429,
+  retried by `alpaca_api.call`. Research runs share the data limit with the live bots (row 42). A paid data plan raises only the data limit.
 
 ## Timeline
 | # | change | result / decision |
