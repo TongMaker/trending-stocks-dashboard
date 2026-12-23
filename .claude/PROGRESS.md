@@ -69,6 +69,7 @@
 | 33 | Capital split: daily CORE replaces TOM (90% → 75%), put book retired, spread book kept, small companies multi-day | modelled 2018-11–2023 / 2024–26 per year: old mix (TOM 90 + put 75 + spread 25) +8.2% / +7.0%, DD −19%; core 75 + spread 25 +9.6% / +10.5%, DD −16%. SPY hold +13.5% / +17.1%, DD −34%. IS (1994–2009) Sharpe favoured pure 200-day (0.65 vs 0.56); core kept because it also contains TOM |
 | 34 | Screen drops top-40 names whose Finnhub IPO date is > 3 years old (TEVA ranked 3rd: its feed history starts late) | the historical test (row 32) had no IPO dates, so it still contains a few such names |
 | 35 | "Small company bot" tab; 5-minute bot runs again beside the multi-day one (user wants it trading, not only waiting in cash); core 75% → 70% to fund it | fixed on the way: "no target" shorts got a negative take-profit and the rejection aborted the scan of all other symbols; bots read only the last 500 account orders (now `alpaca_api.all_orders` pages) |
+| 36 | Half days: 5-minute bots go flat 5 minutes before the exchange's actual close (`trader.last_flatten`) | before, a position on a 13:00 close (Dec 24) would have stayed open overnight without its stop |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

@@ -384,6 +384,13 @@ def cancel_stale_entries(max_age_min=10):
 SMALL_FILES = ("small_swing.json", "small_intraday.json")
 
 
+def last_flatten(clock):
+    """Latest time to be flat today: 5 minutes before the close, also on half days (13:00 ET close)."""
+    if clock.get("is_open") and clock.get("next_close"):
+        return min(dtime(15, 55), (ts(clock["next_close"]).astimezone(S.ET) - timedelta(minutes=5)).time())
+    return dtime(15, 55)
+
+
 def owner(sym, open_entries):
     """Which bot a position belongs to: this intraday bot (tagged entry), the options bot (OCC option symbol) or
     another (the daily bot's SPY, or manual)."""
@@ -423,6 +430,7 @@ def history(period, timeframe, **kw):
 
 
 def main():
+    global FLATTEN_LAST
     enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
     names = [MS[k].name.split(" · ")[0] for k in KEYS]
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": " + ".join(names),
@@ -439,6 +447,8 @@ def main():
         now = now_utc()
         clock = A.trade("GET", "/v2/clock")
         out["market_open"] = bool(clock.get("is_open"))
+        FLATTEN_LAST = last_flatten(clock)
+        out["params"]["flatten_at"] = f"{min(min(MS[k].p.flatten_at for k in KEYS), FLATTEN_LAST):%H:%M} ET"
         orders = recent_orders()
         positions = A.trade("GET", "/v2/positions") or []
         univ, out["universe_source"] = universe()

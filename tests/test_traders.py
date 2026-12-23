@@ -382,3 +382,18 @@ def test_one_rejected_order_does_not_stop_the_scan_and_short_targets_stay_positi
     assert all(float(x["take_profit"]["limit_price"]) > 0 for x in sent)
     assert any(a["kind"] == "error" and "not shortable" in a["msg"] for a in out["actions"])
     os.environ.pop("BOT_STRATEGY", None)
+
+
+def test_half_day_positions_are_closed_before_the_early_close():
+    T = _load("trader", BOT_STRATEGY="orb")
+    assert T.last_flatten({"is_open": True, "next_close": "2026-12-24T13:00:00-05:00"}) == S.dtime(12, 55)
+    assert T.last_flatten({"is_open": True, "next_close": "2026-12-23T16:00:00-05:00"}) == S.dtime(15, 55)
+    T.FLATTEN_LAST, sold = S.dtime(12, 55), []
+    T.exit_position = lambda pos, k, why: sold.append((pos["symbol"], why))
+    e = {"AAA": {"method": "orb", "t0": "2026-12-24T15:30:00Z", "side": "long"}}
+    at = lambda h, m: datetime(2026, 12, 24, h, m, tzinfo=S.ET).astimezone(timezone.utc)
+    T.manage_positions([{"symbol": "AAA"}], e, {5: {}}, at(12, 50))
+    assert sold == []
+    T.manage_positions([{"symbol": "AAA"}], e, {5: {}}, at(12, 56))
+    assert sold == [("AAA", "eod")]
+    os.environ.pop("BOT_STRATEGY", None)
