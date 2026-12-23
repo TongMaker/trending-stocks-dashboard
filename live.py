@@ -10,7 +10,7 @@ run stays alive through the session instead of waiting to be woken every 10 minu
           it dispatches the workflow again (GitHub queues it behind this run) so the next run carries on.
 
 Outside the session (more than PRE_OPEN_MIN before the open, or after the close) it runs one cycle, then sleeps
-until the next pre-open, handing over to a new run whenever its budget runs out — so the chain never depends on
+until the next pre-open (only crypto_trader.py keeps running, every minute), handing over to a new run whenever its budget runs out — so the chain never depends on
 GitHub's cron (which dropped most events for this repo; public repos have free Actions minutes). LIVE_CHAIN=off
 restores one cycle and exit; the cron entries stay as a backstop that restarts a broken chain. Each step is a separate process, so one failing step never stops the others.
 Env: as the scripts it runs, plus GH_TOKEN + GITHUB_REPOSITORY (to dispatch the next run), LIVE_LOOP=off to disable.
@@ -29,6 +29,7 @@ import alpaca_api as A
 BOT_EVERY = int(os.environ.get("BOT_EVERY") or 60)
 DATA_EVERY = int(os.environ.get("DATA_EVERY") or 120)
 PRE_OPEN_MIN = 90
+NIGHT_DATA = int(os.environ.get("NIGHT_DATA") or 600)
 STEP_TIMEOUT = 240
 
 
@@ -93,6 +94,7 @@ def dispatch_next() -> None:
 
 
 def cycle(publish: bool) -> None:
+    run("crypto_trader.py")
     run("trader.py")
     mode = (os.environ.get("SMALL_MODE") or "both").strip().lower()       # small companies: both | swing | intraday
     if mode != "intraday":
@@ -109,6 +111,20 @@ def off(name: str) -> bool:
     return os.environ.get(name, "").lower() in ("off", "false", "0", "no")
 
 
+def crypto_until(end: datetime) -> None:
+    """Crypto never closes: while the stock market does, run the crypto bot every BOT_EVERY seconds and refresh the
+    page every NIGHT_DATA seconds (trader.py first: it reports the account)."""
+    last = now_utc()
+    while (end - now_utc()).total_seconds() > 5:
+        t = now_utc()
+        run("crypto_trader.py")
+        if (t - last).total_seconds() >= NIGHT_DATA - 5:
+            last = t
+            run("trader.py")
+            run("fetch_data.py")
+        sleep(max(1.0, min(BOT_EVERY - (now_utc() - t).total_seconds(), (end - now_utc()).total_seconds())))
+
+
 def wait_for_session(deadline: datetime) -> bool:
     """Sleep until PRE_OPEN_MIN (less 5) minutes before the next open. True when that moment arrives within this
     run's budget; otherwise sleep to the budget, dispatch the next run (which keeps waiting) and return False."""
@@ -119,10 +135,10 @@ def wait_for_session(deadline: datetime) -> bool:
     now = now_utc()
     if wake <= deadline:
         print(f"[live] waiting until {wake:%a %H:%M} UTC (pre-open)", flush=True)
-        sleep(max(0.0, (wake - now).total_seconds()))
+        crypto_until(wake)
         return True
     print(f"[live] next open {ts(c['next_open']):%a %H:%M %Z} is past this run's budget: chaining", flush=True)
-    sleep(max(0.0, (deadline - now).total_seconds() - 60))
+    crypto_until(deadline - timedelta(seconds=60))
     dispatch_next()
     return False
 
@@ -132,6 +148,7 @@ def main(argv: list[str]) -> None:
     t0 = now_utc()
     deadline = t0 + timedelta(minutes=budget)
     chain = not off("LIVE_LOOP") and not off("LIVE_CHAIN")   # chain runs overnight instead of relying on cron
+    run("crypto_trader.py")                          # first: the daily rebuilds below can take minutes
     run("picks.py")
     run("backtest.py", "--if-stale", timeout=900)    # ~5 min once a day (40 trending stocks); cached after
     run("small_caps.py", "--if-stale", timeout=900)  # small-company screener, once a day

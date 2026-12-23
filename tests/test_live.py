@@ -41,7 +41,7 @@ def test_loops_through_the_session_and_takes_a_closing_snapshot():
     L.main(["--budget", "600"])
     bots = [t for t, s in calls if s == "trader.py"]
     data = [t for t, s in calls if s == "fetch_data.py"]
-    assert [s for _, s in calls[:3]] == ["picks.py", "backtest.py", "small_caps.py"]
+    assert [s for _, s in calls[:4]] == ["crypto_trader.py", "picks.py", "backtest.py", "small_caps.py"]
     in_session = [t for t in bots if open_at <= t < close_at]
     assert len(in_session) > 300                                    # ~ every 60-70 s for 6.5 h
     gaps = [(b - a).total_seconds() for a, b in zip(in_session, in_session[1:])]
@@ -66,7 +66,7 @@ def test_outside_the_session_runs_one_cycle():
     open_at, close_at = _day()
     calls, dispatched = _fake(close_at + timedelta(hours=1, minutes=37), open_at, close_at)
     L.main([])
-    assert [s for _, s in calls] == ["picks.py", "backtest.py", "small_caps.py", "trader.py", "small_swing.py", "trader.py",
+    assert [s for _, s in calls] == ["crypto_trader.py", "picks.py", "backtest.py", "small_caps.py", "crypto_trader.py", "trader.py", "small_swing.py", "trader.py",
                                      "swing_trader.py", "options_trader.py", "fetch_data.py"]
     os.environ["LIVE_LOOP"] = "off"
     calls, _ = _fake(open_at + timedelta(minutes=5), open_at, close_at)
@@ -84,7 +84,11 @@ def test_evening_run_chains_overnight_without_cron():
     tomorrow = open_at + timedelta(days=1)
     calls, dispatched = _fake(close_at + timedelta(hours=1), tomorrow, tomorrow + timedelta(hours=6, minutes=30))
     L.main(["--budget", "330"])
-    assert [s for _, s in calls].count("trader.py") == 2 and len(dispatched) == 1
+    names = [s for _, s in calls]
+    assert names.count("swing_trader.py") == 1 and names.count("small_swing.py") == 1 and len(dispatched) == 1   # stock bots rest
+    crypto = [t for t, s in calls if s == "crypto_trader.py"]
+    assert len(crypto) > 200 and max((b - a).total_seconds() for a, b in zip(crypto, crypto[1:])) <= 120        # crypto does not
+    assert 25 <= names.count("fetch_data.py") <= 36                                                          # page every ~10 minutes
     assert dispatched[0] >= close_at + timedelta(hours=1, minutes=320)
 
 
@@ -94,8 +98,8 @@ def test_run_started_before_dawn_waits_then_trades_the_session():
     open_at, close_at = _day()
     calls, dispatched = _fake(open_at - timedelta(hours=4), open_at, close_at)
     L.main(["--budget", "330"])
-    bots = [t for t, s in calls if s == "trader.py"]
+    bots = [t for t, s in calls if s == "swing_trader.py"]
     assert bots[0] < open_at - timedelta(hours=3)                        # the snapshot right away
-    assert bots[2] >= open_at - timedelta(minutes=L.PRE_OPEN_MIN)         # then nothing until pre-open
+    assert bots[1] >= open_at - timedelta(minutes=L.PRE_OPEN_MIN)         # then nothing until pre-open
     assert len([t for t in bots if open_at <= t]) > 70                  # then the session, every ~minute
     assert len(dispatched) == 1                                          # budget ends mid-session: hand over

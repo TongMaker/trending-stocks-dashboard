@@ -132,7 +132,7 @@ button{font:inherit;color:inherit}
 .lvl em{position:absolute;top:-2px;width:1px;height:10px;background:var(--faint);left:33.3%}
 .tag{display:inline-block;padding:2px 7px;border-radius:5px;font-size:11.5px;font-weight:600;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
 .tag.target{color:var(--up)}.tag.stop{color:var(--down)}
-.bots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.bots{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .botc{text-align:left;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer}
 .botc:hover{border-color:var(--mut)}
 .botc[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
@@ -144,7 +144,7 @@ details.more>summary{cursor:pointer;padding:12px 16px;font-size:13px;font-weight
 details.more>.in{padding:0 14px 2px}
 .how2{padding:12px 16px;margin-bottom:14px;font-size:13px;line-height:1.55}
 .how2 p{margin:0 0 6px}
-@media (max-width:1050px){.bots{grid-template-columns:repeat(2,minmax(0,1fr))}.bots .botc:first-child{grid-column:1/-1}}
+@media (max-width:1050px){.bots{grid-template-columns:repeat(2,minmax(0,1fr))}}
 [hidden]{display:none!important}
 .empty{padding:28px 16px;text-align:center;color:var(--mut)}
 .mtbl{width:100%;border-collapse:collapse;font-size:13px}
@@ -363,6 +363,9 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     <div id="s-small" hidden>
       <section class="panel" style="margin-bottom:14px"><div class="ph"><h2>Small companies · backtest after costs</h2></div><div class="tscroll" id="smres"></div><div class="note" id="smresn"></div></section>
     </div>
+    <div id="s-crypto" hidden>
+      <section class="panel" style="margin-bottom:14px"><div class="ph"><h2>Crypto · backtest after fees</h2></div><div class="tscroll" id="crres"></div><div class="note" id="crresn"></div></section>
+    </div>
     <div id="s-daily" hidden>
     <section class="panel" style="margin-bottom:14px">
       <div class="ph"><h2>Daily methods · last 12 months, after all costs</h2><span class="r" id="swwin"></span></div>
@@ -439,7 +442,7 @@ function cur(){const L=(DATA.lists||{})[st.list];if(!L)return DATA.stocks;const 
 function pickOf(sym,list){const P=DATA.picks&&DATA.picks.periods&&DATA.picks.periods[list||st.list];return P?P.top.find(r=>r.sym===sym):null;}
 const $ = id => document.getElementById(id);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const money = v => "$" + v.toLocaleString("en-US",{minimumFractionDigits:v<1?4:2,maximumFractionDigits:v<1?4:2});
+const money = v => "$" + (v>0&&v<.01?v.toFixed(8).replace(/0+$/,""):v.toLocaleString("en-US",{minimumFractionDigits:v<1?4:2,maximumFractionDigits:v<1?4:2}));
 const pct = (v,d=2) => (v>=0?"+":"−") + Math.abs(v).toFixed(d) + "%";
 const cls = v => v>=0 ? "up" : "down";
 const arrow = v => v>=0 ? "▲" : "▼";
@@ -1082,9 +1085,9 @@ function renderOptions(){
     `Ranking: each strategy's worse in-sample Sharpe (2018–2023) under the uncalibrated and the calibrated model. The live book is the weekly bull put spread. The cash-secured put stopped opening trades on Dec 23, 2026: it tied up most of the account and earned less than holding SPY above its 200-day average, which the daily bot now does. No interest is credited on idle cash.`;
 }
 /* ---- Trading tab: every bot in one shape, one layout, one filter */
-const MNAME={bbmr:"Bollinger reversal",gapgo:"Gap and go",st:"Supertrend",v3:"VWAP pullback",ema:"EMA cross",ldm:"Late-day momentum",orb:"Opening breakout",drive:"Opening drive",swing:"Top-10 holding",core:"SPY trend",tom:"Month turn",options:"Options"};
+const MNAME={bbmr:"Bollinger reversal",gapgo:"Gap and go",st:"Supertrend",v3:"VWAP pullback",ema:"EMA cross",ldm:"Late-day momentum",orb:"Opening breakout",drive:"Opening drive",swing:"Top-10 holding",core:"SPY trend",tom:"Month turn",options:"Options",crypto:"Crypto"};
 const mname=k=>MNAME[k]||(k?k.toUpperCase():"—");
-const BNAME={all:"All bots",intraday:"Trending stocks",small:"Small companies",daily:"SPY daily",options:"Options"};
+const BNAME={all:"All bots",intraday:"Trending stocks",small:"Small companies",daily:"SPY daily",options:"Options",crypto:"Crypto"};
 const dayTxt=d=>new Date(String(d).slice(0,10)+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
 const occLeg=o=>{const m=/([CP])(\d{8})$/.exec(o)||[];return {kind:m[1]==="C"?"call":"put",k:(+m[2]||0)/1000};};
 const optName=legs=>!legs.length?"SPY option":legs.length===1?`SPY ${legs[0].kind} ${legs[0].k}`:`SPY ${legs.map(l=>l.k).join("/")} ${legs[0].kind}s`;
@@ -1094,7 +1097,7 @@ function botState(xs){
   if(s.every(x=>x==="disabled"))return ["","Paused"];if(s.every(x=>x==="market closed"))return ["","Market closed"];return ["on","Running"];
 }
 function allBots(){
-  const I=DATA.bot,W=DATA.swing_bot,O=DATA.options_bot,sp=smallParts(),BD=((I||{}).account||{}).breakdown,sum=(...k)=>BD?k.reduce((a,x)=>a+(BD[x]||0),0):null;
+  const I=DATA.bot,W=DATA.swing_bot,O=DATA.options_bot,X=DATA.crypto_bot,sp=smallParts(),BD=((I||{}).account||{}).breakdown,sum=(...k)=>BD?k.reduce((a,x)=>a+(BD[x]||0),0):null;
   const books=O?O.books||[]:[],cnt=(S,tr)=>{const n=(S&&S.trades)||0;return n?{n,w:S.wins||0,pl:S.net_pnl||0}:{n:tr.length,w:tr.filter(t=>t.pnl>0).length,pl:tr.reduce((a,t)=>a+t.pnl,0)};};
   const mk=(k,reps,alloc,pos,tr,st_,today,curve)=>({k,name:BNAME[k],reps:reps.filter(Boolean),state:botState(reps),alloc,pos:pos.map(p=>({...p,bot:BNAME[k]})),tr:tr.map(t=>({...t,bot:BNAME[k]})),st:st_,today,curve:(DATA.curves||{})[k]||null,upl:pos.reduce((a,p)=>a+(p.upl||0),0)});
   const itr=(I&&I.trades)||[],dtr=(W&&W.trades)||[],otr=(O&&O.trades)||[];
@@ -1103,19 +1106,27 @@ function allBots(){
     mk("intraday",[I],I?I.alloc??.1:null,((I&&I.positions)||[]).filter(p=>p.managed),itr,cnt(I&&I.stats,itr),sum("intraday_realized","intraday_open")),
     mk("small",[sp.w.B,sp.d.B],((sp.w.B||{}).alloc||0)+((sp.d.B||{}).alloc||0),sp.pos,sp.tr,add(cnt(sp.w.B&&sp.w.B.stats,sp.w.tr),cnt(sp.d.B&&sp.d.B.stats,sp.d.tr)),sum("small_realized","small_open")),
     mk("daily",[W],W?W.alloc:null,((W&&W.holdings)||[]).map(h=>({...h,side:"long"})),dtr,cnt(W&&W.stats,dtr),sum("other_open")),
-    mk("options",[O],books.filter(b=>!b.retired).reduce((a,b)=>a+(b.alloc||0),0),books.filter(b=>b.position).map(b=>{const P=b.position;return {sym:optName(P.legs),method:"options",side:P.open<0?"short":"long",qty:P.qty,entry:Math.abs(P.open),price:Math.abs(P.value??P.open),upl:P.upl||0,t0:P.t0,exp:P.exp,contract:true};}),otr.map(t=>({...t,sym:optName((t.legs||[]).map(occLeg)),method:"options",entry:t.open!=null?Math.abs(t.open):null,exit:t.close!=null?Math.abs(t.close):null})),cnt(O&&O.stats,otr),sum("options_open"))];
+    mk("options",[O],books.filter(b=>!b.retired).reduce((a,b)=>a+(b.alloc||0),0),books.filter(b=>b.position).map(b=>{const P=b.position;return {sym:optName(P.legs),method:"options",side:P.open<0?"short":"long",qty:P.qty,entry:Math.abs(P.open),price:Math.abs(P.value??P.open),upl:P.upl||0,t0:P.t0,exp:P.exp,contract:true};}),otr.map(t=>({...t,sym:optName((t.legs||[]).map(occLeg)),method:"options",entry:t.open!=null?Math.abs(t.open):null,exit:t.close!=null?Math.abs(t.close):null})),cnt(O&&O.stats,otr),sum("options_open")),
+    ...(X?[mk("crypto",[X],X.alloc,X.positions||[],X.trades||[],cnt(X.stats,X.trades||[]),X.today??null)]:[])];
+}
+function cryptoHow(){
+  const X=DATA.crypto_bot;if(!X)return [];const r=X.rule||{},q=X.research||{};
+  const list=r.list==="all coins"?"all coins":`the 5 coins that are ${({"most traded":"most traded","strongest 7 days":"strongest over 7 days","strongest 30 days":"strongest over 30 days","widest daily range":"moving most each day","smoothest 30-day rise":"rising most smoothly over 30 days"})[r.list]||r.list}, re-ranked daily`;
+  return [`Trades around the clock, weekends included. Watches ${list}, on ${r.tf}-minute bars. Method: ${r.method}. Buys only, holds at most 24 hours, with a stop on every position.`,
+    r.trend==="no filter"?"":`Buys only while ${r.trend==="coin > 20d"?"the coin is":"the coin and Bitcoin are"} above the 20-day average.`+(r.trend!=="coin > 20d"&&X.btc_up!=null?` Bitcoin is ${X.btc_up?"above":"below"} it now.`:""),q.verdict||""];
 }
 function botHow(k){
   const W=DATA.swing_bot,sp=smallParts(),R=(sp.w.B||{}).rules||{top:10,keep:30,stop:.15},T=(sp.w.B||{}).trend,sch=W&&W.schedule,G=(DATA.options_bot||{}).gate||{},RR=(DATA.small_caps||{}).research;
   const spy=T&&T.on!=null?` SPY closed at ${money(T.spy)}, ${T.on?"above":"below"} its 200-day average of ${money(T.ma200)}.`:"";
   return {
-    all:["Four bots trade one paper account. Pick a card to see one bot; every bot has the same layout."],
+    all:[(DATA.crypto_bot?"Five":"Four")+" bots trade one paper account. Pick a card to see one bot; every bot has the same layout."],
     intraday:["Buys or shorts today's top 10 trending stocks and closes everything before the market closes.","In tests: no proven edge. The methods lost about 2% in the months they were not tuned on."],
     small:[`Two parts. Holding: buys the top ${R.top} small companies, keeps each while it ranks in the top ${R.keep}, sells ${Math.round(R.stop*100)}% below the buying price. Fast: trades other top-ranked names on 5-minute bars and is flat every evening.`,
       (R.weak?`Holding buys at ${Math.round(R.weak*100)}% size while SPY is below its 200-day average.`:"Holding stays in cash while SPY is below its 200-day average.")+spy,
       "In tests: no proven edge over SPY."+(RR&&RR.ex_best_oos!=null?` One stock (${RR.best}) made nearly all of the recent gain.`:"")],
     daily:[`Holds SPY while it closes above its 200-day average, and always around the turn of the month.${spy}`,sch?`Next planned trade: buy at the open on ${dayTxt(sch.buy_open)}, sell at the open on ${dayTxt(sch.sell_open)}.`:"","In tests: lower returns than always holding SPY, but smaller drops."],
-    options:[`Sells weekly SPY put spreads while SPY is above its 200-day average.${G.trend==null?"":G.trend?" It can open trades now.":" It opens nothing new now, because SPY is below it."}`,"An older put is only being managed until it expires.","In tests on real option prices: earned less than holding SPY."]}[k].filter(Boolean);
+    options:[`Sells weekly SPY put spreads while SPY is above its 200-day average.${G.trend==null?"":G.trend?" It can open trades now.":" It opens nothing new now, because SPY is below it."}`,"An older put is only being managed until it expires.","In tests on real option prices: earned less than holding SPY."],
+    crypto:cryptoHow()}[k].filter(Boolean);
 }
 const gtxt=v=>v==null?"—":Math.abs(v)<.005?"$0":susd(v,2),gcls=v=>v==null||Math.abs(v)<.005?"":cls(v);
 function renderTrade(){
@@ -1145,7 +1156,7 @@ function renderTrade(){
   $("trbooks").replaceChildren(...(st.b==="options"&&O?(O.books||[]).map(b=>bookCard(b,O.spot||0,(DATA.backtest||{}).options)):[]));
   const bc=multi?[{h:"Bot",l:1,f:r=>r.bot}]:[],what=r=>mname(r.method)+(r.side==="short"&&!r.contract?" · short":"");
   $("trposn").textContent=pos.length?String(pos.length):"";
-  $("trpos").replaceChildren(table([{h:"Position",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Gain",f:r=>susd(r.upl||0,2)+(r.price?` (${pct((r.side==="short"?-1:1)*(r.price/r.entry-1)*100,1)})`:""),cls:r=>cls(r.upl||0)},...bc,{h:"Method",l:1,f:what},{h:"Qty",f:r=>String(Math.abs(r.qty))},{h:"Opened at",f:r=>money(r.entry)},{h:"Now",f:r=>r.price!=null?money(r.price):"—"},
+  $("trpos").replaceChildren(table([{h:"Position",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Gain",f:r=>susd(r.upl||0,2)+(r.price?` (${pct((r.side==="short"?-1:1)*(r.price/r.entry-1)*100,1)})`:""),cls:r=>cls(r.upl||0)},...bc,{h:"Method",l:1,f:what},{h:"Qty",f:r=>Math.abs(r.qty).toLocaleString("en-US",{maximumFractionDigits:4})},{h:"Opened at",f:r=>money(r.entry)},{h:"Now",f:r=>r.price!=null?money(r.price):"—"},
     {h:"Stop",f:r=>r.stop?money(r.stop):"—"},{h:"Since",f:r=>tET(r.t0)}],pos,"Nothing open right now."));
   renderWatch(sel);
   $("trtrn").textContent=tr.length?`last ${Math.min(tr.length,20)} of ${S.n}`:"";
@@ -1178,24 +1189,31 @@ function renderTradeChart(sel,A,bots){
   $("trnote").textContent=`Now ${susd(last.y,2)} · highest ${susd(hi,2)} · lowest ${susd(lo,2)}. Open and closed trades together; rebuilt from price bars, last point live.`;
 }
 function renderWatch(sel){
-  const host=$("trscan"),I=DATA.bot,sp=smallParts();let rows=[];$("trscanp").hidden=!sel||!["intraday","small"].includes(sel.k);
+  const host=$("trscan"),I=DATA.bot,sp=smallParts();let rows=[];$("trscanp").hidden=!sel||!["intraday","small","crypto"].includes(sel.k);
   if($("trscanp").hidden)return;
-  if(sel.k==="intraday")rows=((I&&I.scanner)||[]).map(r=>({...r,name:""}));
+  if(sel.k==="crypto")rows=((DATA.crypto_bot||{}).scanner||[]).map(r=>({...r,name:""}));
+  else if(sel.k==="intraday")rows=((I&&I.scanner)||[]).map(r=>({...r,name:""}));
   else{const scan=Object.fromEntries(((sp.d.B||{}).scanner||[]).map(x=>[x.sym,x])),P=((DATA.small_caps||{}).rows)||[],by=Object.fromEntries(P.map(r=>[r.sym,r]));
     rows=[...new Set([...P.slice(0,10).map(r=>r.sym),...Object.keys(scan)])].map(s=>({price:(by[s]||{}).price,...(scan[s]||{}),sym:s,name:(by[s]||{}).name||""}));}
-  const T=sel.k==="intraday"?I:sp.d.B;$("trscant").textContent=T?"checked "+agoTxt(T.as_of):"";
+  const T=sel.k==="crypto"?DATA.crypto_bot:sel.k==="intraday"?I:sp.d.B;$("trscant").textContent=T?"checked "+agoTxt(T.as_of):"";
   const short=r=>{const p=sel.pos.find(x=>x.sym===r.sym);if(p)return `${p.side==="short"?"Short":"Holding"} ${Math.abs(p.qty)}`;if(r.action)return r.action;if(r.signal)return "Signal";const n=String(r.note||"No signal"),parts=n.split(" · ").filter(x=>!/outside .* entry window/.test(x));return parts.length?parts.map(x=>x.replace(/^(\w+): /,(_,k)=>mname(k)+": ")).join(" · "):"Outside trading hours for its methods";};
-  host.replaceChildren(table([{h:"Stock",l:1,f:r=>el("span",{},el("span",{class:"sym",text:r.sym}),r.name?el("span",{class:"nm",text:r.name}):"")},{h:"Price",f:r=>r.price!=null?money(r.price):"—"},{h:"Today",f:r=>r.day_pct!=null?pct(r.day_pct,2):"—",cls:r=>r.day_pct!=null?cls(r.day_pct):""},{h:"What it is doing",l:1,f:short}],rows,"Nothing scanned yet (market closed or no data)."));
+  host.replaceChildren(table([{h:sel.k==="crypto"?"Coin":"Stock",l:1,f:r=>el("span",{},el("span",{class:"sym",text:r.sym}),r.name?el("span",{class:"nm",text:r.name}):"")},{h:"Price",f:r=>r.price!=null?money(r.price):"—"},{h:sel.k==="crypto"?"24 hours":"Today",f:r=>r.day_pct!=null?pct(r.day_pct,2):"—",cls:r=>r.day_pct!=null?cls(r.day_pct):""},{h:"What it is doing",l:1,f:short}],rows,"Nothing scanned yet (market closed or no data)."));
 }
 /* ---- Strategies tab */
 function renderStrat(){
-  ["intraday","small","daily","options"].forEach(k=>$("s-"+k).hidden=st.r!==k);seg("sseg",["intraday","small","daily","options"].map(k=>[k,BNAME[k]]),st.r,k=>st.r=k);
-  if(st.r==="intraday")renderBT(DATA.backtest,"bt");else if(st.r==="daily")renderBT(DATA.backtest&&DATA.backtest.swing,"sw");else if(st.r==="options")renderOptions();else{
+  ["intraday","small","daily","options","crypto"].forEach(k=>$("s-"+k).hidden=st.r!==k);seg("sseg",["intraday","small","daily","options","crypto"].map(k=>[k,BNAME[k]]),st.r,k=>st.r=k);
+  if(st.r==="intraday")renderBT(DATA.backtest,"bt");else if(st.r==="daily")renderBT(DATA.backtest&&DATA.backtest.swing,"sw");else if(st.r==="options")renderOptions();else if(st.r==="crypto")renderCryptoTest();else{
     const R=(DATA.small_caps||{}).research;if(!R){$("smres").replaceChildren(el("div",{class:"empty",text:"Not available yet."}));return;}
     $("smres").replaceChildren(table([{h:"",l:1,f:r=>r[0]},{h:R.is+" (used to choose)",f:r=>f1p(r[1]),cls:r=>r[1]==null?"":cls(r[1])},{h:R.oos,f:r=>f1p(r[2]),cls:r=>r[2]==null?"":cls(r[2])}],
       [["Holding rule (live)",R.bot_is,R.bot_oos],...(R.ex_best_oos!=null?[[`Same rule without its best stock (${R.best})`,R.ex_best_is,R.ex_best_oos]]:[]),["SPY buy and hold",R.spy_is,R.spy_oos],["All newer companies",R.all_is,R.all_oos]],""));
     $("smresn").textContent=`Worst drop of the rule: ${f1p(R.dd_is)} and ${f1p(R.dd_oos)}. Similar rules made ${f1p(R.low_oos)} to ${f1p(R.high_oos)} in the second period, and most delisted companies are missing from the data. No proven edge over SPY. The 5-minute part was tested on 206 days: none of its 20 methods made money in both test periods.`;
   }
+}
+function renderCryptoTest(){
+  const q=(DATA.crypto_bot||{}).research||{},f=v=>v==null?"—":f1p(v),c=i=>r=>r[i]==null?"":cls(r[i]);
+  if(!q.rows){$("crres").replaceChildren(el("div",{class:"empty",text:"Not available yet."}));$("crresn").textContent="";return;}
+  $("crres").replaceChildren(table([{h:"",l:1,f:r=>r[0]},{h:q.is+" (used to choose)",f:r=>f(r[1]),cls:c(1)},{h:q.oos,f:r=>f(r[2]),cls:c(2)}],q.rows,""));
+  $("crresn").textContent=q.note||"";
 }
 function seg(id,items,on,set){$(id).replaceChildren(...items.map(([k,l])=>el("button",{"aria-pressed":String(k===on),text:l,onclick:()=>{set(k);update();}})));}
 function renderTradeBadge(){const A=(DATA.bot||{}).account||{};$("trbadge").textContent=A.day_pl!=null?susd(A.day_pl)+" today":"—";}

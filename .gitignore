@@ -15,3 +15,5 @@ options_gate.json
 small_bot.json
 small_swing.json
 small_intraday.json
+crypto_bot.json
+crypto_cache.npz

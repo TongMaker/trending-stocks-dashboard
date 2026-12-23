@@ -414,12 +414,14 @@ def day_breakdown(day_pl, trips, positions, open_entries, orders=()):
         return None
     today = now_utc().astimezone(S.ET).date().isoformat()
     parts = {"intraday_realized": sum(t["pnl"] for t in trips if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today),
-             "intraday_open": 0.0, "options_open": 0.0, "other_open": 0.0, "small_open": 0.0,
+             "intraday_open": 0.0, "options_open": 0.0, "other_open": 0.0, "small_open": 0.0, "crypto_open": 0.0,
+             "crypto_realized": sum(t["pnl"] for t in small_report("crypto_bot.json").get("trades") or []
+                                    if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today),
              "small_realized": sum(t["pnl"] for n in SMALL_FILES for t in small_report(n).get("trades") or []
                                    if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today)}
     for p in positions:
         upl = f(p.get("unrealized_intraday_pl"), f(p.get("unrealized_pl"), 0.0))
-        parts[owner(p["symbol"], open_entries, orders) + "_open"] += upl
+        parts[("crypto" if p.get("asset_class") == "crypto" else owner(p["symbol"], open_entries, orders)) + "_open"] += upl
     parts["rest"] = day_pl - sum(parts.values())
     return {k: round(v, 2) for k, v in parts.items()}
 
@@ -488,7 +490,7 @@ def main():
             "upl": f(p["unrealized_pl"]), "upl_pct": f(p["unrealized_plpc"], 0) * 100,
             "stop": legs.get(p["symbol"], {}).get("stop") or (open_entries.get(p["symbol"]) or {}).get("stop"), "target": legs.get(p["symbol"], {}).get("target"),
             "t0": (open_entries.get(p["symbol"]) or {}).get("t0"), "managed": p["symbol"] in open_entries,
-            "owner": owner(p["symbol"], open_entries, orders),
+            "owner": "crypto" if p.get("asset_class") == "crypto" else owner(p["symbol"], open_entries, orders),
             "method": (open_entries.get(p["symbol"]) or {}).get("method"),
             "side": "short" if f(p["qty"], 0) < 0 or p.get("side") == "short" else "long"}
             for p in positions]

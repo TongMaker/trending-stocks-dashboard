@@ -176,7 +176,8 @@ def collect():
           f"with P/E {sum(1 for v in f.values() if v.get('pe') is not None)} | ETFs {sum(1 for v in f.values() if v.get('etf'))}")
     for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json"), ("swing_bot", "swing_bot.json"),
                        ("options_bot", "options_bot.json"), ("small_caps", "small_caps.json"),
-                       ("small_swing", "small_swing.json"), ("small_intraday", "small_intraday.json")):  # written by trader.py / backtest.py
+                       ("small_swing", "small_swing.json"), ("small_intraday", "small_intraday.json"),
+                       ("crypto_bot", "crypto_bot.json")):  # written by trader.py / backtest.py
         if os.path.exists(fname):
             with open(fname) as fh:
                 payload[key] = json.load(fh)
@@ -199,6 +200,8 @@ def gain_curves(p):
             out[key] = small_swing.gain_curve(bs, now)
         except Exception as e:                       # a chart must never stop the page update
             print(f"gain curve {key} failed:", str(e)[:200])
+    if (p.get("crypto_bot") or {}).get("curve"):
+        out["crypto"] = p["crypto_bot"].pop("curve")
     return out
 
 

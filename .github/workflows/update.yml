@@ -37,12 +37,13 @@ jobs:
       SMALL_ALLOC: ${{ vars.SMALL_ALLOC }}
       SMALL_STRATEGY: ${{ vars.SMALL_STRATEGY }}
       SMALL_MODE: ${{ vars.SMALL_MODE }}
+      CRYPTO_ALLOC: ${{ vars.CRYPTO_ALLOC }}
       SMALL_WEAK: ${{ vars.SMALL_WEAK }}
       SMALL_INTRADAY_ALLOC: ${{ vars.SMALL_INTRADAY_ALLOC }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install huggingface_hub
+      - run: pip install huggingface_hub numpy
       - name: Bots + dashboard through the session (bots every 60 s, market data every 120 s)
         run: python -u live.py --budget 330
