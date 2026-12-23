@@ -146,13 +146,16 @@ def test_live_signals_match_the_research_on_a_shorter_history():
     o = np.r_[c[0], c[:-1]]
     x = np.stack([o, np.maximum(o, c) * 1.0003, np.minimum(o, c) * 0.9997, c, rng.random(n)], 1)
     k = 45 * C.DAY                                                                                 # the bot sees 35 days
-    a, b = C.signals(x, 5), C.signals(x[k:], 5)
+    live = x[k:].copy()
+    end = len(live) - 100                                                                          # the rest of today is unknown
+    live[end:, :4], live[end:, 4] = np.nan, 0.0
+    a, b = C.signals(x, 5), C.signals(live, 5)
     m = 32 * C.DAY
     for name in a[0]:
         for i in (0, 1):
-            diff = (a[0][name][i][k + m:] != b[0][name][i][m:]).mean()
+            diff = (a[0][name][i][k + m:k + end] != b[0][name][i][m:end]).mean()
             assert diff < 0.001, (name, i, diff)
-    assert (a[1][k + m:] == b[1][m:]).all()
+    assert (a[1][k + m:k + end] == b[1][m:end]).all()
 
 
 def test_walk_fills_next_open_and_charges_both_sides():

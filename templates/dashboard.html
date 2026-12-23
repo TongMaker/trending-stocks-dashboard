@@ -1112,7 +1112,7 @@ function allBots(){
 function cryptoHow(){
   const X=DATA.crypto_bot;if(!X)return [];const r=X.rule||{},q=X.research||{};
   const list=r.list==="all coins"?"all coins":`the 5 coins that are ${({"most traded":"most traded","strongest 7 days":"strongest over 7 days","strongest 30 days":"strongest over 30 days","widest daily range":"moving most each day","smoothest 30-day rise":"rising most smoothly over 30 days"})[r.list]||r.list}, re-ranked daily`;
-  return [`Trades around the clock, weekends included. Watches ${list}, on ${r.tf}-minute bars. Method: ${r.method}. Buys only, holds at most 24 hours, with a stop on every position.`,
+  return [`Trades around the clock, weekends included. Watches ${list}, on ${r.tf}-minute bars. Method: ${String(r.method).startsWith("range breakout")?`buys when the price rises above the day's opening price by ${Math.round(+r.method.split(" ").pop()*100)}% of yesterday's high-to-low range, and sells at the end of the day (UTC)`:r.method}. Holds at most 24 hours, with a stop on every position. It never bets on falling prices.`,
     r.trend==="no filter"?"":`Buys only while ${r.trend==="coin > 20d"?"the coin is":"the coin and Bitcoin are"} above the 20-day average.`+(r.trend!=="coin > 20d"&&X.btc_up!=null?` Bitcoin is ${X.btc_up?"above":"below"} it now.`:""),q.verdict||""];
 }
 function botHow(k){

@@ -64,9 +64,10 @@ def signals(x, tf):
     for a, b in ((2, 8), (6, 24)):
         ea, eb = ema(c, a * H), ema(c, b * H)
         out[f"EMA {a}h/{b}h"] = (up(ea, eb), ea < eb, 4 * atr)
+    ref = float(np.nanmedian(c))                                       # scale only (the live arrays end in NaN)
     for hrs, z in ((4, 2.5), (12, 3.0)):
         m = roll(c, hrs * H, "mean")
-        sd = np.sqrt(np.maximum(roll((c / m[-1]) ** 2, hrs * H, "mean") - (m / m[-1]) ** 2, 0)) * m[-1]
+        sd = np.sqrt(np.maximum(roll((c / ref) ** 2, hrs * H, "mean") - (m / ref) ** 2, 0)) * ref
         out[f"dip {hrs}h {z}sd"] = ((c < m - z * sd) & (lag(c) >= lag(m - z * sd)), c > m, 5 * atr)
     day = np.arange(len(c)) // d
     first = day * d

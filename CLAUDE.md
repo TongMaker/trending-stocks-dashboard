@@ -26,6 +26,8 @@ fundamentals cached daily, the JSONs → `render.py` → uploads index.html + da
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
 | options_trader.py | options paper bot: several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |
 | small_swing.py | small-company paper bot: daily re-ranked top 10 held for days (`ss-` tags) → small_swing.json | `TOP`, `KEEP`, `STOP`, `SMALL_ALLOC`, `SMALL_WEAK` |
+| crypto_trader.py | crypto paper bot, every minute 24/7 (`cr-` tags, resting stop-limit) → crypto_bot.json | `RULE`, `CRYPTO_ALLOC` |
+| crypto_signals.py / research_crypto.py | crypto signals and coin lists shared by bot and study / the study (mode `crypto`) | methods, fees |
 | research_smallswing.py | multi-day small-company test on corrected data (`research.yml` modes `smallswing`, `smallrefine` = filter/keep grid, `smallconc` = rerun without the best names) | `RULES`, `STOPS` |
 | research_smallintraday.py | intraday methods (5-min only) on the daily small-company top 10 + optimisation grid (`research.yml` mode `smallintraday`) | `OPT_GRID`, `START`, `IS_END` |
 | research_smallcaps.py | small-company score research: 43 monthly snapshots, KPI ICs, score variants, IS/OOS (`research.yml` mode `smallcaps`) | `VARIANTS` |

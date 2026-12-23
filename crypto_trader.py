@@ -3,7 +3,7 @@
 Rule and coin list come from research_crypto.py and use the same code (crypto_signals.py). Stateless: everything is read
 back from its own Alpaca paper orders, `cr-<COIN>-<signal bar>` (entries) and `crx-<why>-<COIN>-<time>` (exits).
 A stop-limit order rests at Alpaca, so the stop works between ticks and while the runner is handing over.
-Env: CRYPTO_ALLOC (share of the account, default 0.05; 0 = manage what is open, buy nothing), BOT_ENABLED.
+Env: CRYPTO_ALLOC (share of the account, default 0.02; 0 = manage what is open, buy nothing), BOT_ENABLED.
 Alpaca takes the buy fee out of the coins received, so the amount held is a little below the amount bought.
 """
 from __future__ import annotations
@@ -23,9 +23,15 @@ import crypto_signals as C
 import trader as T            # shared helpers only: now_utc, ts, f, trade_stats
 
 TAG, XTAG = "cr-", "crx-"
-ALLOC = float(os.environ.get("CRYPTO_ALLOC") or 0.05)
-RULE = {"tf": 10, "method": "breakout 24h", "trend": "coin+BTC > 20d", "entry": "limit", "list": "most traded"}
-RESEARCH: dict = {}
+ALLOC = float(os.environ.get("CRYPTO_ALLOC") or 0.02)
+# The study (run 51444863293): 0 of 792 variants made money after fees in either period. This is the smallest loss among
+# its top-ranked ones; it runs on paper, small, because the user asked for a live crypto bot, not because it passed.
+RULE = {"tf": 10, "method": "range breakout 0.8", "trend": "coin > 20d", "entry": "limit", "list": "most traded"}
+RESEARCH = {"is": "Feb 2024 – Dec 2025", "oos": "2026",
+            "rows": [["This rule, after fees", -0.145, -0.144], ["This rule, before fees", 0.39, 0.08], ["Worst drop of this rule", -0.160, -0.181],
+                     ["Median of the 396 versions on 10-minute bars", -0.918, -0.736], ["Holding Bitcoin", 0.684, -0.452]],
+            "verdict": "In tests: loses money after fees (about 14% of its share of the account in 2026). None of 792 versions made a profit, so this is an experiment on a small share.",
+            "note": "Fees 0.15% per filled limit buy and 0.25% per sale, plus each coin's own price gap. The rule had the smallest loss among the best-ranked versions."}
 CACHE, KEEP_DAYS, HOLD_H = "crypto_cache.npz", 34, 24
 LIVE = ("new", "accepted", "pending_new", "partially_filled", "held", "pending_cancel")
 flat = lambda s: s.replace("/", "")
