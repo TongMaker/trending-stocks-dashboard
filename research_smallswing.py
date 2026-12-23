@@ -114,8 +114,9 @@ def last_close(p, d):
     return p[1][max(i, 0)]["c"]
 
 
-def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, trend=False, cost=COST, weak=0.0, log=None):
-    """Daily equity of an equal-slot portfolio; decisions at close i-1, fills at open i. -> {date: return}, stats"""
+def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, trend=False, cost=COST, weak=0.0, log=None, line=None):
+    """Daily equity of an equal-slot portfolio; decisions at close i-1, fills at open i. -> {date: return}, stats
+    line(sym, position, previous session) -> stop price known before the open; it only ever moves up."""
     sc = [b["c"] for b in spy]
     ma_ok = {b["d"]: (i < 199 or sc[i] > sum(sc[i - 199:i + 1]) / 200) for i, b in enumerate(spy)}
     cash, pos, blocked, rets, trades, eq0, invested = 1.0, {}, {}, {}, [], 1.0, []
@@ -155,18 +156,21 @@ def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, tren
                 amt = min(cash / (1 + cost), val / n * (1.0 if ma_ok[prev] or not trend else weak))
                 if amt <= 0.001 * val:
                     break
-                pos[s] = {"q": amt / b["o"], "px": b["o"], "last": b["o"]}
+                pos[s] = {"q": amt / b["o"], "px": b["o"], "last": b["o"], "peak": b["o"], "d0": prev}
                 cash -= amt * (1 + cost)
         for s in list(pos):
             b = px[s][2].get(d)
             if b is None:
                 continue
             lvl = pos[s]["px"] * (1 - stop) if stop else None
+            if line:
+                lvl = pos[s]["lvl"] = max(line(s, pos[s], prev), pos[s].get("lvl", 0.0))
             if lvl and b["l"] <= lvl:
                 close_pos(s, min(lvl, b["o"]))
                 blocked[s] = i + REENTRY
             else:
                 pos[s]["last"] = b["c"]
+                pos[s]["peak"] = max(pos[s]["peak"], b["c"])
         eq = cash + sum(p["q"] * p["last"] for p in pos.values())
         invested.append(1 - cash / eq)
         rets[d] = eq / eq0 - 1
