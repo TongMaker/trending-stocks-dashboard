@@ -302,7 +302,7 @@ class Params:
 V3Params = Params  # backwards-compatible name
 
 COMMON = {"entry": "market", "limit_offset_atr": 0.0, "daily_trend": False, "rel_strength": False,
-          "skip_lunch": False, "min_target_bps": 0.0}
+          "skip_lunch": False, "min_target_bps": 0.0, "max_atr": 0.015}
 
 
 class Method:
@@ -349,7 +349,7 @@ class Method:
         if c["skip_lunch"] and LUNCH[0] < t <= LUNCH[1]:
             return False, "lunch hours"
         atrp = b["atr"] / b["c"]
-        if not (0.0008 <= atrp <= 0.015):
+        if not (0.0008 <= atrp <= c["max_atr"]):
             return False, f"ATR {atrp*100:.2f}% out of range"
         ok, why = self.setup(b, sb)            # may set self._side = "short"
         if not ok:

@@ -21,6 +21,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import re
@@ -116,6 +117,46 @@ def kpis(bars, first: date, spy_ret3, today: date):
             "momx": (1 + ret(126)) / (1 + ret(21)) - 1,                        # 6-month momentum without the last month
             "lowvol": -rng if rng is not None else None,                       # calmer stocks score high
             "seasoned": age_m}
+
+
+# ---- the intraday list ("Day trade"): needs only a few days of trading, so companies count from their first week
+DAY_MIN_BARS, DAY_MIN_PRICE, DAY_MIN_DV, DAY_N = 3, 5.0, 20e6, 10       # dollar volume here is full-market (SIP), not IEX
+
+
+def day_kpis(bars, first, upto):
+    """Trading KPIs from completed daily bars [{d, o, h, l, c, v}] (full-market volume); None when not tradable enough."""
+    if len(bars) < DAY_MIN_BARS or bars[-1]["c"] < DAY_MIN_PRICE:
+        return None
+    last = bars[-21:]
+    dv = sorted(b["c"] * b["v"] for b in last[-20:])
+    if dv[len(dv) // 2] < DAY_MIN_DV:
+        return None
+    trs = [(max(b["h"], a["c"]) - min(b["l"], a["c"])) / b["c"] for a, b in zip(last[-11:], last[-10:])]
+    prior = [b["v"] for b in last[:-1]]
+    c = [b["c"] for b in last]
+    return {"dv": dv[len(dv) // 2], "dv1": c[-1] * last[-1]["v"], "range": sum(trs) / len(trs),
+            "surge": last[-1]["v"] / (sum(prior) / len(prior)) if sum(prior) else 1.0, "ret1": c[-1] / c[-2] - 1,
+            "move1": abs(c[-1] / c[-2] - 1), "ret5": c[-1] / c[max(0, len(c) - 6)] - 1, "age": (upto - first).days, "price": c[-1]}
+
+
+def ranks(rows, key):
+    """{symbol: percentile 0-100}, ties averaged."""
+    vals = sorted(r[key] for r in rows)
+    return {r["sym"]: 50 * (bisect.bisect_left(vals, r[key]) + bisect.bisect_right(vals, r[key])) / len(vals) for r in rows}
+
+
+def day_list(rows, rule, n=DAY_N):
+    """Today's `n` symbols by one ranking rule; `rows` = day_kpis of every eligible company."""
+    if not rows:
+        return []
+    big = [r for r in rows if r["dv1"] >= 50e6] or rows
+    if rule == "blend":                                 # money traded + room to move + new interest + yesterday's move
+        p = [ranks(rows, k) for k in ("dv1", "range", "surge", "move1")]
+        key, pool = (lambda r: sum(x[r["sym"]] for x in p)), rows
+    else:
+        key, pool = {"active": (lambda r: r["dv1"], rows), "movers": (lambda r: r["range"], big), "surge": (lambda r: r["surge"], big),
+                     "strong": (lambda r: r["ret5"], big), "newest": (lambda r: -r["age"], rows)}[rule]
+    return [r["sym"] for r in sorted(pool, key=key, reverse=True)[:n]]
 
 
 def percentiles(rows, key):
