@@ -53,7 +53,7 @@ RESEARCH = {"date": "2026-12-23", "is": "Nov 2023 – Jun 2025", "oos": "Jul 202
             "bot_is": 0.479, "bot_oos": 0.520, "dd_is": -0.207, "dd_oos": -0.166, "all_is": 0.269, "all_oos": 0.106,
             "spy_is": 0.477, "spy_oos": 0.179, "low_oos": -0.057, "high_oos": 1.055}
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
-VERSION = 3          # bump when KPIs or weights change, to recompute today's cached screen
+VERSION = 4          # bump when KPIs or weights change, to recompute today's cached screen
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 
 
@@ -187,6 +187,14 @@ def previous():
         return {}
 
 
+def listed_long_ago(ipo, today):
+    """True when Finnhub's IPO date shows an old company whose bars merely start late (exchange or ticker change)."""
+    try:
+        return date.fromisoformat(ipo) < today - timedelta(days=int(365.25 * NEW_YEARS) + 60)
+    except (TypeError, ValueError):
+        return False
+
+
 def run():
     t0 = time.time()
     today = datetime.now(timezone.utc).date()
@@ -208,6 +216,13 @@ def run():
     prev = previous()
     rows.sort(key=lambda r: score(r, {k: w for k, w in DEFAULT_WEIGHTS.items() if k != "small"}), reverse=True)
     prof = profiles([r["sym"] for r in rows[:PROFILE_N]], prev.get("profiles"))
+    old = {r["sym"] for r in rows if listed_long_ago((prof.get(r["sym"]) or {}).get("ipo"), today)}
+    if old:
+        print(f"dropped, IPO date older than {NEW_YEARS} years: {' '.join(sorted(old))}", flush=True)
+        rows = [r for r in rows if r["sym"] not in old]
+        for key, _ in KPIS:
+            if key != "small":
+                percentiles(rows, key)
     for r in rows:
         p = prof.get(r["sym"])
         r["small"] = -p["market_cap"] if p and p.get("market_cap") else None

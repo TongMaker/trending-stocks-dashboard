@@ -63,3 +63,11 @@ def test_screen_filters_scores_and_checks_itself():
     assert res["rows"] == sorted(res["rows"], key=lambda x: -x["score"])
     assert len(r["w"]) >= 20 and res["validation"] and 0 <= res["validation"]["top20_beat_median"] <= 1
     assert res["universe"]["assets"] == 36 and res["universe"]["candidates"] == len(res["rows"])
+
+
+def test_old_companies_with_late_bars_are_recognised_by_ipo_date():
+    from datetime import date
+    import small_caps as SC
+    d = date(2026, 12, 23)
+    assert SC.listed_long_ago("1982-02-16", d) and not SC.listed_long_ago("2024-02-07", d)
+    assert not SC.listed_long_ago(None, d) and not SC.listed_long_ago("", d)
