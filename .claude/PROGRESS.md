@@ -9,16 +9,16 @@
 - **Intraday (10% = 5 × 2%, `BOT_STRATEGY` default `bbmr,gapgo,st,v3,ema`, variants in `strategy.LIVE_VARIANTS`):**
   trending stocks (Day-trade picks top 10), long/short, brackets. All 5 positive in-sample, ~−2% OOS: no proven edge
   on 5-min IEX data (40+ variants, 20 methods, ML filter tried). First live day Dec 22: 5 closed, +$5.75.
-- **Options (Options tab, `OPT_STRATEGY` default `bps_20d_7+trend:0.25`; put book retired Dec 23, row 33):** weekly bull put spread
+- **Options (`OPT_STRATEGY` default `bps_20d_7+trend:0.25`; put book retired Dec 23, row 33):** weekly bull put spread
   (several contracts), only while SPY > 200-day average; shared
   collateral check; retired books managed only. Real-price replay 2024-02 → 2026-12: +10.9% (S 0.73, DD −5.9%) and
   +21.3% (S 0.56, DD −17.5%; lost ~17% in Nov–Dec 2026) vs SPY +49.5%. Covered calls were best on real prices but
   need SPY shares (would collide with TOM). Dec 22: trend filter OFF (SPY 731.55 < 200-day 736.16) → no new opens;
   the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$102 unrealized.
-- **Small companies (tab):** screen of Alpaca listings < 3 y, ranked once a day on completed bars; weights refit on clean
+- **Small companies (Market tab):** screen of Alpaca listings < 3 y, ranked once a day on completed bars; weights refit on clean
   data (calm price 3, near high 2.55, newness 2.44, liquidity 2.42, mom6 2.19, momx 1.91, trend 0.92); names under 1%
   daily range (buyout targets) are left out.
-- **Small company paper bot (own tab, after Paper trading bot), two books; `SMALL_MODE` = both | swing | intraday:**
+- **Small company paper bot, two books; `SMALL_MODE` = both | swing | intraday:**
   - Multi-day, `small_swing.py` (`ss-`/`ssx-` tags, 10%, `SMALL_ALLOC`): buy the top 10 (09:31–15:30 ET), keep while in
     the top 30, 15% stop resting at Alpaca (GTC), half-size buys while SPY < 200-day (`SMALL_WEAK` 0.5; 0 = cash, and
     sells what it holds). First trades Dec 23 12:18 ET: MBGL HNGE CHYM MMED CON SUNB VYLR TRAX MFP MICC, ~$4,700, all
@@ -79,6 +79,7 @@
 | 36 | Half days: 5-minute bots go flat 5 minutes before the exchange's actual close (`trader.last_flatten`) | before, a position on a 13:00 close (Dec 24) would have stayed open overnight without its stop |
 | 37 | Small company bot audit (user: start trading now, fix bugs, improve): keep band 20 → 30, half-size buys below the 200-day average instead of cash, names with < 1% daily range left out; tab moved after Paper trading bot | grid of 36 in `smallrefine`; chosen on IS (+72.5%, S 1.63), OOS +133.9% but keep 25 gives +18.3%: `smallconc`: without SNDK alone OOS is +14.0% (SPY +17.9%), and keep 20 falls to −3.9%: no proven edge over SPY, never quote the +133.9% alone. Bugs: report crashed after the first closed trade (missing `r`); 15% stop existed only in the runner (now GTC at Alpaca); ranking used today's unfinished bar |
 | 38 | Small company paper bot charts: total gain over time (`small_swing.gain_curve` → `small_curve`, built in fetch_data.py), gain/loss per stock, distance to the stop | curve is rebuilt from price bars each publish (5 min < 3 days, hourly < 45 days, then daily); last point = Alpaca live value |
+| 39 | Dashboard unified (user: unify and simplify; both bot tabs trade the same account): 5 tabs → 3. **Market** (trending / small companies), **Trading** (all bots, one layout, bot cards as the filter: `allBots()` → `renderTrade()`), **Strategies** (backtests, `renderStrat()`). One open-positions and one closed-trades table for all bots, gain and stop charts for every bot, secondary detail in `<details class="more">`. Old links (#v=bot, smbot, opt, small) still open the right view. Payload `small_curve` → `curves` {small, intraday, daily}, left out when a report no longer holds all its trades. New test: every element id the script uses exists | deployed |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

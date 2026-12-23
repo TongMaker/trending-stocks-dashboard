@@ -53,7 +53,7 @@ DEFAULT_WEIGHTS = {"lowvol": 3.0, "high": 2.55, "new": 2.44, "liq": 2.42, "mom6"
 RESEARCH = {"date": "2026-12-23", "is": "Nov 2023 – Jun 2025", "oos": "Jul 2025 – Dec 2026",
             "bot_is": 0.725, "bot_oos": 1.339, "dd_is": -0.254, "dd_oos": -0.234, "all_is": 0.269, "all_oos": 0.106,
             "spy_is": 0.477, "spy_oos": 0.179, "low_oos": -0.057, "high_oos": 1.425,
-            "ex_best_oos": 0.140, "best": "SNDK"}      # smallconc: one stock made nearly all of the later result
+            "ex_best_is": 0.725, "ex_best_oos": 0.140, "best": "SNDK"}      # smallconc: one stock made nearly all of the later result
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
 MIN_RANGE = 0.01     # 14-day average daily range; below it a "calm" stock is usually a buyout target pinned at the deal price
 VERSION = 5          # bump when KPIs or weights change, to recompute today's cached screen

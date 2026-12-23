@@ -15,3 +15,30 @@ def test_render_escapes_script_close():
     assert "__DATA__" not in html and "</script><b>" not in html
     start = html.index("let DATA = ") + len("let DATA = ")
     json.loads(html[start:html.index(";\n", start)].replace("<\\/", "</"))
+
+
+def test_every_element_the_script_uses_exists():
+    import re
+    with open(f"{ROOT}/templates/dashboard.html") as fh:
+        page = fh.read()
+    html, js = page.split("<script>\n", 1)
+    ids = set(re.findall(r'id="([^"]+)"', html))
+    assert len(ids) == len(re.findall(r' id="([^"]+)"', html)), "duplicate id"
+    missing = {i for i in re.findall(r'\$\("([\w-]+)"\)', js) if i not in ids}
+    missing |= {f"{p}{i}" for p in ("bt", "sw") for i in re.findall(r'\$\(P\+"(\w+)"\)', js) if p + i not in ids}
+    assert not missing, missing
+    assert html.count("<section") == html.count("</section>") and html.count("<div") == html.count("</div>")
+
+
+def test_gain_curves_cover_each_stock_bot_and_skip_incomplete_reports():
+    import fetch_data as FD
+    import small_swing as SW
+    seen, old = [], SW.gain_curve
+    SW.gain_curve = lambda books, now: seen.append(books) or [["t", 1.0]]
+    try:
+        out = FD.gain_curves({"bot": {"trades": [{}], "stats": {"trades": 90}}, "small_swing": {"trades": []},
+                              "swing_bot": {"holdings": [{"sym": "SPY", "qty": 1}], "trades": []}})
+    finally:
+        SW.gain_curve = old
+    assert set(out) == {"small", "daily"}                       # the intraday report holds 1 of 90 trades
+    assert seen[1][0]["positions"] == [{"side": "long", "managed": True, "sym": "SPY", "qty": 1}]

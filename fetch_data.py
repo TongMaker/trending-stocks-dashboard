@@ -180,13 +180,26 @@ def collect():
         if os.path.exists(fname):
             with open(fname) as fh:
                 payload[key] = json.load(fh)
-    try:
-        import small_swing
-        payload["small_curve"] = small_swing.gain_curve([payload.get("small_swing") or {}, payload.get("small_intraday") or {}],
-                                                        datetime.now(timezone.utc).replace(microsecond=0))
-    except Exception as e:                       # a chart must never stop the page update
-        print("small-company gain curve failed:", str(e)[:200])
+    payload["curves"] = gain_curves(payload)
     return payload
+
+
+def gain_curves(p):
+    """Gain over time of each stock bot for the Trading tab. Left out when the report no longer holds all of its trades."""
+    import small_swing
+    now, out = datetime.now(timezone.utc).replace(microsecond=0), {}
+    W = p.get("swing_bot") or {}
+    long = lambda rows: [{"side": "long", "managed": True, **r} for r in rows or []]
+    books = {"small": [p.get("small_swing") or {}, p.get("small_intraday") or {}], "intraday": [p.get("bot") or {}],
+             "daily": [{"positions": long(W.get("holdings")), "trades": long(W.get("trades")), "stats": W.get("stats")}]}
+    for key, bs in books.items():
+        try:
+            if any((b.get("stats") or {}).get("trades", 0) > len(b.get("trades") or []) for b in bs):
+                continue
+            out[key] = small_swing.gain_curve(bs, now)
+        except Exception as e:                       # a chart must never stop the page update
+            print(f"gain curve {key} failed:", str(e)[:200])
+    return out
 
 
 def main():
