@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -43,15 +44,18 @@ def load():
     now = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     n = (int(now.timestamp()) - t0) // 300
     data = {}
-    for s in syms:
-        if s not in half:
-            continue
-        rows = A.crypto_bars([s], "5Min", START + "T00:00:00Z", now.strftime("%Y-%m-%dT%H:%M:%SZ")).get(s) or []
+
+    def fetch(s):
         x = np.full((n, 5), np.nan)
-        for r in rows:
+        for r in A.crypto_bars([s], "5Min", START + "T00:00:00Z", now.strftime("%Y-%m-%dT%H:%M:%SZ")).get(s) or []:
             i = (int(datetime.fromisoformat(r["t"].replace("Z", "+00:00")).timestamp()) - t0) // 300
             if 0 <= i < n:
                 x[i] = r["o"], r["h"], r["l"], r["c"], r.get("v") or 0
+        return x
+    known = [s for s in syms if s in half]
+    with ThreadPoolExecutor(5) as ex:
+        got = dict(zip(known, ex.map(fetch, known)))
+    for s, x in got.items():
         have = ~np.isnan(x[:, 3])
         if have.sum() < 60 * DAY:
             print(f"{s}: only {have.sum()} bars, skipped")

@@ -114,7 +114,7 @@ def last_close(p, d):
     return p[1][max(i, 0)]["c"]
 
 
-def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, trend=False, cost=COST, weak=0.0, log=None, line=None):
+def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, trend=False, cost=COST, weak=0.0, log=None, line=None, acct=None):
     """Daily equity of an equal-slot portfolio; decisions at close i-1, fills at open i. -> {date: return}, stats
     line(sym, position, previous session) -> stop price known before the open; it only ever moves up."""
     sc = [b["c"] for b in spy]
@@ -133,6 +133,9 @@ def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, tren
             p = pos.pop(s)
             cash += p["q"] * price * (1 - cost)
             trades.append(price * (1 - cost) / (p["px"] * (1 + cost)) - 1)
+            if acct is not None:                          # shares of the starting capital: all costs, net result per trade
+                acct["costs"] += p["q"] * price * cost
+                acct["deals"].append((d, p["q"] * (price * (1 - cost) - p["px"] * (1 + cost))))
             if log is not None:
                 log.append((s, d, p["q"] * (price - p["px"])))
         for s in list(pos):
@@ -158,6 +161,8 @@ def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, tren
                     break
                 pos[s] = {"q": amt / b["o"], "px": b["o"], "last": b["o"], "peak": b["o"], "d0": prev}
                 cash -= amt * (1 + cost)
+                if acct is not None:
+                    acct["costs"] += amt * cost
         for s in list(pos):
             b = px[s][2].get(d)
             if b is None:
