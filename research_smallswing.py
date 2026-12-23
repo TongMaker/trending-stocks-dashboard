@@ -79,7 +79,7 @@ def build(daily, firsts, spy):
             if k and k["liq"] >= SC.MIN_DV:
                 raw[d].append((s, k))
     for d, rows in raw.items():
-        pct = {s: {} for s, _ in rows}
+        pct = {s: {"_range": k["range"] or 0.0} for s, k in rows}
         for key in KEYS:
             vals = sorted(k[key] for _, k in rows if k[key] is not None)
             for s, k in rows:
@@ -114,7 +114,7 @@ def last_close(p, d):
     return p[1][max(i, 0)]["c"]
 
 
-def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, trend=False, cost=COST):
+def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, trend=False, cost=COST, weak=0.0):
     """Daily equity of an equal-slot portfolio; decisions at close i-1, fills at open i. -> {date: return}, stats"""
     sc = [b["c"] for b in spy]
     ma_ok = {b["d"]: (i < 199 or sc[i] > sum(sc[i - 199:i + 1]) / 200) for i, b in enumerate(spy)}
@@ -124,7 +124,7 @@ def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, tren
         d, prev = days[i], days[i - 1]
         order = ranks[prev]
         where = {s: r for r, s in enumerate(order)}
-        ok = ma_ok[prev] or not trend
+        ok = ma_ok[prev] or not trend or weak > 0        # weak > 0: below the 200-day, new positions at that size
         rebalance = every is None or (i - 1) % every == 0
 
         def close_pos(s, price):
@@ -150,7 +150,7 @@ def simulate(ranks, px, spy, sess, n=N, buffer=None, every=None, stop=None, tren
                 b = px[s][2].get(d)
                 if s in pos or b is None or blocked.get(s, -99) > i:
                     continue
-                amt = min(cash / (1 + cost), val / n)
+                amt = min(cash / (1 + cost), val / n * (1.0 if ma_ok[prev] or not trend else weak))
                 if amt <= 0.001 * val:
                     break
                 pos[s] = {"q": amt / b["o"], "px": b["o"], "last": b["o"]}
@@ -182,6 +182,28 @@ def metr(rets, a, b):
         dd = min(dd, eq / pk - 1)
     sd = stt.pstdev(r)
     return {"total": round(eq - 1, 4), "sharpe": round(stt.mean(r) / sd * math.sqrt(252), 2) if sd else 0.0, "dd": round(dd, 4)}
+
+
+def refine():
+    """Second question (declared before the run): the live rule (leave top 20, stop 15%) with three market filters and
+    with / without names whose 14-day range is under 1% a day (buyout targets pinned at the deal price)."""
+    daily, firsts, spy, dead = load()
+    sess = [b["d"] for b in spy]
+    px = {s: ([b["d"] for b in v], v, {b["d"]: b for b in v}) for s, v in daily.items()}
+    pct = build(daily, firsts, spy)
+    w = {k: x for k, x in SC.DEFAULT_WEIGHTS.items() if x}
+    OOS0, end = IS_END + timedelta(days=1), sess[-1]
+    show = lambda m: f"{m['total']*100:+7.1f}% S {m['sharpe']:5.2f} DD {m['dd']*100:6.1f}%"
+    for floor in (0.0, 0.01, 0.015):
+        rk = {d: sorted((s for s in p if p[s]["_range"] >= floor), key=lambda s: -sum(p[s][k] * x for k, x in w.items()))
+              for d, p in pct.items()}
+        pinned = stt.mean(sum(1 for s in sorted(p, key=lambda s: -sum(p[s][k] * x for k, x in w.items()))[:10] if p[s]["_range"] < max(floor, 0.01))
+                          for p in pct.values())
+        for name, kw in (("cash below 200d", {"trend": True}), ("half size below", {"trend": True, "weak": 0.5}), ("no filter", {})):
+            for keep in (15, 20, 25, 30):
+                r, tr, inv = simulate(rk, px, spy, sess, buffer=keep, stop=0.15, **kw)
+                print(f"REFINE min range {floor:.3f} {name:16s} keep {keep} IS {show(metr(r, FIRST, IS_END))} | OOS {show(metr(r, OOS0, end))} | "
+                      f"{len(tr)} tr, invested {inv:.0%}, pinned in top 10 {pinned:.1f}", flush=True)
 
 
 def main():
@@ -240,4 +262,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    refine() if "--refine" in sys.argv else main()
