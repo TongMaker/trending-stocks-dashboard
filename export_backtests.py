@@ -100,7 +100,7 @@ def small():
         g, _, _ = R.simulate(rk, px, spy, sess, n=n, cost=0, **kw)
         out.append(pack(key, name, short, days, [r[d] for d in days], [(d, p * CAPITAL) for d, p in acct["deals"]], acct["costs"] * CAPITAL,
                         math.prod(1 + g[d] for d in days) - 1, split, 252, is_live))
-    add("hold", "Live rule", "Live", is_live=True, **live)
+    add("hold", "Live rule", "Keep 30", is_live=True, **live)
     add("nobest", f"Live rule without {best}", f"No {best}", rk={d: [s for s in r if s != best] for d, r in ranks.items()}, **live)
     add("cash", "Cash in weak markets", "Cash", **{**live, "weak": 0.0})
     add("nostop", "No stop", "No stop", **{**live, "stop": None})
@@ -129,7 +129,7 @@ def crypto():
     dayix = np.arange(D * per) // per
     sig = {s: ((y := x if rule["tf"] == 5 else R.tenmin(x)), *R.signals(y, rule["tf"])) for s, x in data.items()}
     out = []
-    for key, m, name, short in (("range8", rule["method"], "Live rule (80% range breakout)", "Live"), ("range5", "range breakout 0.5", "50% range breakout", "Range 50"),
+    for key, m, name, short in (("range8", rule["method"], "Live rule (80% range breakout)", "Range 80"), ("range5", "range breakout 0.5", "50% range breakout", "Range 50"),
                                 ("brk", "breakout 24h", "24-hour breakout", "Breakout"), ("ema", "EMA 6h/24h", "Average cross 6h / 24h", "Averages"),
                                 ("dip", "dip 12h 3.0sd", "Buy the dip", "Dip"), ("mom", "24h momentum", "24-hour momentum", "Momentum")):
         tr = []
