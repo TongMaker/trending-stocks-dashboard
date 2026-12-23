@@ -9,8 +9,10 @@ import json
 import math
 import statistics as stt
 import sys
+import time
 from datetime import date, datetime, timedelta, timezone
 
+import alpaca_api as A
 from backtest import monthly
 
 CAPITAL = 100_000.0
@@ -62,6 +64,17 @@ def small():
     import research_smallswing as R
     import small_caps as SC
     import small_swing as B
+    real = A.bars
+
+    def patient(*args, **kw):                                  # a skipped chunk would silently change the test
+        for wait in (20, 40, 60, None):
+            try:
+                return real(*args, **kw)
+            except A.AlpacaError as e:
+                if e.status != 429 or wait is None:
+                    sys.exit(f"bars unavailable: {e}")
+                time.sleep(wait)
+    A.bars = patient
     daily, firsts, spy, _ = R.load()
     sess = [b["d"] for b in spy]
     px = {s: ([b["d"] for b in v], v, {b["d"]: b for b in v}) for s, v in daily.items()}

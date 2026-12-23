@@ -53,7 +53,7 @@ def load():
                 x[i] = r["o"], r["h"], r["l"], r["c"], r.get("v") or 0
         return x
     known = [s for s in syms if s in half]
-    with ThreadPoolExecutor(5) as ex:
+    with ThreadPoolExecutor(2) as ex:
         got = dict(zip(known, ex.map(fetch, known)))
     for s, x in got.items():
         have = ~np.isnan(x[:, 3])

@@ -181,6 +181,11 @@ def collect():
         if os.path.exists(fname):
             with open(fname) as fh:
                 payload[key] = json.load(fh)
+    for key in ("bt_small", "bt_crypto"):                 # one-off test histories (export_backtests.py), committed
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", key + ".json")
+        if os.path.exists(path):
+            with open(path) as fh:
+                payload[key] = json.load(fh)
     payload["curves"] = gain_curves(payload)
     return payload
 

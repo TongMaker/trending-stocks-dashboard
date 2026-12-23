@@ -9,13 +9,13 @@
   --bg:#0a0d13;--panel:#11161f;--panel2:#161c27;--line:#222a38;--grid:#1c2330;
   --txt:#e7eaf0;--mut:#8b94a7;--faint:#5c6578;--acc:#338ced;
   --up:#36d07f;--down:#ff6b6b;--tip:#0d1118;--shadow:0 8px 30px rgba(0,0,0,.45);
-  --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;color-scheme:dark;
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#a277f2;color-scheme:dark;
 }
 [data-theme=light]{
   --bg:#f4f6f9;--panel:#ffffff;--panel2:#f8f9fb;--line:#e2e6ec;--grid:#eef1f5;
   --txt:#191c22;--mut:#5d6574;--faint:#9aa2b0;--acc:#257de0;
   --up:#0b7d2a;--down:#c62828;--tip:#ffffff;--shadow:0 8px 30px rgba(20,30,50,.15);
-  --s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;color-scheme:light;
+  --s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#7a45d6;color-scheme:light;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--txt)}
@@ -361,10 +361,46 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     </div></details>
     </div>
     <div id="s-small" hidden>
-      <section class="panel" style="margin-bottom:14px"><div class="ph"><h2>Small companies · backtest after costs</h2></div><div class="tscroll" id="smres"></div><div class="note" id="smresn"></div></section>
+    <section class="panel" style="margin-bottom:14px">
+      <div class="ph"><h2>Small-company rules · after all costs</h2><span class="r" id="smwin"></span></div>
+      <div class="chart" id="smchart"></div><div class="legend" id="smlegend"></div>
+    </section>
+    <section class="panel" style="margin-bottom:14px">
+      <div class="ph"><h2>Did it hold up in months it was not tuned on?</h2><span class="r" id="smwfwin"></span></div>
+      <div class="tscroll"><table class="mtbl num" id="smwf"></table></div><div class="note" id="smwfnote"></div>
+    </section>
+    <details class="more"><summary>Full numbers, monthly returns, costs and rules</summary><div class="in">
+      <section class="grid2 w">
+        <div class="panel"><div class="ph"><h2>Performance after costs</h2><span class="r">bold = best</span></div><div class="tscroll"><table class="mtbl num" id="smm"></table></div><div class="note" id="smnote"></div></div>
+        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="smcost"></div>
+          <div class="ph"><h2>Monthly net returns</h2></div><div class="tscroll"><table class="heat mheat num" id="smmonth"></table></div></div>
+      </section>
+      <section class="grid2">
+        <div class="panel"><div class="ph"><h2>Methods</h2></div><ul class="mlist" id="smmlist"></ul></div>
+        <div class="panel"><div class="ph"><h2>Cost model and test design</h2></div><ul class="mlist" id="smcostlist"></ul></div>
+      </section>
+    </div></details>
     </div>
     <div id="s-crypto" hidden>
-      <section class="panel" style="margin-bottom:14px"><div class="ph"><h2>Crypto · backtest after fees</h2></div><div class="tscroll" id="crres"></div><div class="note" id="crresn"></div></section>
+    <section class="panel" style="margin-bottom:14px">
+      <div class="ph"><h2>Crypto rules on 10-minute bars · after all fees</h2><span class="r" id="crwin"></span></div>
+      <div class="chart" id="crchart"></div><div class="legend" id="crlegend"></div>
+    </section>
+    <section class="panel" style="margin-bottom:14px">
+      <div class="ph"><h2>Did it hold up in months it was not tuned on?</h2><span class="r" id="crwfwin"></span></div>
+      <div class="tscroll"><table class="mtbl num" id="crwf"></table></div><div class="note" id="crwfnote"></div>
+    </section>
+    <details class="more"><summary>Full numbers, monthly returns, costs and rules</summary><div class="in">
+      <section class="grid2 w">
+        <div class="panel"><div class="ph"><h2>Performance after costs</h2><span class="r">bold = best</span></div><div class="tscroll"><table class="mtbl num" id="crm"></table></div><div class="note" id="crnote"></div></div>
+        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="crcost"></div>
+          <div class="ph"><h2>Monthly net returns</h2></div><div class="tscroll"><table class="heat mheat num" id="crmonth"></table></div></div>
+      </section>
+      <section class="grid2">
+        <div class="panel"><div class="ph"><h2>Methods</h2></div><ul class="mlist" id="crmlist"></ul></div>
+        <div class="panel"><div class="ph"><h2>Cost model and test design</h2></div><ul class="mlist" id="crcostlist"></ul></div>
+      </section>
+    </div></details>
     </div>
     <div id="s-daily" hidden>
     <section class="panel" style="margin-bottom:14px">
@@ -1202,18 +1238,46 @@ function renderWatch(sel){
 /* ---- Strategies tab */
 function renderStrat(){
   ["intraday","small","daily","options","crypto"].forEach(k=>$("s-"+k).hidden=st.r!==k);seg("sseg",["intraday","small","daily","options","crypto"].map(k=>[k,BNAME[k]]),st.r,k=>st.r=k);
-  if(st.r==="intraday")renderBT(DATA.backtest,"bt");else if(st.r==="daily")renderBT(DATA.backtest&&DATA.backtest.swing,"sw");else if(st.r==="options")renderOptions();else if(st.r==="crypto")renderCryptoTest();else{
-    const R=(DATA.small_caps||{}).research;if(!R){$("smres").replaceChildren(el("div",{class:"empty",text:"Not available yet."}));return;}
-    $("smres").replaceChildren(table([{h:"",l:1,f:r=>r[0]},{h:R.is+" (used to choose)",f:r=>f1p(r[1]),cls:r=>r[1]==null?"":cls(r[1])},{h:R.oos,f:r=>f1p(r[2]),cls:r=>r[2]==null?"":cls(r[2])}],
-      [["Holding rule (live)",R.bot_is,R.bot_oos],...(R.ex_best_oos!=null?[[`Same rule without its best stock (${R.best})`,R.ex_best_is,R.ex_best_oos]]:[]),["SPY buy and hold",R.spy_is,R.spy_oos],["All newer companies",R.all_is,R.all_oos]],""));
-    $("smresn").textContent=`Worst drop of the rule: ${f1p(R.dd_is)} and ${f1p(R.dd_oos)}. Similar rules made ${f1p(R.low_oos)} to ${f1p(R.high_oos)} in the second period, and most delisted companies are missing from the data. No proven edge over SPY. The 5-minute part was tested on 206 days: none of its 20 methods made money in both test periods.`;
-  }
+  if(st.r==="intraday")renderBT(DATA.backtest,"bt");else if(st.r==="daily")renderBT(DATA.backtest&&DATA.backtest.swing,"sw");else if(st.r==="options")renderOptions();else if(st.r==="crypto")renderBT(withTexts(DATA.bt_crypto,CRYPTO_TXT),"cr");else renderBT(withTexts(DATA.bt_small,SMALL_TXT),"sm");
 }
-function renderCryptoTest(){
-  const q=(DATA.crypto_bot||{}).research||{},f=v=>v==null?"—":f1p(v),c=i=>r=>r[i]==null?"":cls(r[i]);
-  if(!q.rows){$("crres").replaceChildren(el("div",{class:"empty",text:"Not available yet."}));$("crresn").textContent="";return;}
-  $("crres").replaceChildren(table([{h:"",l:1,f:r=>r[0]},{h:q.is+" (used to choose)",f:r=>f(r[1]),cls:c(1)},{h:q.oos,f:r=>f(r[2]),cls:c(2)}],q.rows,""));
-  $("crresn").textContent=q.note||"";
+/* small companies and crypto: tested once on their full history (data/bt_*.json), shown in the same layout */
+const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.window.start} → ${T.window.end} · daily bars`,
+  note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.3% cost on each buy and each sell (All newer companies and SPY: no costs).`,
+  after:"The live rule was chosen on the first period. One stock made nearly all of its later gain: the line without it shows the result without that luck. No proven edge over SPY.",
+  info:{hold:"<b>Live rule</b> — buys the 10 best-ranked small companies, keeps each while it stays in the top 30, sells 15% below the buying price. Buys at half size while SPY is below its 200-day average.",
+    nobest:"<b>Live rule without its best stock</b> — the same rule, with its biggest later winner taken off the list.",
+    cash:"<b>Cash in weak markets</b> — the live rule, but it holds only cash while SPY is below its 200-day average.",
+    nostop:"<b>No stop</b> — the live rule without the 15% stop.",tight:"<b>Keep only the top 10</b> — sells a stock as soon as it leaves the top 10.",
+    monthly:"<b>Re-rank once a month</b> — changes the list every 21 trading days instead of daily.",all:"<b>All newer companies</b> — every company on the list in equal amounts, as a yardstick.",
+    spy:"<b>SPY buy & hold</b> — the benchmark."},
+  items:["<b>Fills</b> — ranked at the day's close, traded at the next day's opening price. Stops are checked against the day's low and filled at the stop, or at the open if the price gaps below it.",
+    "<b>Costs</b> — 0.3% of the amount on every buy and every sell.",
+    "<b>Universe</b> — newer companies only, re-ranked every day with data known that day.",
+    "<b>Limits</b> — most delisted companies are missing from the data, which flatters every rule here except SPY.",
+    "<b>5-minute part of the bot</b> — tested separately on 206 days (Mar – Dec 2026): none of its 20 methods made money in both test periods. The three live ones made +3.4%, +0.1% and −0.6% while being chosen, then −0.8%, −0.3% and −0.2%."]});
+const CRYPTO_TXT=T=>({simple:true,win:`${T.window.sessions} days · ${T.window.start} → ${T.window.end} · 5 most traded coins`,
+  note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.15% fee per buy, 0.25% per sale plus each coin's price gap.`,
+  after:"None of the 792 versions tested made money after fees in either period. The live rule had the smallest loss among the best-ranked ones and runs as a small experiment.",
+  info:{range8:"<b>80% range breakout (live)</b> — buys when a coin rises above the day's opening price by 80% of yesterday's high-to-low range; sells at the end of the day (UTC).",
+    range5:"<b>50% range breakout</b> — the same with half of yesterday's range: more trades, more fees.",brk:"<b>24-hour breakout</b> — buys a new 24-hour high, sells at a new 12-hour low.",
+    ema:"<b>Average cross</b> — buys when the 6-hour average price rises above the 24-hour average, sells when it falls below.",
+    dip:"<b>Buy the dip</b> — buys an unusually deep fall below the 12-hour average, sells back at the average.",
+    mom:"<b>24-hour momentum</b> — buys when a coin is up more than 3% in 24 hours, sells when that gain is gone.",btc:"<b>Holding Bitcoin</b> — the benchmark."},
+  items:["<b>Fills</b> — signals on completed 10-minute bars. The buy order waits at the signal price for one bar and only counts if the price trades below it.",
+    "<b>Filter</b> — only coins above their 20-day average. Every position has a stop and lasts at most 24 hours.",
+    "<b>Fees</b> — Alpaca's rates at this volume: 0.15% for the resting buy, 0.25% for the sale.",
+    "<b>Coins</b> — the 5 most traded on Alpaca over 30 days, re-ranked daily. Buys only: no bets on falling prices.",
+    "<b>Limits</b> — each coin's price gap was measured once, on Dec 23 2026, and used for the whole test."]});
+const withTexts=(T,f)=>T&&T.strategies?{...T,universe:T.universe||[],texts:f(T)}:null;
+function renderPeriods(T,P,S){
+  const sp=T.split,m=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+  $(P+"wfwin").textContent=`chosen on ${m(sp.is[0])} – ${m(sp.is[1])} · tested on ${m(sp.oos[0])} – ${m(sp.oos[1])}`;
+  const B=S[S.length-1],bench=B.split.oos.base.total_return,c=(v,b)=>el("td",{class:(v==null?"":cls(v))+(b?" win":""),text:v==null?"—":pct(v*100)});
+  $(P+"wf").replaceChildren(el("thead",{},el("tr",{},...["Rule","While choosing","Worst drop","Later months","Worst drop","Later trades"].map(h=>el("th",{text:h})))),
+    el("tbody",{},...S.map(s=>{const a=s.split.is.base,b=s.split.oos.base,i=T.strategies.indexOf(s),name=el("td",{},el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:${seriesColor(i,s.key)}`}),document.createTextNode(s.name));
+      if(s.live)name.append(el("span",{class:"live",text:"LIVE"}));
+      return el("tr",{},name,c(a.total_return),c(a.max_drawdown),c(b.total_return,b.total_return>bench),c(b.max_drawdown),el("td",{text:b.trades?String(b.trades):"—"}));})));
+  $(P+"wfnote").textContent=`Bold = did better than ${B.name} in the later months. ${T.texts.after}`;
 }
 function seg(id,items,on,set){$(id).replaceChildren(...items.map(([k,l])=>el("button",{"aria-pressed":String(k===on),text:l,onclick:()=>{set(k);update();}})));}
 function renderTradeBadge(){const A=(DATA.bot||{}).account||{};$("trbadge").textContent=A.day_pl!=null?susd(A.day_pl)+" today":"—";}
@@ -1230,15 +1294,17 @@ const METHOD_INFO={
   rotation:"<b>ETF momentum rotation</b> — each week hold the strongest index/sector/Treasury/gold ETFs by 3-month return, only those with a positive return; otherwise cash.",
   picks:"<b>Swing picks momentum</b> — hold the top 10 of the Swing picks list (1- and 3-month momentum, strength vs SPY, trend, volume) equal-weight, rebalanced weekly; sell when a stock falls below rank 15.",
   tom:"<b>Turn of the month</b> — buy SPY at the open of the month's last trading day, sell at the open of the 4th trading day of the next month. ~12 trades a year."};
-function seriesColor(i,key){return key==="spy"?css("--faint"):css("--s"+(i+1));}
+const isBench=k=>k==="spy"||k==="btc";
+function seriesColor(i,key){return isBench(key)?css("--faint"):css("--s"+(i+1));}
 function renderBT(T,P){
   if(!T||!T.strategies){$(P+"chart").replaceChildren(el("div",{class:"empty",text:"Backtest not available yet — it runs once a day with the workflow."}));["m","cost","month","mlist","costlist","wf"].forEach(id=>$(P+id).replaceChildren());return;}
   const W=T.window||{};$(P+"win").textContent=`${W.sessions||"?"} sessions · ${W.start||""} → ${W.end||""} · ${T.universe.length} stocks · ${T.timeframe||"5Min"} ${T.feed||""}`;
+  const X=T.texts||{};if(X.win)$(P+"win").textContent=X.win;
   const S=T.strategies, leg=$(P+"legend"); leg.replaceChildren();
   const lines=S.map((s,i)=>{const color=seriesColor(i,s.key),pts=s.curve.d.map((d,j)=>({k:d,x:Date.parse(d+"T12:00:00Z"),y:(s.curve.e[j]/T.capital-1)*100}));
-    const lab=el("span",{},el("i",{style:s.key==="spy"?`background:repeating-linear-gradient(90deg,${color} 0 5px,transparent 5px 8px)`:`background:${color}`}),document.createTextNode(`${s.name.split(" · ").pop()}  ${pct(s.metrics.total_return*100)}`));
+    const lab=el("span",{},el("i",{style:isBench(s.key)?`background:repeating-linear-gradient(90deg,${color} 0 5px,transparent 5px 8px)`:`background:${color}`}),document.createTextNode(`${s.name.split(" · ").pop()}  ${pct(s.metrics.total_return*100)}`));
     if(s.live) lab.append(el("span",{class:"live",text:"LIVE"}));leg.append(lab);
-    return {sym:s.key==="spy"?"SPY":s.name.split(" · ")[0],pts,color,dash:s.key==="spy",byKey:new Map(pts.map(p=>[p.k,p])),
+    return {sym:s.key==="spy"?"SPY":s.short||s.name.split(" · ")[0],pts,color,dash:isBench(s.key),byKey:new Map(pts.map(p=>[p.k,p])),
       xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{weekday:"short",month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}:{month:"short",year:"2-digit",timeZone:"UTC"})};});
   const oos=(T.split||{}).oos;
   if(lines.some(l=>l.pts.length>1)) lineChart($(P+"chart"),{lines,height:300,baseline:0,marker:oos?{k:oos[0],label:"out-of-sample →"}:null,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"%",ariaLabel:"Backtest net equity of all methods",
@@ -1251,13 +1317,14 @@ function renderBT(T,P){
     ["Max drawdown",m=>m.max_drawdown,v=>pct(v*100),"max"],["Sharpe (ann.)",m=>m.sharpe,v=>v.toFixed(2),"max"],
     ["Trades",m=>m.trades,v=>v.toLocaleString(),""],["Win rate",m=>m.win_rate,v=>Math.round(v*100)+"%",""],["Profit factor",m=>m.profit_factor,v=>v.toFixed(2),"max"],
     ["Avg trade (net)",m=>m.avg_trade,v=>susd(v,2),"max"],["Avg R (net)",m=>m.avg_r,v=>(v>=0?"+":"−")+Math.abs(v).toFixed(2)+"R",""]];
-  const head=el("tr",{},el("th",{text:"Metric"}),...S.map((s,i)=>{const th=el("th",{});th.append(el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;background:${seriesColor(i,s.key)}`}),document.createTextNode(s.key.toUpperCase()));if(s.live)th.append(el("span",{class:"live",text:"LIVE"}));return th;}));
-  const body=R.map(([lab,get,fmt,mode])=>{const vals=S.map(s=>get(s.metrics,s)),ok=vals.map((v,i)=>v!=null&&S[i].key!=="spy");let best=-1;
+  const head=el("tr",{},el("th",{text:"Metric"}),...S.map((s,i)=>{const th=el("th",{});th.append(el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;background:${seriesColor(i,s.key)}`}),document.createTextNode(s.short||s.key.toUpperCase()));if(s.live)th.append(el("span",{class:"live",text:"LIVE"}));return th;}));
+  const body=R.filter(([,get])=>S.some(s=>get(s.metrics,s)!=null)).map(([lab,get,fmt,mode])=>{const vals=S.map(s=>get(s.metrics,s)),ok=vals.map((v,i)=>v!=null&&!isBench(S[i].key));let best=-1;
     if(mode==="max"){let bv=-Infinity;vals.forEach((v,i)=>{if(ok[i]&&v>bv){bv=v;best=i;}});}
     return el("tr",{},el("td",{text:lab}),...vals.map((v,i)=>el("td",{class:i===best?"win":"",text:v==null?"—":fmt(v)})));});
   $(P+"m").replaceChildren(el("thead",{},head),el("tbody",{},...body));
   const C=T.costs||{};
   $(P+"note").textContent=`$${compact.format(T.capital)} per method · each method runs independently · costs per fill: ${C.slippage_bps} bps slippage + ${C.half_spread_bps} bps half-spread on market/stop fills, SEC $${C.sec_fee_per_million}/M sold, FINRA TAF $${C.taf_per_share}/share (max $${C.taf_max}), commission $${C.commission_per_share}. Run ${agoTxt(T.as_of)}.`;
+  if(X.note)$(P+"note").textContent=X.note;
   // cost drag: one row per method
   const maxc=Math.max(...S.map(s=>s.metrics.cost_total),1);
   $(P+"cost").replaceChildren(...S.map((s,i)=>{const m=s.metrics;
@@ -1270,19 +1337,19 @@ function renderBT(T,P){
   // monthly heatmap
   const months=[...new Set(S.flatMap(s=>(s.monthly||[]).map(m=>m.m)))].sort();
   const mx=Math.max(...S.flatMap(s=>(s.monthly||[]).map(m=>Math.abs(m.r))),1e-9);
-  const mth=el("tr",{},el("th",{}),...months.map(m=>el("th",{text:new Date(m+"-15T12:00:00Z").toLocaleDateString("en-US",{month:"short",timeZone:"UTC"})})));
+  const mth=el("tr",{},el("th",{}),...months.map(m=>el("th",{text:new Date(m+"-15T12:00:00Z").toLocaleDateString("en-US",months.length>13?{month:"short",year:"2-digit",timeZone:"UTC"}:{month:"short",timeZone:"UTC"})})));
   const mrows=S.map(s=>{const by=Object.fromEntries((s.monthly||[]).map(m=>[m.m,m.r]));
-    return el("tr",{},el("td",{class:"l",text:s.key.toUpperCase()}),...months.map(m=>{const v=by[m];if(v==null)return el("td",{style:"cursor:default",text:""});
+    return el("tr",{},el("td",{class:"l",text:s.short||s.key.toUpperCase()}),...months.map(m=>{const v=by[m];if(v==null)return el("td",{style:"cursor:default",text:""});
       const a=Math.round(8+Math.min(1,Math.abs(v)/mx)*40);
-      return el("td",{style:`cursor:default;background:color-mix(in srgb,var(${v>=0?"--up":"--down"}) ${a}%,transparent)`,title:`${s.key.toUpperCase()} ${m}: ${pct(v*100)}`,text:(v>=0?"+":"−")+Math.abs(v*100).toFixed(1)});}));});
+      return el("td",{style:`cursor:default;background:color-mix(in srgb,var(${v>=0?"--up":"--down"}) ${a}%,transparent)`,title:`${s.short||s.key.toUpperCase()} ${m}: ${pct(v*100)}`,text:(v>=0?"+":"−")+Math.abs(v*100).toFixed(1)});}));});
   $(P+"month").replaceChildren(el("thead",{},mth),el("tbody",{},...mrows));
   // method list (static, trusted descriptions)
   $(P+"mlist").replaceChildren(...S.map((s,i)=>{const li=el("li",{});li.append(el("span",{class:"k",style:`background:${seriesColor(i,s.key)}`}));
-    const d=el("span",{});d.innerHTML=METHOD_INFO[s.key]||"";li.append(d);if(s.live)li.append(el("span",{class:"live",text:"LIVE"}));
+    const d=el("span",{});d.innerHTML=(X.info||METHOD_INFO)[s.key]||"";li.append(d);if(s.live)li.append(el("span",{class:"live",text:"LIVE"}));
     if(s.variant){li.append(el("br"),el("span",{class:"up",text:"Improved: "}),document.createTextNode(s.variant));}return li;}));
   renderWalkForward(T,P);
   const daily=T.timeframe==="1Day";
-  const items=[daily?`<b>Fills</b> — decisions at each day's close, executed at the next day's open; ATR stops checked against the day's low/high, filled at the stop or the worse opening gap.`:`<b>Fills</b> — decisions on completed 5-min bars, filled at the next bar's open; stops and targets checked against each bar's high/low, stop first if both are touched.`,
+  const items=X.items||[daily?`<b>Fills</b> — decisions at each day's close, executed at the next day's open; ATR stops checked against the day's low/high, filled at the stop or the worse opening gap.`:`<b>Fills</b> — decisions on completed 5-min bars, filled at the next bar's open; stops and targets checked against each bar's high/low, stop first if both are touched.`,
     `<b>Market & stop fills</b> pay ${C.slippage_bps} bps slippage + ${C.half_spread_bps} bps half-spread; target (limit) fills pay no slippage.`,
     `<b>Regulatory fees</b> on every sell: SEC Section 31 ($${C.sec_fee_per_million} per $1M) and FINRA TAF ($${C.taf_per_share}/share, max $${C.taf_max}). Alpaca commission: $${C.commission_per_share}.`,
     daily?`<b>Shorts</b> pay the same fill costs, SEC + FINRA fees when the short is opened, and a ${((C.borrow_rate||0)*100).toFixed(1)}%/year borrow fee while held.`:`<b>Risk</b> — 0.5% of equity at risk per trade, ≤20% per position, ≤4 positions, −2% daily stop; intraday methods are flat by 15:50 ET.`,
@@ -1294,6 +1361,7 @@ function renderBT(T,P){
 function renderWalkForward(T,P){
   const sp=T.split||{}, S=T.strategies.filter(s=>s.split);
   if(!sp.is||!S.length){$(P+"wf").replaceChildren();$(P+"wfnote").textContent="";return;}
+  if(T.texts&&T.texts.simple)return renderPeriods(T,P,S);
   $(P+"wfwin").textContent=`chosen on ${sp.is[0]} → ${sp.is[1]} · tested on ${sp.oos[0]} → ${sp.oos[1]}`;
   const head=el("tr",{},...["Method","In-sample: original","→ improved","Out-of-sample: original","→ improved","OOS trades","OOS profit factor"].map(h=>el("th",{text:h})));
   const cell=(v,bold)=>el("td",{class:(v==null?"":cls(v))+(bold?" win":""),text:v==null?"—":pct(v*100)});
