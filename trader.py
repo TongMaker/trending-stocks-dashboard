@@ -482,7 +482,7 @@ def main():
         out["positions"] = [{
             "sym": p["symbol"], "qty": f(p["qty"]), "entry": f(p["avg_entry_price"]), "price": f(p["current_price"]),
             "upl": f(p["unrealized_pl"]), "upl_pct": f(p["unrealized_plpc"], 0) * 100,
-            "stop": legs.get(p["symbol"], {}).get("stop"), "target": legs.get(p["symbol"], {}).get("target"),
+            "stop": legs.get(p["symbol"], {}).get("stop") or (open_entries.get(p["symbol"]) or {}).get("stop"), "target": legs.get(p["symbol"], {}).get("target"),
             "t0": (open_entries.get(p["symbol"]) or {}).get("t0"), "managed": p["symbol"] in open_entries,
             "owner": owner(p["symbol"], open_entries),
             "method": (open_entries.get(p["symbol"]) or {}).get("method"),
