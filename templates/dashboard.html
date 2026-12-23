@@ -278,12 +278,19 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   </div>
 
   <div id="v-small" role="tabpanel" aria-labelledby="tab-small" hidden>
-    <h3 class="sect" style="margin-top:2px">Small company market · newer listings on Alpaca <span class="mut" id="scsub" style="font-weight:500;font-size:13px"></span></h3>
+    <h3 class="sect" style="margin-top:2px">Small-company paper bot <span class="mut" id="sbsub" style="font-weight:500;font-size:13px"></span></h3>
+    <div class="bbar"><span class="chip"><span class="dot" id="sbdot"></span><span id="sbstat"></span></span><span id="sbinfo"></span></div>
+    <section class="kpis" id="sbkpis"></section>
+    <section class="grid2 w">
+      <div class="panel"><div class="ph"><h2>Open positions</h2></div><div class="tscroll" id="sbpos"></div></div>
+      <div class="panel"><div class="ph"><h2>Closed trades</h2><span class="mut" id="sbtn"></span></div><div class="tscroll" id="sbtrades"></div></div>
+    </section>
+    <h3 class="sect">Small company market · newer listings on Alpaca <span class="mut" id="scsub" style="font-weight:500;font-size:13px"></span></h3>
     <section class="kpis" id="sckpis"></section>
     <section class="panel" style="margin-bottom:16px">
       <div class="ph"><h2>What matters to you? Set each KPI's importance</h2><button class="tag" id="screset" style="cursor:pointer">reset</button></div>
       <div class="scw" id="scw"></div>
-      <div class="note">The ranking is a weighted average of each stock's percentile (0–100) on every KPI among all candidates. 0 = ignore, 3 = most important. Click a column to sort by one KPI.</div>
+      <div class="note" id="scwn">The ranking is a weighted average of each stock's percentile (0–100) on every KPI among all candidates. 0 = ignore, 3 = most important. Click a column to sort by one KPI.</div>
     </section>
     <section class="grid2 w">
       <div class="panel"><div class="ph"><h2>Ranked candidates</h2><span class="mut" id="sctn"></span></div><div class="tscroll" id="sctable"></div></div>
@@ -1010,19 +1017,43 @@ function bookCard(b,spot,B){
 }
 function oxSelect(key){st.ox=key;renderOptions();}
 /* ---- Small companies tab */
+function renderSmallBot(){
+  const B=DATA.small_bot;
+  if(!B){$("sbstat").textContent="Not run yet";$("sbkpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The small-company bot trades during US market hours; it has not reported yet."}));$("sbpos").replaceChildren();$("sbtrades").replaceChildren();return;}
+  const ST={active:["on","Active — trading"],halted:["warn","Halted (daily loss limit)"],disabled:["","Paused"],"market closed":["","Market closed — idle"],error:["err","Error"]};
+  const [dc,lab]=ST[B.status]||["",B.status||"?"];$("sbdot").className="dot "+dc;$("sbstat").textContent=lab;
+  $("sbsub").textContent=`· ${Math.round((B.alloc||0.1)*100)}% of the paper account · trades today's top 10 of the screen below with the intraday methods · long and short`;
+  $("sbinfo").textContent=`· ${(B.methods||[]).map(m=>m.key.toUpperCase()).join(" · ")} · universe: ${(B.universe||[]).join(" ")||"—"} · last run ${agoTxt(B.as_of)}`;
+  const S_=B.stats||{trades:0},P=(B.positions||[]).filter(p=>p.managed),upl=P.reduce((a,p)=>a+(p.upl||0),0);
+  const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
+  $("sbkpis").replaceChildren(
+    tile("Realized P&L",S_.trades?susd(S_.net_pnl):"$0",S_.trades?cls(S_.net_pnl):"",`${S_.trades||0} closed trades`),
+    tile("Win rate",S_.trades?Math.round(S_.win_rate*100)+"%":"—","",S_.trades?`${S_.wins} wins · ${S_.trades-S_.wins} losses`:"no closed trades yet"),
+    tile("Open positions",String(P.length),"",P.length?`unrealized ${susd(upl)}`:"flat",P.length?cls(upl):""),
+    tile("Per method",(B.methods||[]).filter(m=>(m.stats||{}).trades).length+" of "+(B.methods||[]).length,"",(B.methods||[]).map(m=>`${m.key} ${(m.stats||{}).trades?susd(m.stats.net_pnl):"$0"}`).join(" · ")));
+  $("sbpos").replaceChildren(table([{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Method",l:1,f:r=>(r.method||"").toUpperCase()+(r.side==="short"?" · short":""),cls:r=>r.side==="short"?"down":""},
+    {h:"Qty",f:r=>String(r.qty)},{h:"Entry",f:r=>money(r.entry)},{h:"Last",f:r=>money(r.price)},{h:"P&L",f:r=>susd(r.upl),cls:r=>cls(r.upl)}],P,"No open positions."));
+  const tr=B.trades||[];$("sbtn").textContent=tr.length?`last ${Math.min(tr.length,12)}`:"";
+  $("sbtrades").replaceChildren(table([{h:"Closed",l:1,f:r=>tET(r.t1)},{h:"Symbol",l:1,f:r=>el("span",{class:"sym",text:r.sym})},{h:"Method",l:1,f:r=>(r.method||"").toUpperCase()+(r.side==="short"?" · short":"")},
+    {h:"Entry",f:r=>money(r.entry)},{h:"Exit",f:r=>money(r.exit)},{h:"P&L",f:r=>susd(r.pnl),cls:r=>cls(r.pnl)},{h:"Exit",f:r=>el("span",{class:"tag",text:r.reason})}],tr.slice(0,12),"No closed trades yet."));
+}
 function scScore(r,W){let s=0,t=0;for(const[k,w]of Object.entries(W)){if(!w)continue;s+=w*((r.pct||{})[k]??50);t+=w;}return t?s/t:50;}
 function renderSmall(){
+  renderSmallBot();
   const D=DATA.small_caps;
   if(!D||!D.rows||!D.rows.length){$("sckpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The small-company screen runs once a day with the morning workflow; it has not reported yet."}));return;}
   if(!st.scw)st.scw={...D.default_weights};
   const W=st.scw, K=D.kpis, LBL=Object.fromEntries(K.map(k=>[k.key,k.label]));
   const U=D.universe||{};$("scsub").textContent=`· ${U.assets?.toLocaleString?.("en-US")||U.assets} stocks scanned · ${U.newer} listed in the last ${D.rules.new_years} years · ${U.candidates} pass price ≥ $${D.rules.min_price} and liquidity · ${agoTxt(D.as_of)}`;
-  $("scw").replaceChildren(...K.map(k=>el("div",{class:"k"},el("span",{text:k.label}),el("div",{class:"seg"},...[0,1,2,3].map(v=>el("button",{"aria-pressed":String((W[k.key]||0)===v),text:String(v),onclick:()=>{W[k.key]=v;renderSmall();}}))))));
+  $("scw").replaceChildren(...K.map(k=>el("div",{class:"k"},el("span",{text:k.label}),el("div",{class:"seg"},...[0,1,2,3].map(v=>el("button",{"aria-pressed":String(Math.round(W[k.key]||0)===v),text:String(v),onclick:()=>{W[k.key]=v;renderSmall();}}))))));
+  const f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%";
+  const RS=D.research;
+  if(RS)$("scwn").textContent=`Default weights come from research: each KPI's track record of predicting next month's return (${RS.snapshots} monthly snapshots). Picking the top 20 each month made ${f1(RS.top20_is)} in ${RS.is} (all candidates ${f1(RS.all_is)}, SPY ${f1(RS.spy_is)}) and ${f1(RS.top20_oos)} in the unseen ${RS.oos} (all candidates ${f1(RS.all_oos)}, SPY ${f1(RS.spy_oos)}), worst drop ${f1(RS.dd_oos)}. Calm prices, liquidity and being near the 52-week high mattered most; big daily swings and buying last month's losers hurt. Change any weight to re-rank; "reset" restores the research weights.`;
   const rows=D.rows.map(r=>({...r,live:scScore(r,W)}));
   const sk=st.scsort||"live";
   rows.sort((a,b)=>sk==="live"?b.live-a.live:((b.pct||{})[sk]??-1)-((a.pct||{})[sk]??-1));
   const sel=rows.find(r=>r.sym===st.scsel)||rows[0];
-  const f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%", big=v=>v==null?"—":v>=1e9?"$"+(v/1e9).toFixed(1)+"B":v>=1e6?"$"+(v/1e6).toFixed(0)+"M":"$"+(v/1e3).toFixed(0)+"K";
+  const big=v=>v==null?"—":v>=1e9?"$"+(v/1e9).toFixed(1)+"B":v>=1e6?"$"+(v/1e6).toFixed(0)+"M":"$"+(v/1e3).toFixed(0)+"K";
   const age=r=>{const y=(Date.now()-Date.parse(r.first))/31557600000;return y<1?Math.round(y*12)+" mo":y.toFixed(1)+" y";};
   const V=D.validation, top=rows.slice(0,10);
   const tile=(l,v,vc,sub)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num",text:sub}));

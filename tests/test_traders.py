@@ -243,3 +243,29 @@ def test_day_breakdown_adds_up_to_the_account_change():
     assert bd["intraday_realized"] == 5.75 and bd["intraday_open"] == -1.03 and bd["options_open"] == 41.0
     assert bd["other_open"] == 3.0 and abs(sum(bd.values()) - 50.0) < 1e-6
     assert T.owner("SPY270122P00726000", {}) == "options" and T.owner("SPY", {}) == "other"
+
+
+def test_small_company_bot_trades_the_screen_top_ten_with_its_own_tags():
+    os.chdir(tempfile.mkdtemp())
+    names = ["AAA", "BBB", "CCC", "DDD"]
+    raw = {s: intraday_rows(s, 40, seed=i, drift=0.0002 * (i - 1), vol=0.002) for i, s in enumerate(names)}
+    raw["SPY"] = intraday_rows("SPY", 40, seed=99)
+    with open("small_caps.json", "w") as fh:
+        json.dump({"rows": [{"sym": s} for s in ["CCC", "AAA"]]}, fh)
+    T = _load("trader", BOT_TAG="sc", BOT_OUT="small_bot.json", BOT_UNIVERSE="smallcaps", MIN_PRICE="2",
+              BOT_STRATEGY="vwt", INTRADAY_ALLOC="0.10")
+    b = Broker(raw5=raw)
+    spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
+    m = T.MS["vwt"]
+    m.spy = spy
+    end, sym = next((bb["end"], s) for s in ["CCC", "AAA"] for bb in S.add_indicators(S.to_bars(raw[s], 5))[-78 * 5:]
+                    if bb["end"].time() < S.dtime(14, 0) and m.decide(bb, s))
+    b.now = end.astimezone(timezone.utc) + timedelta(minutes=1)
+    with patched(b):
+        out = _tick(T, b, "small_bot.json")
+    assert out["universe"] == ["CCC", "AAA"] and "Small companies" in out["universe_source"]
+    assert any(a["kind"] == "entry" and a["sym"] == sym for a in out["actions"]), out["actions"]
+    assert all(o["client_order_id"].startswith("sc-") for o in b.orders if o.get("client_order_id"))
+    for k in ("BOT_TAG", "BOT_OUT", "BOT_UNIVERSE", "MIN_PRICE", "BOT_STRATEGY", "INTRADAY_ALLOC"):
+        os.environ.pop(k, None)
+    _load("trader")

@@ -140,7 +140,8 @@ finally:
     for _m, _n, _f in _saved:
         setattr(_m, _n, _f)
 payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
-           "small_caps": small,
+           "small_caps": small, "small_bot": {**bot, "strategy": "small", "universe": [r["sym"] for r in small["rows"][:10]],
+                                              "methods": [{"key": k, "stats": {"trades": 0}} for k in ("bbmr", "gapgo", "st", "v3", "ema")]},
            "source": "LOCAL PREVIEW · FAKE DATA", "stocks": stocks, "backtest": bt, "lists": lists, "picks": picks,
            "fundamentals": fund, "fundamentals_enabled": True}
 with open(out, "w", encoding="utf-8") as fh:

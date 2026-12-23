@@ -44,10 +44,15 @@ def ts(s: str) -> datetime:
     return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", s.replace("Z", "+00:00")))
 
 
-def run(script: str, *args: str, timeout: int = STEP_TIMEOUT) -> bool:
+SMALL_BOT = {"BOT_TAG": "sc", "BOT_OUT": "small_bot.json", "BOT_UNIVERSE": "smallcaps", "MIN_PRICE": "2",
+             "INTRADAY_ALLOC": os.environ.get("SMALL_ALLOC") or "0.10",
+             "BOT_STRATEGY": os.environ.get("SMALL_STRATEGY") or ""}      # small-company paper bot (trader.py again)
+
+
+def run(script: str, *args: str, timeout: int = STEP_TIMEOUT, env: dict | None = None) -> bool:
     t = time.time()
     try:
-        r = subprocess.run([sys.executable, script, *args], timeout=timeout)
+        r = subprocess.run([sys.executable, script, *args], timeout=timeout, env={**os.environ, **env} if env else None)
         ok = r.returncode == 0
     except subprocess.TimeoutExpired:
         ok = False
@@ -89,6 +94,7 @@ def dispatch_next() -> None:
 
 def cycle(publish: bool) -> None:
     run("trader.py")
+    run("trader.py", env=SMALL_BOT)
     run("swing_trader.py")
     run("options_trader.py")
     if publish:

@@ -14,6 +14,9 @@
   +21.3% (S 0.56, DD −17.5%; lost ~17% in Nov–Dec 2026) vs SPY +49.5%. Covered calls were best on real prices but
   need SPY shares (would collide with TOM). Dec 22: trend filter OFF (SPY 731.55 < 200-day 736.16) → no new opens;
   the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$102 unrealized.
+- **Small companies (tab + bot):** screen of Alpaca listings < 3 y scored by research weights (calm price 3, liquidity
+  2.3, near 52-w high 1.9, newness 1.5, 6-m momentum 1.2, skip-month momentum 1, trend 0.5); paper bot `sc-` trades
+  the top 10 with the 5 intraday methods, 10% (`SMALL_ALLOC`, `SMALL_STRATEGY`).
 - **Runner:** `live.py` keeps one Actions run alive around the clock (bots every 60 s, Space every ~2 min, sleeps
   overnight and hands over every 330 min); cron entries are only a backstop (cron missed every pre-open start).
 - **Dashboard:** Market (+ equal-weight basket of the selected list vs SPY) · Small companies (newer listings, KPI score you can re-weight) · Paper trading (account change reconciled per bot, chart ends at live equity, positions
@@ -55,6 +58,8 @@
 | 26 | Options tab rebuilt: per-book illustrated cards + strategy explorer (44 strategies, model + real-price results) | verified desktop + 390 px, no overflow; live data shows 3 books (2 active, 1 retired) |
 | 27 | Market tab: equal-weight basket chart of the selected list (10 stocks, 1/10 each at the period start, held) vs SPY, member contributions | SPY always fetched as the benchmark |
 | 28 | Small companies tab (`small_caps.py`): all Alpaca NYSE/Nasdaq/AMEX stocks listed < 3 y, price ≥ $2, liquid; 10 KPIs → percentiles → weighted score; user-set importance re-ranks live; look-back check (rank 3 months ago → return since) | Dec 22: 5,044 stocks → 861 listed < 3 y → 221 candidates; top NAVN, MBX, MOBI. Look-back (ranked Sep 23): top 20 −13.3% vs all −7.9%, bottom 20 −34.7%, SPY −5.1%; top beat median 35% → score avoids losers, does not pick winners (one window) |
+| 29 | Small-company score research (`research_smallcaps.py`, 43 monthly snapshots 2023-06 → 2026-12, top 20, 0.3%/side): KPI ICs + 9 variants; IC-weighted (fit IS) adopted | IS +66.3% (all +35.1%, SPY +46.4%), OOS +37.2% (all +10.8%, SPY +18.0%), DD −11%; winners = calm price, liquidity, near 52-w high, 6-m momentum; big swings and 1-month losers hurt; old default lagged IS |
+| 30 | Small-company paper bot: trader.py 2nd instance (`sc-` tags, 10%, top 10 of the screen, same 5 intraday methods) + panel in the Small companies tab | intraday methods untested on small caps (large-cap evidence: no edge) |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

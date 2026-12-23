@@ -26,7 +26,9 @@ from datetime import datetime, time as dtime, timedelta, timezone
 import alpaca_api as A
 import strategy as S
 
-TAG, XTAG = "mp3-", "mp3x-"
+BOT_TAG = (os.environ.get("BOT_TAG") or "mp3").strip()       # a second instance (small companies) uses "sc"
+TAG, XTAG = f"{BOT_TAG}-", f"{BOT_TAG}x-"
+OUT = os.environ.get("BOT_OUT") or "bot.json"
 DEFAULT = "bbmr,gapgo,st,v3,ema"   # top 5 after research.py --improve (Dec 22 2026); variants: strategy.LIVE_VARIANTS
 KEYS = [k.strip() for k in (os.environ.get("BOT_STRATEGY") or DEFAULT).lower().split(",") if k.strip() in S.METHODS
         and k.strip() != "v2"] or ["orb"]
@@ -165,6 +167,16 @@ def trade_stats(trips):
 
 # ---------------------------------------------------------------- market data
 def universe():
+    if (os.environ.get("BOT_UNIVERSE") or "").strip().lower() == "smallcaps":
+        try:                                        # small-company screen (small_caps.py): top 10 by the research score
+            with open("small_caps.json") as fh:
+                rows = json.load(fh).get("rows") or []
+            top = [r["sym"] for r in rows[:UNIVERSE_N]]
+            if top:
+                return top, "Small companies: top 10 by the research score (small_caps.py)"
+        except Exception as e:
+            act("error", f"small_caps.json unreadable: {e}")
+        return [], "small companies (screen not available yet)"
     if (os.environ.get("BOT_UNIVERSE") or "picks").strip().lower() == "picks" and os.path.exists("picks.json"):
         try:
             with open("picks.json") as fh:              # the day-trade picks (picks.py, previous close)
@@ -456,14 +468,14 @@ def main():
         out["activity"] = [{"t": o.get("filled_at") or o.get("submitted_at"), "sym": o["symbol"], "side": o["side"],
                             "qty": f(o.get("filled_qty")) or f(o.get("qty")), "price": f(o.get("filled_avg_price")),
                             "status": o["status"], "tag": (o.get("client_order_id") or "").split("-")[0]}
-                           for o in orders if (o.get("client_order_id") or "").startswith(("mp3-", "mp3x-"))][:25]
+                           for o in orders if (o.get("client_order_id") or "").startswith((TAG, XTAG))][:25]
     except Exception as e:
         traceback.print_exc()
         out["status"], out["error"] = "error", str(e)[:300]
     out["actions"] = ACTIONS
-    with open("bot.json", "w") as fh:
+    with open(OUT, "w") as fh:
         json.dump(out, fh, separators=(",", ":"))
-    print("bot status:", out.get("status"), "| actions:", len(ACTIONS))
+    print(f"bot status{'' if BOT_TAG == 'mp3' else ' (' + BOT_TAG + ')'}:", out.get("status"), "| actions:", len(ACTIONS))
 
 
 if __name__ == "__main__":

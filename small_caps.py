@@ -42,9 +42,18 @@ KPIS = [("mom3", "3-month momentum"), ("mom6", "6-month momentum"), ("rs", "Stre
         ("surge", "Volume surge"), ("new", "Newness"), ("small", "Small size"),
         ("rev", "1-month pullback"), ("momx", "6-month momentum, skip last month"), ("lowvol", "Calm price"),
         ("seasoned", "Listed longer")]
-DEFAULT_WEIGHTS = {"mom3": 2, "mom6": 1, "rs": 2, "trend": 2, "high": 1, "liq": 2, "range": 1, "surge": 1, "new": 1,
-                   "small": 1}
+# Default weights from research_smallcaps.py (Dec 23 2026): each KPI's in-sample information coefficient (rank
+# correlation with the next month's return, 2023-06 → 2025-06, 25 monthly snapshots), scaled so the largest = 3;
+# KPIs with no positive IC get 0. Top 20 monthly, 0.3%/side costs: in-sample +66.3% (all candidates +35.1%, SPY
+# +46.4%, max DD −11.6%); out-of-sample 2025-07 → 2026-12 +37.2% (all candidates +10.8%, SPY +18.0%, DD −10.8%),
+# beating the candidates in 61% of months. The previous default (momentum/range-heavy) lagged in-sample (−0.61%/mo).
+DEFAULT_WEIGHTS = {"lowvol": 3.0, "liq": 2.29, "high": 1.94, "new": 1.53, "mom6": 1.19, "momx": 0.95, "trend": 0.52,
+                   "mom3": 0, "rs": 0, "range": 0, "surge": 0, "small": 0, "rev": 0, "seasoned": 0}
+RESEARCH = {"date": "2026-12-23", "snapshots": 43, "is": "2023-06 → 2025-06", "oos": "2025-07 → 2026-12",
+            "top20_is": 0.663, "all_is": 0.351, "spy_is": 0.464, "top20_oos": 0.372, "all_oos": 0.108, "spy_oos": 0.180,
+            "beat_all_months_oos": 0.61, "dd_is": -0.116, "dd_oos": -0.108, "old_default_is": 0.109, "old_default_oos": 0.116}
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
+VERSION = 2          # bump when KPIs or weights change, to recompute today's cached screen
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 
 
@@ -234,11 +243,11 @@ def run():
         wk = [bars[i]["c"] for i in range(len(bars) - 1, -1, -5)][::-1][-53:]
         out_rows.append({k: (round(v, 5) if isinstance(v, float) else v) for k, v in r.items() if k != "small"}
                         | {"w": [round(x, 3) for x in wk], "w_end": bars[-1]["d"].isoformat()})
-    res = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "as_of_day": today.isoformat(),
+    res = {"version": VERSION, "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "as_of_day": today.isoformat(),
            "universe": {"assets": len(uni), "with_history": len(monthly), "newer": len(newer), "candidates": len(rows)},
            "rules": {"new_years": NEW_YEARS, "min_price": MIN_PRICE, "min_iex_dollar_volume": MIN_DV},
            "kpis": [{"key": k, "label": l} for k, l in KPIS], "default_weights": DEFAULT_WEIGHTS,
-           "rows": out_rows, "validation": val, "profiles": prof}
+           "rows": out_rows, "validation": val, "profiles": prof, "research": RESEARCH}
     print(f"small caps: {len(rows)} candidates, top {out_rows[0]['sym'] if out_rows else '-'} | validation "
           f"{json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in (val or {}).items() if k != 'top'})} | "
           f"{time.time()-t0:.0f}s", flush=True)
@@ -249,7 +258,7 @@ if __name__ == "__main__":
     res = None
     if "--if-stale" in sys.argv:
         p = previous()
-        if p.get("as_of_day") == datetime.now(timezone.utc).date().isoformat() and p.get("rows"):
+        if p.get("as_of_day") == datetime.now(timezone.utc).date().isoformat() and p.get("rows") and p.get("version") == VERSION:
             res = p
             print("reusing today's small caps from", p.get("as_of"))
     res = res or run()
