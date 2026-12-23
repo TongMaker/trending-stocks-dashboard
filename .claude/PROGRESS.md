@@ -1,6 +1,7 @@
 # Progress log
 
-## Current state (2026-12-23, 13:00 ET)
+## Current state (2026-12-23, 13:35 ET)
+- **Snapshot 13:33 ET:** equity $100,333 (+$226 today: options put +$219, small companies +$10, intraday −$3).
 - **Account (paper, ~$100k):** five bots (daily, intraday, small multi-day, small 5-minute, options), all stateless (they read back their own tagged orders); trading client is
   hard-wired to Alpaca's PAPER endpoint. Repo is **public** (free Actions minutes).
 - **Daily (70%, `SWING_STRATEGY=core`, since Dec 23):** SPY while it closed above its 200-day average, and always through
@@ -8,13 +9,14 @@
   0.7–5.8% a year. SPY is below its 200-day (Dec 22) → next buy is the turn, Dec 31 → Jan 7.
 - **Intraday (10% = 5 × 2%, `BOT_STRATEGY` default `bbmr,gapgo,st,v3,ema`, variants in `strategy.LIVE_VARIANTS`):**
   trending stocks (Day-trade picks top 10), long/short, brackets. All 5 positive in-sample, ~−2% OOS: no proven edge
-  on 5-min IEX data (40+ variants, 20 methods, ML filter tried). First live day Dec 22: 5 closed, +$5.75.
+  on 5-min IEX data (40+ variants, 20 methods, ML filter tried). Live since Dec 22: 10 closed, 3 won, +$0.95 in total; six open,
+  each with its stop.
 - **Options (`OPT_STRATEGY` default `bps_20d_7+trend:0.25`; put book retired Dec 23, row 33):** weekly bull put spread
   (several contracts), only while SPY > 200-day average; shared
   collateral check; retired books managed only. Real-price replay 2024-02 → 2026-12: +10.9% (S 0.73, DD −5.9%) and
   +21.3% (S 0.56, DD −17.5%; lost ~17% in Nov–Dec 2026) vs SPY +49.5%. Covered calls were best on real prices but
-  need SPY shares (would collide with TOM). Dec 22: trend filter OFF (SPY 731.55 < 200-day 736.16) → no new opens;
-  the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$102 unrealized.
+  need SPY shares (would collide with TOM). Trend filter OFF (last close SPY 728.62 < 200-day 736.41) → no new opens;
+  the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$307 unrealized.
 - **Small companies (Market tab):** screen of Alpaca listings < 3 y, ranked once a day on completed bars; weights refit on clean
   data (calm price 3, near high 2.55, newness 2.44, liquidity 2.42, mom6 2.19, momx 1.91, trend 0.92); names under 1%
   daily range (buyout targets) are left out.
@@ -24,14 +26,16 @@
     sells what it holds). First trades Dec 23 12:18 ET: MBGL HNGE CHYM MMED CON SUNB VYLR TRAX MFP MICC, ~$4,700, all
     ten stops confirmed; held over Christmas (gap risk).
   - 5-minute, `trader.py` with the `SMALL_BOT` env (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): ldm/orb/drive on the ten
-    best names the first book does not hold, flat before the close. No tested edge; no trades as of 13:00 ET Dec 23.
+    best names the first book does not hold, flat before the close. No tested edge; no trades as of 13:33 ET Dec 23.
   - Evidence after costs, IS / OOS: +72.5% / +133.9% (SPY +47.7% / +17.9%), but +14.0% OOS without SNDK. **No proven
     edge over SPY.**
 - **Runner:** `live.py` keeps one Actions run alive around the clock (bots every 60 s, Space every ~2 min, sleeps
   overnight and hands over every 330 min); cron entries are only a backstop (cron missed every pre-open start).
-- **Dashboard:** Market (+ equal-weight basket of the selected list vs SPY) · Small companies (newer listings, KPI score you can re-weight) · Paper trading bot (account change reconciled per bot, chart ends at live equity, positions
-  labelled by owning bot) · Small company paper bot (both books, what each scan decided, positions, trades) · Options (live book cards: leg diagram, steps, payoff, gauges; explorer for all 44
-  strategies with model + real results; risk/return map; per-trade bars).
+- **Dashboard (row 39):** three tabs. **Market** (trending | small companies; equal-weight basket, KPI ranking with
+  adjustable weights) · **Trading** (all bots on one layout, bot cards as the filter: rules + test result, 4 numbers,
+  gain chart, gain and stop distance per position, one open and one closed table; option diagrams under Options) ·
+  **Strategies** (backtests per bot, option explorer). Detail sits in `<details class="more">`. To add a bot: one `mk(…)`
+  entry in `allBots()` plus `BNAME` and `botHow`, and a curve in `fetch_data.gain_curves`.
 - **Open items:** earnings-gap test needs exact SEC EDGAR dates — repository variable `SEC_USER_AGENT`
   ("Name contact@email"); paper fills omit regulatory fees/slippage (backtests include them); real-time option data
   needs an OPRA agreement (historical bars only); 1-min SIP data ($99/mo) for a fair intraday test; options and TOM
