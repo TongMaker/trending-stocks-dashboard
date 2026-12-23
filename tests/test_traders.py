@@ -243,6 +243,11 @@ def test_day_breakdown_adds_up_to_the_account_change():
     assert bd["intraday_realized"] == 5.75 and bd["intraday_open"] == -1.03 and bd["options_open"] == 41.0
     assert bd["other_open"] == 3.0 and abs(sum(bd.values()) - 50.0) < 1e-6
     assert T.owner("SPY270122P00726000", {}) == "options" and T.owner("SPY", {}) == "other"
+    # no small-bot report yet (first minute after a restart): the entry order's tag decides
+    tagged = [{"symbol": "ZZA", "filled_qty": "0", "client_order_id": "sw-core-1"},
+              {"symbol": "ZZA", "filled_qty": "5", "client_order_id": "ss-ZZA-1"},
+              {"symbol": "SPY", "filled_qty": "9", "client_order_id": "sw-core-2"}]
+    assert T.owner("ZZA", {}, tagged) == "small" and T.owner("SPY", {}, tagged) == "other"
 
 
 def test_small_company_bot_trades_the_screen_top_ten_with_its_own_tags():

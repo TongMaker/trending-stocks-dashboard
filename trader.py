@@ -391,19 +391,23 @@ def last_flatten(clock):
     return dtime(15, 55)
 
 
-def owner(sym, open_entries):
+def owner(sym, open_entries, orders=()):
     """Which bot a position belongs to: this intraday bot (tagged entry), the options bot (OCC option symbol) or
     another (the daily bot's SPY, or manual)."""
     if sym in open_entries:
         return "intraday"
     if any(x["sym"] == sym for n in SMALL_FILES for x in small_report(n).get("positions") or [] if x.get("managed")):
         return "small"
+    tag = next((o["client_order_id"] for o in orders if o.get("symbol") == sym and f(o.get("filled_qty"), 0) > 0
+                and re.match(r"(ss|sc|sw|mp3|op)-", o.get("client_order_id") or "")), "")      # newest entry order
+    if tag.startswith(("ss-", "sc-")):       # right after a restart the small bots have not reported yet
+        return "small"
     if re.fullmatch(r"[A-Z]{1,6}\d{6}[CP]\d{8}", sym or ""):
         return "options"
     return "other"
 
 
-def day_breakdown(day_pl, trips, positions, open_entries):
+def day_breakdown(day_pl, trips, positions, open_entries, orders=()):
     """Today's account change split by source: intraday realized (closed today) + today's unrealized change per
     owner (Alpaca's unrealized_intraday_pl) + the rest (other bots' closed trades, fees, rounding)."""
     if day_pl is None:
@@ -415,7 +419,7 @@ def day_breakdown(day_pl, trips, positions, open_entries):
                                    if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today)}
     for p in positions:
         upl = f(p.get("unrealized_intraday_pl"), f(p.get("unrealized_pl"), 0.0))
-        parts[owner(p["symbol"], open_entries) + "_open"] += upl
+        parts[owner(p["symbol"], open_entries, orders) + "_open"] += upl
     parts["rest"] = day_pl - sum(parts.values())
     return {k: round(v, 2) for k, v in parts.items()}
 
@@ -484,7 +488,7 @@ def main():
             "upl": f(p["unrealized_pl"]), "upl_pct": f(p["unrealized_plpc"], 0) * 100,
             "stop": legs.get(p["symbol"], {}).get("stop") or (open_entries.get(p["symbol"]) or {}).get("stop"), "target": legs.get(p["symbol"], {}).get("target"),
             "t0": (open_entries.get(p["symbol"]) or {}).get("t0"), "managed": p["symbol"] in open_entries,
-            "owner": owner(p["symbol"], open_entries),
+            "owner": owner(p["symbol"], open_entries, orders),
             "method": (open_entries.get(p["symbol"]) or {}).get("method"),
             "side": "short" if f(p["qty"], 0) < 0 or p.get("side") == "short" else "long"}
             for p in positions]
@@ -492,7 +496,7 @@ def main():
         out["account"] = {"equity": eq, "last_equity": last_eq, "cash": f(account["cash"]),
                           "buying_power": f(account.get("buying_power")), "day_pl": eq - last_eq if last_eq else None,
                           "day_pl_pct": (eq / last_eq - 1) * 100 if last_eq else None,
-                          "breakdown": day_breakdown(eq - last_eq if last_eq else None, trips, positions, open_entries)}
+                          "breakdown": day_breakdown(eq - last_eq if last_eq else None, trips, positions, open_entries, orders)}
         out["trades"] = trips[:60]
         out["stats"] = trade_stats(trips)
         for m in out["methods"]:
