@@ -1,6 +1,7 @@
 """Build a local preview of the dashboard from synthetic data (no network, no keys) for UI work.
 
-  python -I tools/preview.py [out.html]      # default: /tmp/dashboard_preview.html
+  python -I tools/preview.py [out.html] [--reuse]   # default: /tmp/dashboard_preview.html; --reuse skips the slow fake
+                                                    # backtests and takes them from the last run (page work only)
 Market tab + both backtest sections are filled with clearly fake data ("TEST" symbols). Bot panels show their
 "not run yet" state. Open the file in a browser, or screenshot it with Playwright.
 """
@@ -18,7 +19,10 @@ import backtest as BT  # noqa: E402
 import strategy as S  # noqa: E402
 from render import render_html  # noqa: E402
 
-out = sys.argv[1] if len(sys.argv) > 1 else "/tmp/dashboard_preview.html"
+REUSE = "--reuse" in sys.argv
+args = [a for a in sys.argv[1:] if a != "--reuse"]
+out = args[0] if args else "/tmp/dashboard_preview.html"
+CACHE = out + ".bt.json"
 END = date(2026, 12, 18)
 CAL = sessions(END - timedelta(days=720), END)
 
@@ -32,8 +36,14 @@ def fake_bars(symbols, timeframe, start, end=None, feed="iex", adjustment="split
 
 
 A.bars = fake_bars
-bt = BT.run(["bbmr", "gapgo", "st", "v3", "ema"])
-bt["swing"] = BT.run_swing("core")
+REUSE = REUSE and os.path.exists(CACHE)
+if REUSE:
+    bt = json.load(open(CACHE))
+else:
+    bt = BT.run(["bbmr", "gapgo", "st", "v3", "ema"])
+    bt["swing"] = BT.run_swing("core")
+    bt["picks"] = BT.run_picks()
+    json.dump(bt, open(CACHE, "w"), default=str)
 stocks = []
 for i, s in enumerate(f"TST{c}" for c in "ABCDEFGHIJ"):
     rows = daily_rows(s, CAL[-260:], seed=i)
@@ -46,7 +56,6 @@ for i, s in enumerate(f"TST{c}" for c in "ABCDEFGHIJ"):
                              "l": [r["l"] for r in rows], "v": [r["v"] for r in rows]},
                    "intra": {"t": [int(datetime.fromisoformat(r["t"].replace("Z", "+00:00")).timestamp()) for r in intra],
                              "c": [r["c"] for r in intra], "v": [r["v"] for r in intra]}})
-bt["picks"] = BT.run_picks()
 syms = [s["sym"] for s in stocks]
 weights = {"day": {"r5": 1.0, "relvol": 0.75}, "swing": {"r21": 1.0, "trend": 0.75}, "position": {"r126x": 1.0, "lowvol": 0.5}}
 picks = {"as_of": "preview", "session": END.isoformat(), "universe": syms * 4, "feature_label": {"r5": "5-day momentum",
@@ -139,8 +148,17 @@ try:
 finally:
     for _m, _n, _f in _saved:
         setattr(_m, _n, _f)
+_m = small["market"]
+_ss = list(dict.fromkeys(s for v in _m["lists"].values() for s in v))
+_short = {_m["lists"]["newest"][0]: 6}
+small_market = {"years": 3, "lists": _m["lists"], "picks": {**{k: _m[k] for k in ("session", "periods", "feature_label")}, "universe": []},
+                "stocks": []}
+for _i, _s in enumerate(_ss):
+    _b = stocks[_i % len(stocks)]
+    _n = _short.get(_s, 260)
+    small_market["stocks"].append({**_b, "sym": _s, "name": f"{_s} Young Co (FAKE DATA)", "daily": {k: v[-_n:] for k, v in _b["daily"].items()}})
 payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
-           "small_caps": small,
+           "small_caps": small, "small_market": small_market,
            "curves": {"small": [[(datetime.now(timezone.utc) - timedelta(minutes=5 * (40 - i))).isoformat(timespec="seconds"), round(0.2 * i - (i % 7) + (0 if i else 0), 2)] for i in range(41)]},
            "small_swing": {"as_of": bot["as_of"], "status": "in cash", "mode": "multi-day", "alloc": 0.1,
                          "rules": {"top": 10, "keep": 20, "stop": 0.15}, "trend": {"on": False, "spy": 731.55, "ma200": 736.16},

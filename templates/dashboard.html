@@ -231,7 +231,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   </nav>
   <div id="v-market" role="tabpanel" aria-labelledby="tab-market">
   <div class="seg" id="mseg" role="group" aria-label="Which stocks" style="margin-bottom:12px"></div>
-  <div id="m-trend">
+  <div id="m-main">
   <div class="toolbar">
     <div class="seg" id="hz" role="group" aria-label="Time horizon"></div>
     <span class="hint">Keys 1–7 switch horizon · click a row to chart it · click headers to sort</span>
@@ -293,14 +293,13 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
   </div></details>
   </div>
   <div id="m-small" hidden>
-    <h3 class="sect" style="margin-top:2px">Small company market · newer listings on Alpaca <span class="mut" id="scsub" style="font-weight:500;font-size:13px"></span></h3>
-    <section class="kpis" id="sckpis"></section>
+    <details class="more"><summary>Full ranking: every candidate, and what the score values</summary><div class="in">
+    <div class="note" id="scsub" style="padding-top:0"></div>
     <section class="grid2 w">
       <div class="panel"><div class="ph"><h2>Ranked candidates</h2><span class="mut" id="sctn"></span></div><div class="tscroll" id="sctable" style="max-height:640px;overflow:auto"></div></div>
       <div class="panel"><div class="ph"><h2 id="scdt">—</h2><span class="mut" id="scds"></span></div>
         <div class="chart" id="scchart"></div><div id="scbars"></div><div class="note" id="scprof"></div></div>
     </section>
-    <details class="more"><summary>Change what the ranking values</summary><div class="in">
     <section class="panel" style="margin-bottom:16px">
       <div class="ph"><h2>What matters to you? Set each KPI's importance</h2><button class="tag" id="screset" style="cursor:pointer">reset</button></div>
       <div class="scw" id="scw"></div>
@@ -473,9 +472,13 @@ const etParts = new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",wee
 const compact = new Intl.NumberFormat("en-US",{notation:"compact",maximumFractionDigits:1});
 
 const st = {h:"1M", sel:null, sort:{k:"rank",dir:1}, cmp:[], slot:{}, v:"market", m:"trend", b:"all", r:"intraday", bh:"1D", list:"active"};
-const LISTS=[["active","Active"],["day","Day picks"],["swing","Swing"],["position","Position"]];
-function cur(){const L=(DATA.lists||{})[st.list];if(!L)return DATA.stocks;const by=new Map(DATA.stocks.map(s=>[s.sym,s]));return L.map(x=>by.get(x)).filter(Boolean);}
-function pickOf(sym,list){const P=DATA.picks&&DATA.picks.periods&&DATA.picks.periods[list||st.list];return P?P.top.find(r=>r.sym===sym):null;}
+const LISTS=[["active","Active"],["day","Day picks"],["swing","Swing"],["position","Position"],["hold","Hold picks"],["newest","Newest"]];
+/* the market on screen: trending stocks (DATA itself) or small companies (same shape: stocks, lists, picks) */
+function mk(){return st.m==="small"&&DATA.small_market?DATA.small_market:DATA;}
+const isSmall=()=>mk()!==DATA;
+function cur(){const M=mk(),L=(M.lists||{})[st.list];if(!L)return M.stocks;const by=new Map(M.stocks.map(s=>[s.sym,s]));return L.map(x=>by.get(x)).filter(Boolean);}
+function pickOf(sym,list){const P=(mk().picks||{}).periods,L=P&&P[list||st.list];return L?L.top.find(r=>r.sym===sym):null;}
+function openList(k){st.list=k;const c=cur();st.sel=c[0]&&c[0].sym;st.cmp=[];st.slot={};c.slice(0,3).forEach(x=>addCmp(x.sym));}
 const $ = id => document.getElementById(id);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const money = v => "$" + (v>0&&v<.01?v.toFixed(8).replace(/0+$/,""):v.toLocaleString("en-US",{minimumFractionDigits:v<1?4:2,maximumFractionDigits:v<1?4:2}));
@@ -496,7 +499,7 @@ function sv(tag, attrs={}){const e=document.createElementNS(NS,tag);for(const[k,
 
 /* ---------- data shaping ---------- */
 function prep(){
-  DATA.stocks.forEach((s,i)=>{
+  [...DATA.stocks,...((DATA.small_market||{}).stocks||[])].forEach((s,i)=>{
     s.rank=i+1;
     s.intra=s.intra||{t:[],c:[],v:[]};
     s._days=s.intra.t.map(t=>etDay.format(new Date(t*1000)));
@@ -611,12 +614,14 @@ function lineChart(host,{lines,height,yFmt,tipRows,baseline,volume,area,ariaLabe
 /* ---------- sections ---------- */
 function rows(){return cur().map((s,i)=>{const S=series(s,st.h),pk=pickOf(s.sym);return {s,S,rank:i+1,sym:s.sym,price:S.price,ret:S.ret,vol:s.vol,pos:s.pos,score:pk?pk.score:null,pk};});}
 function renderLists(){
-  const have=LISTS.filter(([k])=>k==="active"||((DATA.lists||{})[k]||[]).length);
-  $("lists").replaceChildren(...have.map(([k,lab])=>el("button",{"aria-pressed":String(k===st.list),text:lab,onclick:()=>{st.list=k;const c=cur();st.sel=c[0]&&c[0].sym;st.cmp=[];st.slot={};c.slice(0,3).forEach(x=>addCmp(x.sym));update();}})));
-  const n=$("picknote"),P=DATA.picks&&DATA.picks.periods&&DATA.picks.periods[st.list];
-  if(!P){n.textContent="";return;}
-  const FL=DATA.picks.feature_label||{}, w=Object.entries(P.weights).map(([k,v])=>`${FL[k]||k} ×${v}`).join(" · ");
-  let t=`${P.label}: top 10 of ${DATA.picks.universe.length} liquid large caps, scored at the ${DATA.picks.session} close from ${w}. `;
+  const have=LISTS.filter(([k])=>k==="active"||((mk().lists||{})[k]||[]).length);
+  $("lists").replaceChildren(...have.map(([k,lab])=>el("button",{"aria-pressed":String(k===st.list),text:lab,onclick:()=>{openList(k);update();}})));
+  const n=$("picknote"),K=mk().picks,P=K&&K.periods&&K.periods[st.list],small=isSmall();
+  if(!P){n.textContent=!small?"":st.list==="newest"?"The most recently listed companies that trade at least $20M a day. A company needs only 3 days of trading to appear."
+    :`The most traded companies listed in the last ${DATA.small_market.years} years, by yesterday's dollar volume.`;return;}
+  const FL=K.feature_label||{}, w=Object.entries(P.weights).map(([k,v])=>`${FL[k]||k} ×${v}`).join(" · ");
+  let t=`${P.label}: top 10 of ${P.of||K.universe.length} ${small?"newer companies":"liquid large caps"}, scored at the ${K.session} close from ${w}. `+(P.note?P.note+" ":"");
+  if(small){n.textContent=t+"Not financial advice.";return;}
   const B=DATA.backtest&&DATA.backtest.picks&&DATA.backtest.picks[st.list];
   if(B){const h=B.full.hits;t+=`Track record (1 year, top 5 held, all costs): ${pct(B.full.total_return*100,1)} vs all ${DATA.picks.universe.length} stocks ${pct(B.universe.total_return*100,1)} and SPY ${pct(B.spy.total_return*100,1)}; picks beat the median stock ${Math.round(h.beat/h.n*100)}% of the time (50% = coin flip).`;}
   n.textContent=t+" Not financial advice.";
@@ -659,7 +664,7 @@ function renderTable(R){
       onkeydown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();select(r.sym);}
         if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();const t=e.key==="ArrowDown"?tr.nextElementSibling:tr.previousElementSibling;if(t)t.focus();}}},
       el("td",{class:"l rk num",text:String(r.rank)}),
-      el("td",{class:"l"},el("span",{class:"sym",text:r.sym}),...(r.score!=null?[el("span",{class:"score",title:"Pick score (z-score blend). Strongest: "+Object.entries(r.pk.parts).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([k,v])=>((DATA.picks.feature_label||{})[k]||k)+" "+(v>=0?"+":"")+v.toFixed(1)).join(", "),text:(r.score>=0?"+":"")+r.score.toFixed(2)})]:[]),el("span",{class:"nm",text:r.s.name,title:r.s.name})),
+      el("td",{class:"l"},el("span",{class:"sym",text:r.sym}),...(r.score!=null?[el("span",{class:"score",title:"Pick score (z-score blend). Strongest: "+Object.entries(r.pk.parts).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([k,v])=>((mk().picks.feature_label||{})[k]||k)+" "+(v>=0?"+":"")+v.toFixed(1)).join(", "),text:(r.score>=0?"+":"")+r.score.toFixed(2)})]:[]),el("span",{class:"nm",text:r.s.name,title:r.s.name})),
       el("td",{class:"num",text:money(r.price)}),
       el("td",{},el("span",{class:"pill num "+cls(r.ret),text:arrow(r.ret)+" "+pct(r.ret)})),
       el("td",{class:"col-hide"},spark(r.S)),
@@ -667,10 +672,10 @@ function renderTable(R){
       el("td",{class:"col-hide",title:`52W: ${money(r.s.lo)} – ${money(r.s.hi)}`},el("span",{class:"rbar"},el("i",{style:`left:calc(${Math.max(0,Math.min(1,r.pos))*100}% - 1px)`}))));
     tb.append(tr);
   });
-  $("wlnote").textContent=st.list==="active"?`ranked by latest volume · ${DATA.feed||"IEX"} feed`:`ranked by pick score · as of ${DATA.picks.session} close`;
+  $("wlnote").textContent=st.list==="active"?isSmall()?`ranked by dollar volume · ${mk().picks.session}`:`ranked by latest volume · ${DATA.feed||"IEX"} feed`:st.list==="newest"?`newest first · ${mk().picks.session}`:`ranked by pick score · as of ${mk().picks.session} close`;
 }
 function renderDetail(){
-  const s=DATA.stocks.find(x=>x.sym===st.sel)||cur()[0]||DATA.stocks[0], S=series(s,st.h);
+  const s=mk().stocks.find(x=>x.sym===st.sel)||cur()[0]||mk().stocks[0], S=series(s,st.h);
   renderWhy(s.sym);renderFund(s.sym);
   $("dsym").textContent=s.sym; $("dname").textContent=s.name; $("dprice").textContent=money(S.price);
   const diff=S.price-S.base, c=$("dchg"); c.className="dchg num "+cls(S.ret);
@@ -699,8 +704,8 @@ function renderDetail(){
 function renderWhy(sym){
   const box=$("dwhy"),pk=pickOf(sym);
   if(!pk){box.replaceChildren();return;}
-  const FL=DATA.picks.feature_label||{};
-  box.replaceChildren(el("div",{class:"fh"},el("span",{},el("b",{text:`Why ${sym} is #${pk.rank} in ${DATA.picks.periods[st.list].label}`})),el("span",{text:"score "+(pk.score>=0?"+":"")+pk.score.toFixed(2)+" · bars = how far above/below the other stocks"})),
+  const K=mk().picks,FL=K.feature_label||{};
+  box.replaceChildren(el("div",{class:"fh"},el("span",{},el("b",{text:`Why ${sym} is #${pk.rank} in ${K.periods[st.list].label}`})),el("span",{text:"score "+(pk.score>=0?"+":"")+pk.score.toFixed(2)+" · bars = how far above/below the other stocks"})),
     el("div",{class:"why num"},...Object.entries(pk.parts).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{const w=Math.min(1,Math.abs(v)/3)*50;
       return el("div",{class:"rw"},el("span",{text:FL[k]||k}),el("span",{class:"tk"},el("em",{}),el("i",{style:`left:${v>=0?50:50-w}%;width:${w}%;background:var(${v>=0?"--up":"--down"})`})),el("span",{class:cls(v),style:"text-align:right",text:(v>=0?"+":"")+v.toFixed(1)}));})));
 }
@@ -726,7 +731,7 @@ function renderFund(sym){
 }
 function renderCompare(){
   const chips=$("chips"); chips.replaceChildren();
-  const pool=[...cur(),...DATA.stocks.filter(x=>st.cmp.includes(x.sym)&&!cur().includes(x))];
+  const pool=[...cur(),...mk().stocks.filter(x=>st.cmp.includes(x.sym)&&!cur().includes(x))];
   pool.forEach(s=>{
     const on=st.cmp.includes(s.sym), color=on?css("--s"+(st.slot[s.sym]+1)):"";
     const b=el("button",{"aria-pressed":String(on),onclick:()=>toggleCmp(s.sym)},el("span",{class:"k",style:on?`background:${color}`:""}),document.createTextNode(s.sym));
@@ -736,7 +741,7 @@ function renderCompare(){
   const leg=$("clegend"); leg.replaceChildren();
   if(!st.cmp.length){$("cchart").replaceChildren(el("div",{class:"mut",style:"padding:50px 16px;text-align:center",text:"Select up to 3 stocks above to compare."}));return;}
   const lines=st.cmp.map(sym=>{
-    const s=DATA.stocks.find(x=>x.sym===sym), S=series(s,st.h), color=css("--s"+(st.slot[sym]+1));
+    const s=mk().stocks.find(x=>x.sym===sym), S=series(s,st.h), color=css("--s"+(st.slot[sym]+1));
     const pts=S.pts.map(p=>({...p,raw:p.y,y:(p.y/S.base-1)*100}));
     leg.append(el("span",{},el("i",{style:`background:${color}`}),document.createTextNode(`${sym}  ${pct(S.ret)}`)));
     return {sym,pts,color,byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>xLabel(p,S.intraday,S.intraday?st.h:(S.pts.length>80?"L":"S"),long)};
@@ -756,7 +761,7 @@ function basketSeries(list,h){
   return {pts,members:S,intraday:S[0].S.intraday};
 }
 function renderBasket(){
-  const list=cur(), B=basketSeries(list,st.h), name=st.list==="active"?"Most active":((DATA.picks||{}).periods||{})[st.list]?.label||st.list;
+  const list=cur(), B=basketSeries(list,st.h), name=st.list==="active"?"Most active":st.list==="newest"?"Newest":((mk().picks||{}).periods||{})[st.list]?.label||st.list;
   $("bkt").textContent=`Equal-weight basket · ${name} list · ${list.length} stocks`;
   $("bksub").textContent=`${st.h} · each stock gets 1/${list.length} of the money at the start of the period`;
   if(!B){$("bkchart").replaceChildren(el("div",{class:"empty",text:"Not enough price history for this period."}));$("bklegend").replaceChildren();$("bknote").textContent="";return;}
@@ -810,8 +815,10 @@ function update(){
   for(const v of ["market","trade","strat"]){$("tab-"+v).setAttribute("aria-selected",String(st.v===v));$("v-"+v).hidden=st.v!==v;}
   renderTradeBadge();
   if(st.v==="market"){
-    seg("mseg",[["trend","Trending stocks"],["small","Small companies"]],st.m,k=>st.m=k);$("m-trend").hidden=st.m!=="trend";$("m-small").hidden=st.m!=="small";
-    if(st.m==="small")renderSmall();else{renderLists();const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderBasket();renderCompare();renderHeat();}
+    seg("mseg",[["trend","Trending stocks"],["small","Small companies"]],st.m,k=>{st.m=k;openList("active");});$("m-small").hidden=st.m!=="small";
+    $("m-main").hidden=st.m==="small"&&!isSmall();
+    if(!$("m-main").hidden){renderLists();const R=rows();renderHz();renderKpis(R);renderTable(R);renderDetail();renderBasket();renderCompare();renderHeat();}
+    if(st.m==="small")renderSmall();
   }else if(st.v==="trade")renderTrade();else renderStrat();
   renderMeta();saveHash();
 }
@@ -1022,10 +1029,10 @@ function positionChart(host,pos,mode){
 function scScore(r,W){let s=0,t=0;for(const[k,w]of Object.entries(W)){if(!w)continue;s+=w*((r.pct||{})[k]??50);t+=w;}return t?s/t:50;}
 function renderSmall(){
   const D=DATA.small_caps;
-  if(!D||!D.rows||!D.rows.length){$("sckpis").replaceChildren(el("div",{class:"panel empty",style:"grid-column:1/-1",text:"The small-company screen runs once a day with the morning workflow; it has not reported yet."}));return;}
+  if(!D||!D.rows||!D.rows.length){$("scsub").textContent="The small-company screen runs once a day; it has not reported yet.";return;}
   if(!st.scw)st.scw={...D.default_weights};
   const W=st.scw, K=D.kpis, LBL=Object.fromEntries(K.map(k=>[k.key,k.label]));
-  const U=D.universe||{};$("scsub").textContent=`· ${U.assets?.toLocaleString?.("en-US")||U.assets} stocks scanned · ${U.newer} listed in the last ${D.rules.new_years} years · ${U.candidates} pass price ≥ $${D.rules.min_price} and liquidity · ${agoTxt(D.as_of)}`;
+  const U=D.universe||{};$("scsub").textContent=`${U.assets?.toLocaleString?.("en-US")||U.assets} stocks scanned · ${U.newer} listed in the last ${D.rules.new_years} years · ${U.candidates} pass price ≥ $${D.rules.min_price} and liquidity · ${agoTxt(D.as_of)}`;
   $("scw").replaceChildren(...K.map(k=>el("div",{class:"k"},el("span",{text:k.label}),el("div",{class:"seg"},...[0,1,2,3].map(v=>el("button",{"aria-pressed":String(Math.round(W[k.key]||0)===v),text:String(v),onclick:()=>{W[k.key]=v;renderSmall();}}))))));
   const f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%";
   const RS=D.research;
@@ -1036,13 +1043,7 @@ function renderSmall(){
   const sel=rows.find(r=>r.sym===st.scsel)||rows[0];
   const big=v=>v==null?"—":v>=1e9?"$"+(v/1e9).toFixed(1)+"B":v>=1e6?"$"+(v/1e6).toFixed(0)+"M":"$"+(v/1e3).toFixed(0)+"K";
   const age=r=>{const y=(Date.now()-Date.parse(r.first))/31557600000;return y<1?Math.round(y*12)+" mo":y.toFixed(1)+" y";};
-  const V=D.validation, top=rows.slice(0,10);
-  const tile=(l,v,vc,sub)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num",text:sub}));
-  $("sckpis").replaceChildren(
-    tile("Top pick now",sel?rows[0].sym:"—","",rows[0]?`${rows[0].name||""} · score ${rows[0].live.toFixed(0)}`:""),
-    tile("Top 10 · 3-month return",f1(top.reduce((a,r)=>a+(r.mom3||0),0)/top.length),cls(top.reduce((a,r)=>a+(r.mom3||0),0)),"average of the current top 10 (looking back)"),
-    tile("Score check · top group since",V?f1(V.top20):"—",V?cls(V.top20-V.all):"",V?`vs ${f1(V.all)} all candidates · ${f1(V.spy)} SPY (since ${V.as_of})`:"not enough history yet"),
-    tile("Top group beat the median",V?Math.round(V.top20_beat_median*100)+"%":"—","",V?`${V.n||20} names ranked ${V.as_of}; 50% = no better than chance`:""));
+  const V=D.validation;
   const cols=[["#",null],["Stock",null],["Score","live"],["Listed",null],["Price",null],["3M","mom3"],["6M","mom6"],["vs SPY","rs"],["Off high","high"],["$ vol (IEX)","liq"],["Range","range"],["Vol surge","surge"],["Mkt cap","small"]];
   const thead=el("thead",{},el("tr",{},...cols.map(([h,k],i)=>{const th=el("th",{class:i<2||i===3?"l":"",text:h});if(k){th.dataset.k=k;th.title=k==="live"?"sort by the weighted score":`sort by ${LBL[k]} percentile`;th.onclick=()=>{st.scsort=k;renderSmall();};if(sk===k)th.append(el("span",{class:"ar",text:"▼"}));}return th;})));
   const tb=el("tbody",{});
@@ -1380,14 +1381,15 @@ document.querySelectorAll("details.more").forEach(d=>d.addEventListener("toggle"
 $("screset").onclick=()=>{st.scw=null;renderSmall();};
 function init(){
   prep();
-  const q=new URLSearchParams(location.hash.slice(1)), syms=DATA.stocks.map(s=>s.sym);
+  const q=new URLSearchParams(location.hash.slice(1)), qm=q.get("m");
+  if(["trend","small"].includes(qm)) st.m=qm;else if(q.get("v")==="small") st.m="small";
+  const syms=mk().stocks.map(s=>s.sym);
   if(H.includes(q.get("h"))) st.h=q.get("h");
   const OLD={bot:["trade","all"],smbot:["trade","small"],opt:["trade","options"]},qv=q.get("v");          // links to the former tabs
   if(["market","trade","strat"].includes(qv)) st.v=qv;else if(OLD[qv]) [st.v,st.b]=OLD[qv];else if(qv==="small") [st.v,st.m]=["market","small"];
-  if(["trend","small"].includes(q.get("m"))) st.m=q.get("m");
   if(BNAME[q.get("b")]) st.b=q.get("b");
   if(BNAME[q.get("r")]&&q.get("r")!=="all") st.r=q.get("r");
-  if(q.get("l")&&(q.get("l")==="active"||((DATA.lists||{})[q.get("l")]||[]).length)) st.list=q.get("l");
+  if(q.get("l")&&(q.get("l")==="active"||((mk().lists||{})[q.get("l")]||[]).length)) st.list=q.get("l");
   if(!q.get("s")){const c=cur();if(c.length&&!c.some(x=>x.sym===st.sel))st.sel=c[0].sym;}
   st.sel=syms.includes(q.get("s"))?q.get("s"):(syms.includes(st.sel)?st.sel:syms[0]);
   const want=(q.has("c")?q.get("c").split(","):st.cmp).filter(x=>syms.includes(x));

@@ -101,7 +101,7 @@ def names(symbols):
     return out
 
 
-def build(symbols, daily, intra, nm, limit=TOP):
+def build(symbols, daily, intra, nm, limit=TOP, min_price=MIN_PRICE):
     stocks = []
     for s in symbols:
         rows = (daily.get(s) or [])[-260:]
@@ -109,7 +109,7 @@ def build(symbols, daily, intra, nm, limit=TOP):
             continue
         closes = [r["c"] for r in rows]
         price, prev = closes[-1], closes[-2]
-        if price < MIN_PRICE:  # skip penny stocks: share-volume rankings are dominated by them
+        if price < min_price:  # skip penny stocks: share-volume rankings are dominated by them
             continue
         yr = rows[-252:]
         stocks.append({
@@ -135,6 +135,22 @@ def previous_payload():
     except Exception as e:
         print("no previous data.json:", e)
         return {}
+
+
+def small_market():
+    """Small companies in the same shape as the trending page (stocks, lists, picks); None until the screen has run."""
+    try:
+        with open("small_caps.json") as fh:
+            j = json.load(fh)
+        M = j["market"]
+        syms = list(dict.fromkeys(s for v in M["lists"].values() for s in v))
+        stocks = build(syms, daily_bars(syms), intraday_bars(syms), names(syms), limit=None, min_price=0)
+        have = {s["sym"] for s in stocks}
+        return {"stocks": stocks, "lists": {k: [s for s in v if s in have] for k, v in M["lists"].items()}, "years": j["rules"]["new_years"],
+                "picks": {"session": M["session"], "periods": M["periods"], "feature_label": M["feature_label"], "universe": []}} if stocks else None
+    except Exception as e:                               # never stops the page update
+        print("small-company market skipped:", str(e)[:200])
+        return None
 
 
 def collect():
@@ -166,10 +182,13 @@ def collect():
                "feed": FEED.upper(), "stocks": stocks, "lists": lists}
     if picks:
         payload["picks"] = {k: picks[k] for k in ("as_of", "session", "periods", "feature_label", "universe")}
+    sm = small_market()
+    if sm:
+        payload["small_market"] = sm
     import fundamentals
     prev = previous_payload()
-    payload["fundamentals"] = fundamentals.get([s["sym"] for s in stocks], prev.get("fundamentals"),
-                                               today=datetime.now(ET).date().isoformat())
+    payload["fundamentals"] = fundamentals.get(list(dict.fromkeys(s["sym"] for s in stocks + (sm or {"stocks": []})["stocks"])), prev.get("fundamentals"),
+                                               today=datetime.now(ET).date().isoformat(), budget_s=120)
     payload["fundamentals_enabled"] = bool(os.environ.get("FINNHUB_API_KEY"))
     f = payload["fundamentals"]
     print(f"fundamentals: key {'set' if payload['fundamentals_enabled'] else 'MISSING'} | {len(f)} symbols | "

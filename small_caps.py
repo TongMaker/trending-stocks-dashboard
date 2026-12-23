@@ -57,7 +57,7 @@ RESEARCH = {"date": "2026-12-23", "is": "Nov 2023 – Jun 2025", "oos": "Jul 202
             "ex_best_is": 0.725, "ex_best_oos": 0.140, "best": "SNDK"}      # smallconc: one stock made nearly all of the later result
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
 MIN_RANGE = 0.01     # 14-day average daily range; below it a "calm" stock is usually a buyout target pinned at the deal price
-VERSION = 5          # bump when KPIs or weights change, to recompute today's cached screen
+VERSION = 6          # bump when KPIs or weights change, to recompute today's cached screen
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 
 
@@ -76,11 +76,11 @@ def universe():
     return out
 
 
-def chunked_bars(symbols, timeframe, start, chunk=200):
+def chunked_bars(symbols, timeframe, start, chunk=200, **kw):
     out = {}
     for i in range(0, len(symbols), chunk):
         try:
-            out.update(A.bars(symbols[i:i + chunk], timeframe, start, adjustment="split"))
+            out.update(A.bars(symbols[i:i + chunk], timeframe, start, adjustment="split", **kw))
         except Exception as e:
             print(f"bars {timeframe} chunk {i}: {e}", flush=True)
     return out
@@ -157,6 +157,25 @@ def day_list(rows, rule, n=DAY_N):
         key, pool = {"active": (lambda r: r["dv1"], rows), "movers": (lambda r: r["range"], big), "surge": (lambda r: r["surge"], big),
                      "strong": (lambda r: r["ret5"], big), "newest": (lambda r: -r["age"], rows)}[rule]
     return [r["sym"] for r in sorted(pool, key=key, reverse=True)[:n]]
+
+
+DAY_RULE = "blend"
+DAY_PARTS = {"dv1": "dollar volume", "range": "daily range", "surge": "volume surge", "move1": "yesterday's move"}
+Z = lambda pct: round((pct - 50) / 28.9, 2)              # percentile -> about standard deviations, as on the trending page
+
+
+def market_lists(day_rows, hold_rows, session):
+    """The Market tab's four small-company lists, in the shape of picks.json."""
+    p = {k: ranks(day_rows, k) for k in DAY_PARTS}
+    top = lambda syms, parts, w: [{"sym": s, "rank": i + 1, "parts": parts(s),
+                                   "score": round(sum(v * w[k] for k, v in parts(s).items()) / sum(w.values()), 2)} for i, s in enumerate(syms)]
+    hw = {k: v for k, v in DEFAULT_WEIGHTS.items() if v and k != "small"}
+    hold = {r["sym"]: r for r in hold_rows[:10]}
+    dw = {k: 1 for k in DAY_PARTS}
+    lists = {"active": day_list(day_rows, "active"), "day": day_list(day_rows, DAY_RULE), "hold": list(hold), "newest": day_list(day_rows, "newest")}
+    return {"session": session, "lists": lists, "feature_label": {**DAY_PARTS, **dict(KPIS)}, "eligible": len(day_rows),
+            "periods": {"day": {"label": "Day trade", "of": len(day_rows), "weights": dw, "top": top(lists["day"], lambda s: {k: Z(p[k][s]) for k in DAY_PARTS}, dw)},
+                        "hold": {"label": "Hold for days", "of": len(hold_rows), "weights": hw, "top": top(lists["hold"], lambda s: {k: Z(hold[s]["pct"].get(k, 50)) for k in hw}, hw)}}}
 
 
 def percentiles(rows, key):
@@ -260,6 +279,18 @@ def run():
         daily = {s: [b for b in v if b["d"] < et.date()] for s, v in daily.items()}
         daily = {s: v for s, v in daily.items() if v}
     spy = daily.pop("SPY", [])
+    # full-market bars (the free plan has them once they are 15 minutes old): real dollar volume and true first trades
+    end = (datetime.now(timezone.utc) - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    day_ = lambda r: datetime.fromisoformat(r["t"].replace("Z", "+00:00")).astimezone(ZoneInfo("America/New_York")).date()
+    sip_first = {s: day_(r[0]) for s, r in chunked_bars(newer, "1Month", "2016-01-01T00:00:00Z", feed="sip", end=end).items() if r}
+    sip = chunked_bars(newer, "1Day", (today - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%SZ"), feed="sip", end=end)
+    session, day_rows = spy[-1]["d"] if spy else today, []
+    for s, r in sip.items():
+        b = [{"d": day_(x), "h": x["h"], "l": x["l"], "c": x["c"], "v": x["v"]} for x in r if day_(x) <= session]
+        f1 = sip_first.get(s)
+        k = day_kpis(b[-21:], b[0]["d"] if len(b) < 21 else f1, session) if b and f1 and f1 >= today - timedelta(days=1096) and b[-1]["d"] == session else None
+        if k:
+            day_rows.append({"sym": s, **k})
     rows = screen(daily, firsts, names, spy, today, today)
     prev = previous()
     rows.sort(key=lambda r: score(r, {k: w for k, w in DEFAULT_WEIGHTS.items() if k != "small"}), reverse=True)
@@ -283,6 +314,10 @@ def run():
     pinned = [r["sym"] for r in rows if (r["range"] or 0) < MIN_RANGE]
     print(f"left out, range under {MIN_RANGE:.0%} a day: {' '.join(pinned[:20])}", flush=True)
     rows = [r for r in rows if (r["range"] or 0) >= MIN_RANGE]
+    day_rows = [r for r in day_rows if r["sym"] not in old]
+    market = market_lists(day_rows, rows, session.isoformat())
+    print(f"intraday list: {len(day_rows)} companies trade enough, youngest {min((r['age'] for r in day_rows), default=0)} days | "
+          f"{' '.join(market['lists']['day'])}", flush=True)
     # ---- honesty check: screen as of ~3 months ago, then the realised return since
     val = None
     if len(spy) > LOOKBACK + 1:
@@ -313,7 +348,7 @@ def run():
            "universe": {"assets": len(uni), "with_history": len(monthly), "newer": len(newer), "candidates": len(rows)},
            "rules": {"new_years": NEW_YEARS, "min_price": MIN_PRICE, "min_iex_dollar_volume": MIN_DV},
            "kpis": [{"key": k, "label": l} for k, l in KPIS], "default_weights": DEFAULT_WEIGHTS,
-           "rows": out_rows, "validation": val, "profiles": prof, "research": RESEARCH}
+           "rows": out_rows, "market": market, "validation": val, "profiles": prof, "research": RESEARCH}
     print(f"small caps: {len(rows)} candidates, top {out_rows[0]['sym'] if out_rows else '-'} | validation "
           f"{json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in (val or {}).items() if k != 'top'})} | "
           f"{time.time()-t0:.0f}s", flush=True)
