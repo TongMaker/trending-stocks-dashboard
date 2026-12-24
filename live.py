@@ -113,8 +113,13 @@ def daily_lists() -> None:
     run("picks.py")                                                # quick, and the bots trade its list: not in the background
 
     def slow():
-        run("small_caps.py", "--if-stale", timeout=900)            # first: two bots trade from it
+        ok = run("small_caps.py", "--if-stale", timeout=900)       # first: two bots trade from it
         run("backtest.py", "--if-stale", timeout=900)
+        for _ in range(3):                                         # no list without all prices: the bots keep what they hold until it is there
+            if ok:
+                break
+            sleep(300)
+            ok = run("small_caps.py", "--if-stale", timeout=900)
     background("lists", slow)
 
 

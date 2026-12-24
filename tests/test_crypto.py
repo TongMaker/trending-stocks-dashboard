@@ -259,7 +259,7 @@ def test_an_interrupted_first_download_continues_where_it_stopped():
     with desk() as d:
         asked = []
 
-        def bars(g, tf, start, end=None):
+        def bars(g, tf, start, end=None, **kw):
             asked.append((tuple(g), start))
             if len(asked) == 2:
                 raise A.AlpacaError(429, "too many requests")
@@ -316,3 +316,45 @@ def test_study_fills_at_the_open_charges_both_sides_and_stops():
     assert len(tr) == 1 and tr[0][4] == 2 and abs(eq[-1] - 13 / 11 * 0.99 ** 2) < 1e-12                    # bought at 11, sold at 13
     eq, tr = R.simulate(bars, cost, lambda t, held: ({1}, [1] if t == 1 else []), 1, 0.1, 0, 1)
     assert tr[0][5] == "stop" and abs(eq[-1] - 0.9 * 0.99 ** 2) < 1e-12                                    # stop 10% below, same day
+
+
+def test_a_coin_is_never_left_out_of_the_history():
+    """Alpaca refused one coin's download on Dec 24 2026: it dropped out of the test, and the saved file kept the hole for good."""
+    t0 = datetime.fromisoformat(R.START).replace(tzinfo=timezone.utc)
+    asked, refuse = [], set()
+
+    def bars(syms, tf, start, end, long=False):
+        assert long, "a long download goes at a steady pace"
+        a, z = (int((datetime.fromisoformat(t.replace("Z", "+00:00")) - t0).total_seconds()) // 3600 for t in (start, end))
+        asked.append((syms[0], a))
+        if syms[0] in refuse:
+            raise A.AlpacaError(429, "too many requests")
+        k = 100 + ["AAA/USD", "BBB/USD", "MKR/USD"].index(syms[0]) if syms[0] in ("AAA/USD", "BBB/USD", "MKR/USD") else None
+        z = min(z, 24 * 400) if syms[0] == "MKR/USD" else z                                              # left Alpaca after 400 days
+        return {syms[0]: [{"t": (t0 + timedelta(hours=i)).isoformat(), "o": k, "h": k, "l": k, "c": k, "v": 1} for i in range(a, z)]} if k else {}
+    old, home = (A.trade, A.crypto_quotes, A.crypto_bars, R.time.sleep), os.getcwd()
+    try:
+        A.trade = lambda *a, **k: [{"symbol": s, "tradable": True} for s in ("AAA/USD", "BBB/USD")]
+        A.crypto_quotes, A.crypto_bars, R.time.sleep = lambda syms: {s: {"ap": 1.001, "bp": 0.999} for s in syms}, bars, lambda s: None
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            refuse.add("BBB/USD")
+            try:
+                R.load()
+                raise AssertionError("a coin was left out")
+            except A.AlpacaError:
+                assert not os.path.exists(R.CACHE)
+            refuse.clear()
+            syms, X1, _, _ = R.load()
+            assert syms == ["AAA/USD", "BBB/USD", "MKR/USD"] and np.isfinite(X1[:2, :, 3]).all()
+            with np.load(R.CACHE) as z:                                                                   # a file from before: one coin empty, one cut short
+                X0, names = z["X"].copy(), z["syms"]
+            X0[1], X0[0, -24 * 90:] = np.nan, np.nan
+            np.savez_compressed(R.CACHE, X=X0, syms=names)
+            asked.clear()
+            _, X2, _, _ = R.load()
+            first, n = dict(asked), X1.shape[1]
+            assert np.array_equal(X1, X2, equal_nan=True) and first["BBB/USD"] == 0 and first["AAA/USD"] == n - 24 * 90 - 1 - 48 and first["MKR/USD"] == 24 * 400 - 1 - 48
+    finally:
+        os.chdir(home)
+        A.trade, A.crypto_quotes, A.crypto_bars, R.time.sleep = old

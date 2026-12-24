@@ -26,7 +26,7 @@ def _fake(monkey):
         assert path == "/v2/assets"
         return assets
 
-    def bars(symbols, timeframe, start, end=None, feed="iex", adjustment="split"):
+    def bars(symbols, timeframe, start, end=None, feed="iex", adjustment="split", long=False):
         out = {}
         for i, s in enumerate(symbols):
             days = [d for d in cal if d >= (listed.get(s, date(2016, 1, 4)) if s != "SPY" else date(2016, 1, 4))]
@@ -128,7 +128,7 @@ def test_daily_prices_are_official_and_only_today_runs_on_iex():
     full = {"AAA": [bar(22, 9, 11, 8, 10, 1000), bar(23, 10, 12, 10, 11.5, 900)], "BBB": [bar(22, 5, 5, 5, 5, 70)]}         # BBB has not traded on the full tape today
     iex, clock, asked = {"AAA": [bar(23, 10.1, 12.5, 10.2, 12.4, 30)], "BBB": [bar(23, 5, 6, 5, 6, 2)]}, [], []
 
-    def bars(syms, tf, start, end=None, feed="iex", adjustment="split"):
+    def bars(syms, tf, start, end=None, feed="iex", adjustment="split", long=False):
         asked.append(feed)
         assert feed == "iex" or end <= (clock[0] - timedelta(minutes=16)).strftime("%Y-%m-%dT%H:%M:%SZ"), "the free plan refuses the last 15 minutes"
         return {s: list(r) for s, r in (full if feed == "sip" else iex).items()}

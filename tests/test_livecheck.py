@@ -60,7 +60,7 @@ def record(fills, lists, held, equity=100000.0):
 
 @contextlib.contextmanager
 def prices(M, now, raw=None):
-    def bars(syms, tf, start, end=None, feed="iex", adjustment="split"):
+    def bars(syms, tf, start, end=None, feed="iex", adjustment="split", **kw):
         use = raw if raw and adjustment == "raw" else M
         return {s: [dict(zip("ohlc", v), t=f"{d}T05:00:00Z", v=1e6) for d, v in sorted(use[s].items()) if d.isoformat() >= start[:10]] for s in syms if s in use}
 

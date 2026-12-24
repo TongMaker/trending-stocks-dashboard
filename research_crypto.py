@@ -58,17 +58,14 @@ def load():
             old = {str(s): z["X"][i] for i, s in enumerate(z["syms"])}
 
     def fetch(s):
-        x, start = np.full((n, 5), np.nan), START + "T00:00:00Z"
+        """What is saved, continued from the last known price. A refused request stops the run: a coin left out would change every rank."""
+        x = np.full((n, 5), np.nan)
         if s in old:
             k = min(n, len(old[s]))
             x[:k] = old[s][:k]
-            start = (datetime.fromtimestamp(t0, timezone.utc) + timedelta(hours=max(0, k - 48))).strftime("%Y-%m-%dT%H:%M:%SZ")
-        try:
-            rows = A.crypto_bars([s], "1Hour", start, now.strftime("%Y-%m-%dT%H:%M:%SZ")).get(s) or []
-        except Exception as e:
-            print(f"{s}: {str(e)[:80]}")
-            rows = []
-        for r in rows:
+        seen = np.flatnonzero(~np.isnan(x[:, 3]))
+        start = datetime.fromtimestamp(t0, timezone.utc) + timedelta(hours=max(0, int(seen[-1]) - 48) if len(seen) else 0)
+        for r in A.crypto_bars([s], "1Hour", start.strftime("%Y-%m-%dT%H:%M:%SZ"), now.strftime("%Y-%m-%dT%H:%M:%SZ"), long=True).get(s) or []:
             i = (int(datetime.fromisoformat(r["t"].replace("Z", "+00:00")).timestamp()) - t0) // 3600
             if 0 <= i < n:
                 x[i] = r["o"], r["h"], r["l"], r["c"], r.get("v") or 0
@@ -336,7 +333,12 @@ def main():
 def live_ranking():
     """research.yml mode crypto_live: the bot's ranking of today next to the one of the test, on real prices with the same weights."""
     import crypto_trader as T
-    syms, X, _, epoch = load()
+    syms, X, hs, epoch = load()
+    for i, s in enumerate(syms):                         # two copies of the history can be compared line by line
+        c = X[i, :, 3]
+        k = np.flatnonzero(~np.isnan(c))
+        print(f"HISTORY {s:10s} {len(k):6d} hours from {datetime.fromtimestamp(epoch + int(k[0]) * 3600, timezone.utc):%Y-%m-%d}, longest gap {np.diff(k).max()} h, sum {np.nansum(c):.6g}, "
+              f"volume {np.nansum(X[i, :, 4]):.6g}, gap between buying and selling price {200 * hs[i]:.2f}%")
     F, day = build(days_of(X, 0), syms), datetime.fromtimestamp(epoch, timezone.utc).date() + timedelta(days=X.shape[1] // 24 - 1)
     now = datetime.now(timezone.utc)
     pairs = sorted(a["symbol"] for a in A.trade("GET", "/v2/assets", status="active", asset_class="crypto")

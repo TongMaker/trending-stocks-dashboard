@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import sys
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -19,32 +18,12 @@ CACHE, START = "us_daily.npz", "2018-01-02"
 ET_NOW = datetime.now(ZoneInfo("America/New_York"))
 END = (ET_NOW.date() + timedelta(days=ET_NOW.hour >= 17)).isoformat()        # exclusive: completed sessions only
 EXTRA = ["SPY", "QQQ", "IWM", "BITI", "BITO", "ETHD", "SBIT"]
-_gate, _next = threading.Lock(), [0.0]
 
 
-def paced(symbols, tf, start, gap=0.42):
-    """All bars of `symbols`, at most ~140 requests a minute over all threads: the live bots share the limit."""
-    out, token = {}, None
-    while True:
-        with _gate:
-            wait = _next[0] - time.time()
-            _next[0] = max(time.time(), _next[0]) + gap
-        if wait > 0:
-            time.sleep(wait)
-        for k in range(8):
-            try:
-                j = A.call("GET", A.DATA + "/v2/stocks/bars" + A._q({
-                    "symbols": ",".join(symbols), "timeframe": tf, "start": start + "T00:00:00Z", "end": END + "T00:00:00Z", "limit": 10000,
-                    "adjustment": "split", "feed": "sip", "sort": "asc", "page_token": token}), retries=5)
-                break
-            except Exception as e:
-                print(f"retry {tf} {symbols[0]}…: {str(e)[:120]}", flush=True)
-                time.sleep(10 + 10 * k)
-        for s, rows in (j.get("bars") or {}).items():
-            out.setdefault(s, []).extend((r["t"][:10], r["o"], r["h"], r["l"], r["c"], r["v"]) for r in rows)
-        token = j.get("next_page_token")
-        if not token:
-            return out
+def paced(symbols, tf, start):
+    """{symbol: [(day, open, high, low, close, volume), ...]} of the full market."""
+    got = A.bars(symbols, tf, start + "T00:00:00Z", END + "T00:00:00Z", feed="sip", long=True)
+    return {s: [(r["t"][:10], r["o"], r["h"], r["l"], r["c"], r["v"]) for r in rows] for s, rows in got.items()}
 
 
 def needs_update():

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -67,19 +68,43 @@ def full_market() -> dict:
     return {"feed": "sip", "end": (datetime.now(timezone.utc) - timedelta(minutes=17)).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
-def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str = "iex",
-         adjustment: str = "split") -> dict:
-    """Multi-symbol historical bars, following pagination -> {symbol: [bar, ...] oldest first}."""
+_turn, _next = threading.Lock(), [0.0]
+
+
+def patient(url: str, gap: float = 0.42, tries: int = 8):
+    """One request of a long download: at most ~140 a minute over all threads (the live bots share Alpaca's limit), repeated for minutes when refused.
+    In the end it fails instead of leaving something out: data with a hole looks like data."""
+    for k in range(tries):
+        with _turn:
+            wait = _next[0] - time.time()
+            _next[0] = max(time.time(), _next[0]) + gap
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            return call("GET", url, retries=5)
+        except Exception as e:
+            if k == tries - 1 or getattr(e, "status", 429) in (400, 401, 403, 404, 422):
+                raise
+            print(f"asked again: {str(e)[:120]}", flush=True)
+            time.sleep(10 + 10 * k)
+
+
+def _pages(path: str, symbols, get, **params) -> dict:
+    """All pages of a bars request -> {symbol: [bar, ...] oldest first}."""
     out, token = {}, None
     while True:
-        j = call("GET", DATA + "/v2/stocks/bars" + _q({
-            "symbols": ",".join(symbols), "timeframe": timeframe, "start": start, "end": end, "limit": 10000,
-            "adjustment": adjustment, "feed": feed, "sort": "asc", "page_token": token}))
+        j = get(DATA + path + _q({"symbols": ",".join(symbols), **params, "limit": 10000, "sort": "asc", "page_token": token}))
         for sym, rows in (j.get("bars") or {}).items():
             out.setdefault(sym, []).extend(rows)
         token = j.get("next_page_token")
         if not token:
             return out
+
+
+def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str = "iex", adjustment: str = "split", long: bool = False) -> dict:
+    """Historical bars of many stocks. long: part of a long download, see patient()."""
+    get = patient if long else lambda url: call("GET", url)
+    return _pages("/v2/stocks/bars", symbols, get, timeframe=timeframe, start=start, end=end, adjustment=adjustment, feed=feed)
 
 
 def price_gap(sym: str, now) -> float | None:
@@ -91,18 +116,10 @@ def price_gap(sym: str, now) -> float | None:
     return g[len(g) // 2] if g else None
 
 
-def crypto_bars(symbols, timeframe: str, start: str, end: str | None = None) -> dict:
-    """Historical crypto bars (pairs like "BTC/USD"), following pagination -> {pair: [bar, ...] oldest first}."""
-    out, token = {}, None
-    while True:
-        j = call("GET", DATA + "/v1beta3/crypto/us/bars" + _q({
-            "symbols": ",".join(symbols), "timeframe": timeframe, "start": start, "end": end, "limit": 10000,
-            "sort": "asc", "page_token": token}), retries=6)
-        for sym, rows in (j.get("bars") or {}).items():
-            out.setdefault(sym, []).extend(rows)
-        token = j.get("next_page_token")
-        if not token:
-            return out
+def crypto_bars(symbols, timeframe: str, start: str, end: str | None = None, long: bool = False) -> dict:
+    """Historical bars of many coins (pairs like "BTC/USD")."""
+    get = patient if long else lambda url: call("GET", url, retries=6)
+    return _pages("/v1beta3/crypto/us/bars", symbols, get, timeframe=timeframe, start=start, end=end)
 
 
 def crypto_quotes(symbols) -> dict:

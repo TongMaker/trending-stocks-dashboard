@@ -62,7 +62,7 @@ def load_hours(pairs, now):
         pass
     known, new = [s for s in pairs if upto[row[s]] > t0], [s for s in pairs if upto[row[s]] == t0]
     for g in [known] * bool(known) + [new[i:i + 6] for i in range(0, len(new), 6)]:
-        got = A.crypto_bars(g, "1Hour", iso(max(t0, min(upto[row[s]] for s in g) - 2 * 3600)))
+        got = A.crypto_bars(g, "1Hour", iso(max(t0, min(upto[row[s]] for s in g) - 2 * 3600)), long=g is not known)
         for s in g:
             for r in got.get(s) or []:
                 i = (int(ts(r["t"]).timestamp()) - t0) // 3600

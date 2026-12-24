@@ -116,12 +116,10 @@ SEEN_FROM = date(2016, 2, 15)        # Alpaca's history begins in 2016: a stock 
 
 
 def chunked_bars(symbols, timeframe, start, chunk=200, **kw):
+    """Bars of thousands of stocks. Complete or an error: the bot would sell a stock that is missing here for having left the list."""
     out = {}
     for i in range(0, len(symbols), chunk):
-        try:
-            out.update(A.bars(symbols[i:i + chunk], timeframe, start, adjustment="split", **kw))
-        except Exception as e:
-            print(f"bars {timeframe} chunk {i}: {e}", flush=True)
+        out.update(A.bars(symbols[i:i + chunk], timeframe, start, adjustment="split", long=True, **kw))
     return out
 
 

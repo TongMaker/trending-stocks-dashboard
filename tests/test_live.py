@@ -195,3 +195,19 @@ def test_a_list_that_arrives_between_two_looks_is_not_missed():
     finally:
         L.arrived = real
     assert len([x for _, x in calls if x == "small_swing.py"]) == 2 and len(looks) <= 13, (len(looks), calls)
+
+
+def test_a_failed_scan_of_small_companies_is_repeated():
+    open_at, close_at = _day()
+    calls, _ = _fake(open_at - timedelta(minutes=30), open_at, close_at)
+    run, tries = L.run, []
+
+    def flaky(script, *args, timeout=None):
+        ok = run(script, *args, timeout=timeout)
+        if script == "small_caps.py":
+            tries.append(len(tries))
+            return len(tries) > 2                 # refused twice, then complete
+        return ok
+    L.run = flaky
+    L.main(["--budget", "10"])
+    assert [s for _, s in calls if s in ("small_caps.py", "backtest.py")] == ["small_caps.py", "backtest.py", "small_caps.py", "small_caps.py"]
