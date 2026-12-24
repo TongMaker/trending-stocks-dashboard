@@ -34,11 +34,10 @@ ENOUGH = 20                                    # fills with a quote before a mea
 # ---------------------------------------------------------------- prices
 def daily(syms, a, now, adjustment="split"):
     """{symbol: {day: (open, high, low, close)}} of the full market, finished sessions only."""
-    out, end = {}, (now - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    today = now.astimezone(ET).date()
+    out, today = {}, now.astimezone(ET).date()
     over = closings(today, today)[today] + timedelta(minutes=20) <= now               # also right on a day that closes early
     for i in range(0, len(syms), 100):
-        for s, rows in A.bars(syms[i:i + 100], "1Day", f"{a}T00:00:00Z", end, feed="sip", adjustment=adjustment).items():
+        for s, rows in A.bars(syms[i:i + 100], "1Day", f"{a}T00:00:00Z", adjustment=adjustment, **A.full_market()).items():
             out[s] = {d: (r["o"], r["h"], r["l"], r["c"]) for r in rows if (d := ts(r["t"]).astimezone(ET).date()) < today or over}
     return out
 
@@ -217,8 +216,8 @@ def stocks(now, equity):
     r, r0 = (small_test(split, spy, days, lists, mine, cap, scale, close, c) for c in (0.003, 0.0))
     out["small"] = entry(days, live_line(fills["small"], close, days, scale), r, r0, cap, months_of("small"), 21, costs("small", 30))
     cap = equity * SW.ALLOC * len(SW.KEYS)
-    ind = W.add_daily_indicators(W.daily_bars(A.bars(["SPY"], "1Day", "2016-01-01T00:00:00Z", adjustment="all")["SPY"]))
-    W.mark_plain(ind, A.bars(["SPY"], "1Day", "2016-01-01T00:00:00Z")["SPY"])
+    ind = W.add_daily_indicators(W.daily_bars(A.bars(["SPY"], "1Day", "2016-01-01T00:00:00Z", adjustment="all", **A.full_market())["SPY"]))
+    W.mark_plain(ind, A.bars(["SPY"], "1Day", "2016-01-01T00:00:00Z", **A.full_market())["SPY"])
     SW.apply_calendar(ind, SW.calendar(date(2016, 1, 1), now.date() + timedelta(days=40)))
     r, r0 = (daily_test(ind, spy, days, spy_held, cap, c) for c in (0.0003, 0.0))
     out["daily"] = entry(days, live_line(fills["daily"], close, days, scale), r, r0, cap, core_months(ind), 21, costs("daily", 3))

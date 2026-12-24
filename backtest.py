@@ -59,7 +59,7 @@ def run(live_keys=("orb",)):
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=DAYS)
     rawd = A.bars(sorted(set(P.UNIVERSE) | {"SPY"}), "1Day", (start - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                  adjustment="all")
+                  adjustment="all", **A.full_market())
     daily = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in rawd.items()}
     prep = P.prepare(daily, P.UNIVERSE)
     trending = P.allowed_by_day(prep, sorted(b["d"] for b in daily["SPY"]), "day", 10)
@@ -125,9 +125,9 @@ def run_swing(live_key=None):
     full = (split["is"][0], split["oos"][1])
     start = (datetime(full[0].year, full[0].month, full[0].day, tzinfo=timezone.utc) - timedelta(days=330))
     import picks as P
-    raw = A.bars(sorted(set(W.UNIVERSE) | set(P.UNIVERSE)), "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+    raw = A.bars(sorted(set(W.UNIVERSE) | set(P.UNIVERSE)), "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all", **A.full_market())
     series = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
-    W.mark_plain(series["SPY"], A.bars(["SPY"], "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"))["SPY"])
+    W.mark_plain(series["SPY"], A.bars(["SPY"], "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), **A.full_market())["SPY"])
     W.add_ranks(series)
     P.annotate_ranks(series, "swing")
     full = (full[0], max(b["d"] for b in series["SPY"]))   # extend through the latest close
@@ -151,7 +151,7 @@ def run_swing(live_key=None):
                            for k, d in split.items()}))
     print(f"swing backtest done in {time.time()-t0:.0f}s")
     return {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "min_trades": 15,
-            "universe": W.UNIVERSE, "capital": CAPITAL, "timeframe": "1Day", "feed": "IEX",
+            "universe": W.UNIVERSE, "capital": CAPITAL, "timeframe": "1Day", "feed": "SIP",
             "costs": {**S.Costs().describe(), "borrow_rate": 0.005}, "split": S.SPLIT,
             "window": {"start": full[0].isoformat(), "end": full[1].isoformat(),
                        "sessions": sum(1 for b in series["SPY"] if full[0] <= b["d"] <= full[1])},
@@ -165,7 +165,7 @@ def run_picks():
     import swing as W
     split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
     start = datetime(split["is"][0].year, split["is"][0].month, split["is"][0].day, tzinfo=timezone.utc) - timedelta(days=400)
-    raw = A.bars(P.UNIVERSE + ["SPY"], "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+    raw = A.bars(P.UNIVERSE + ["SPY"], "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all", **A.full_market())
     daily = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
     prep = P.prepare(daily, P.UNIVERSE)
     full = (split["is"][0], max(b["d"] for b in daily["SPY"]))

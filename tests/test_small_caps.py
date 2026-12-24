@@ -119,3 +119,66 @@ def test_small_market_has_the_shape_of_the_trending_page():
     have = {s["sym"] for s in M["stocks"]}
     assert M["stocks"][0]["price"] < 5 and set(M["lists"]) == {"active", "day", "hold", "newest"}   # no $5 floor, short history is fine
     assert all(set(v) <= have for v in M["lists"].values()) and {"session", "periods", "feature_label"} <= set(M["picks"])
+
+
+def test_daily_prices_are_official_and_only_today_runs_on_iex():
+    from datetime import datetime, timezone
+    import fetch_data as FD
+    bar = lambda d, o, h, l, c, v: {"t": f"2026-12-{d}T05:00:00Z", "o": o, "h": h, "l": l, "c": c, "v": v}
+    full = {"AAA": [bar(22, 9, 11, 8, 10, 1000), bar(23, 10, 12, 10, 11.5, 900)], "BBB": [bar(22, 5, 5, 5, 5, 70)]}         # BBB has not traded on the full tape today
+    iex, clock, asked = {"AAA": [bar(23, 10.1, 12.5, 10.2, 12.4, 30)], "BBB": [bar(23, 5, 6, 5, 6, 2)]}, [], []
+
+    def bars(syms, tf, start, end=None, feed="iex", adjustment="split"):
+        asked.append(feed)
+        assert feed == "iex" or end <= (clock[0] - timedelta(minutes=16)).strftime("%Y-%m-%dT%H:%M:%SZ"), "the free plan refuses the last 15 minutes"
+        return {s: list(r) for s, r in (full if feed == "sip" else iex).items()}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+    old = A.bars, A.trade, A.datetime, FD.datetime
+    A.bars, A.trade, A.datetime, FD.datetime = bars, (lambda *a, **k: [{"date": "2026-12-23", "open": "09:30", "close": "13:00"}]), Clock, Clock
+    try:
+        clock[:] = [datetime(2026, 12, 23, 16, 0, tzinfo=timezone.utc)]                       # 11:00 ET
+        rows = FD.daily_bars(["AAA", "BBB"])
+        assert rows["AAA"][0] == full["AAA"][0] and rows["AAA"][1:] == [bar(23, 10, 12.5, 10, 12.4, 900)] and rows["BBB"] == full["BBB"] + iex["BBB"]
+        asked.clear()
+        clock[:] = [datetime(2026, 12, 23, 18, 21, tzinfo=timezone.utc)]                      # 13:21 ET on a day that closes at 13:00
+        assert FD.daily_bars(["AAA", "BBB"]) == full and asked == ["sip"]
+    finally:
+        A.bars, A.trade, A.datetime, FD.datetime = old
+
+
+def test_the_live_ranking_is_the_one_of_the_training():
+    """The same prices in, the same ranking out: small_caps.py (live) and research_daily.py (training and test) are written separately."""
+    import numpy as np
+    import research_daily as R
+    rng, days, n = np.random.default_rng(4), sessions(date(2025, 3, 3), date(2026, 12, 23)), 140
+    T, names = len(days), [f"{chr(65 + i // 26)}{chr(65 + i % 26)}X" for i in range(140)]
+    X = np.full((5, T, n + len(R.EXTRA)), np.nan)
+    first = np.zeros(n + len(R.EXTRA), int)
+    for j in range(n + len(R.EXTRA)):
+        a = 0 if j >= n or j % 5 == 0 else int(rng.integers(0, T - 5))                       # some are older than the prices, some a week old
+        move = rng.normal(0.0005, 0.003 if j % 17 == 3 else rng.uniform(0.006, 0.05), T - a)          # every 17th hardly moves (a buyout target)
+        c = (1.5 if j % 23 == 7 else rng.uniform(5, 90)) * np.exp(np.cumsum(move))
+        o = c * np.exp(rng.normal(0, 0.002, T - a))
+        X[:, a:, j] = o, np.maximum(o, c) * 1.002, np.minimum(o, c) * 0.998, c, np.round(rng.uniform(0.2, 3) * 12e6 / c * rng.uniform(0.6, 1.5, T - a))
+        first[j] = date(2016, 1, 1).toordinal() if j % 35 == 0 else date(2023, 12, 1 if j % 2 else 22).toordinal() if a == 0 else days[a].replace(day=1).toordinal()
+    X[:, -1, 11] = np.nan                                                                    # no trade on the last day (halted)
+    syms = names + R.EXTRA
+    P = R.panel({"days": np.array([d.toordinal() for d in days]), "syms": np.array(syms), "first": first, "dead": np.zeros(len(syms), bool), "etb": np.ones(len(syms), bool),
+                 "name": np.array(syms), "X": X.astype(np.float32)})
+    daily = {s: [{"d": d, **dict(zip("ohlcv", (float(x) for x in X[:, i, j].astype(np.float32))))} for i, d in enumerate(days) if np.isfinite(X[3, i, j])] for j, s in enumerate(names)}
+    spy = [{"d": d, "c": float(c)} for d, c in zip(days, X[3, :, syms.index("SPY")])]
+    weights = {"lowvol": 3.0, "high": 2.55, "new": 0.75, "liq": 0.24, "mom6": 0.37, "momx": 0.4, "trend": 0.44, "rev": 0.3}
+    S, seen = R.score_of(P, weights), 0
+    for i in (T - 1, T - 40, T - 150):
+        test = [P["syms"][j] for j in np.argsort(-S[i], kind="stable") if np.isfinite(S[i, j])]
+        rows = SC.screen(daily, {s: date.fromordinal(int(f)) for s, f in zip(names, first)}, {}, spy, days[i])
+        score = {r["sym"]: SC.score(r, weights) for r in rows}
+        assert set(score) == set(test) and len(test) >= 30, (days[i], set(score) ^ set(test))
+        assert max(abs(score[s] - S[i, list(P["syms"]).index(s)]) for s in test) < 1e-6
+        assert sorted(score, key=lambda s: -score[s]) == test
+        seen += sum(X[3, i, names.index(s)] < 5 for s in test)
+    assert 0 < seen and len(rows) < n

@@ -261,9 +261,9 @@ def main():
     now = datetime.now(timezone.utc)
     et = now.astimezone(ET)
     raw = A.bars(UNIVERSE + ["SPY"], "1Day", (now - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                 adjustment="all")
-    # today's daily bar is still forming until the close: use it only after 16:15 ET
-    keep = lambda d: d < et.date() or (d == et.date() and et.time() >= dtime(16, 15))
+                 adjustment="all", **A.full_market())
+    # today's daily bar is still forming until the close: use it only after 16:20 ET
+    keep = lambda d: d < et.date() or (d == et.date() and et.time() >= dtime(16, 20))
     series = {s: W.add_daily_indicators([b for b in W.daily_bars(r) if keep(b["d"])]) for s, r in raw.items()}
     prep = prepare(series, UNIVERSE)
     asof = max(b["d"] for b in series["SPY"])

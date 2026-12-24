@@ -63,7 +63,7 @@ def assets(status):
         s, name = a.get("symbol", ""), a.get("name") or ""
         if a.get("exchange") not in SC.EXCHANGES or (status == "active" and not a.get("tradable")):
             continue
-        if not re.fullmatch(r"[A-Z]{1,5}", s) or (len(s) == 5 and s[-1] in "WURQ") or SC.EXCLUDE.search(name) or "acquisition" in name.lower():
+        if not re.fullmatch(r"[A-Z]{1,5}", s) or (len(s) == 5 and s[-1] in "WURQ") or SC.EXCLUDE.search(name):
             continue
         out[s] = (name, bool(a.get("easy_to_borrow")) and bool(a.get("shortable")))
     return out
@@ -135,6 +135,22 @@ def roll(x, n, least=None):
     c[n:], k[n:] = c[n:] - c[:-n], k[n:] - k[:-n]
     with np.errstate(invalid="ignore", divide="ignore"):
         return np.where(k >= (least or max(1, int(n * 0.7))), c / k, np.nan)
+
+
+def pct_rank(x):
+    """Percentile (0-100) of every value within its row, as small_caps.percentiles: equal values share the middle one, NaN stays NaN."""
+    out = np.full(x.shape, np.nan)
+    for i in range(len(x)):
+        m = np.isfinite(x[i])
+        v = np.sort(x[i, m])
+        out[i, m] = 50 * (np.searchsorted(v, x[i, m], "left") + np.searchsorted(v, x[i, m], "right")) / max(len(v), 1)
+    return out
+
+
+def rank_corr(a, b, least=20):
+    """Rank correlation of two values per stock over the stocks that have both (NaN = too few)."""
+    m = np.isfinite(a) & np.isfinite(b)
+    return np.corrcoef(pct_rank(a[None, m]), pct_rank(b[None, m]))[0, 1] if m.sum() >= least and np.ptp(a[m]) > 0 else np.nan
 
 
 def lag(x, n=1):
@@ -303,10 +319,8 @@ def score_of(P, weights):
            "trend": np.where(np.isfinite(s50), trend, 0.0), "rev": -sg["r20"], "night": sg["on60"], "nightday": sg["tug60"]}
     out = np.zeros_like(C)
     for k, w in weights.items():
-        x = np.where(ok & np.isfinite(raw[k]), raw[k], np.nan)
-        cnt = np.isfinite(x).sum(1, keepdims=True)
-        r = np.where(np.isfinite(x), x, np.inf).argsort(1, kind="stable").argsort(1) + 0.5
-        out += w * np.where(np.isfinite(x), 100 * r / np.maximum(cnt, 1), 50.0)
+        x = pct_rank(np.where(ok & np.isfinite(raw[k]), raw[k], np.nan))
+        out += w * np.where(np.isfinite(x), x, 50.0)
     return np.where(ok, out / sum(weights.values()), -np.inf)
 
 
@@ -689,15 +703,9 @@ def rolling():
     X = np.stack([np.where(ok, score_of(P, {k: 1.0}), np.nan) for k in R_KEYS], axis=2) / 100 - 0.5            # sessions x stocks x KPIs
     fwd = np.full_like(C, np.nan)
     fwd[:-H] = C[H:] / C[:-H] - 1
-    y = np.where(ok & np.isfinite(fwd), fwd, np.nan)
-    cnt = np.isfinite(y).sum(1, keepdims=True)
-    y = np.where(np.isfinite(y), (np.where(np.isfinite(y), y, np.inf).argsort(1, kind="stable").argsort(1) + 0.5) / np.maximum(cnt, 1) - 0.5, np.nan)
-    good = cnt[:, 0] >= 20
-
-    def corr(s, i):                                      # rank correlation of a score with what followed
-        m = np.isfinite(y[i]) & np.isfinite(s)
-        a = s[m].argsort(kind="stable").argsort()
-        return np.corrcoef(a, y[i, m])[0, 1] if m.sum() >= 20 and np.ptp(s[m]) > 0 else np.nan
+    y = pct_rank(np.where(ok & np.isfinite(fwd), fwd, np.nan)) / 100 - 0.5
+    good = np.isfinite(y).sum(1) >= 20
+    corr = lambda s, i: rank_corr(s, y[i])               # of a score with what followed
     ics = np.array([[corr(X[i, :, k], i) if good[i] else np.nan for k in range(len(R_KEYS))] for i in range(len(days))])
     dts = [date.fromordinal(int(d)) for d in days]
     ends = [i for i in range(len(days) - 1) if dts[i].month != dts[i + 1].month]                                 # last session of each month
@@ -842,6 +850,23 @@ def compare(old=None, new=None):
         print(f"COMPARE {rule}, stocks whose gain differs most (saved / fresh, as shares of the start money): " + ", ".join(f"{s} {x.get(s, 0):+.2f}/{y.get(s, 0):+.2f}" for s in d), flush=True)
 
 
+# ---------------------------------------------------------------- "daily_live": does the live screen, run now on real data, give the test's list?
+def live_list():
+    res, P = SC.run(), panel(load())
+    day, w = res["market"]["session"], {k: v for k, v in SC.DEFAULT_WEIGHTS.items() if v}
+    i = [date.fromordinal(int(d)).isoformat() for d in P["days"]].index(day)
+    s, live = score_of(P, w)[i], [r["sym"] for r in res["rows"]]
+    test = [str(P["syms"][j]) for j in np.argsort(-s, kind="stable") if np.isfinite(s[j])]
+    at = {x: j for j, x in enumerate(P["syms"].tolist())}
+    print(f"LIVE LIST of {day}: {res['universe']['candidates']} candidates live, {len(test)} in the test | same in top 10: {len(set(live[:10]) & set(test[:10]))}, top 30: {len(set(live[:30]) & set(test[:30]))} | "
+          f"only live {sorted(set(live) - set(test))[:20]} | only test {sorted(set(test[:len(live)]) - set(live))[:20]}", flush=True)
+    for n, r in enumerate(res["rows"][:30]):
+        x = r["sym"]
+        j, v = at.get(x), lambda a: float(a[i, at[x]])
+        print(f"{n + 1:3d} {x:5s} live {r['score']:6.2f} test " + (f"{s[j]:6.2f} place {test.index(x) + 1 if x in test else 0:3d} | price {r['price']:.2f}/{v(P['C']):.2f} | $M a day {r['liq'] / 1e6:.1f}/{np.exp(v(P['dv'])) / 1e6:.1f} | "
+              f"range {r['range']:.4f}/{v(P['atr']):.4f} | high {r['high']:.4f}/{v(P['sig']['high']):.4f} | mom6 {r['mom6']:+.3f}/{v(P['sig']['r126']):+.3f} | since {r['first']}/{date.fromordinal(int(P['first'][j]))}" if j is not None else "missing"), flush=True)
+
+
 if __name__ == "__main__":
     {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes, "daily_timing": timing, "daily_rolling": rolling,
-     "daily_compare": compare}[sys.argv[1]]()
+     "daily_compare": compare, "daily_live": live_list}[sys.argv[1]]()

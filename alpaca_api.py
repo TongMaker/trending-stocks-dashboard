@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 DATA = "https://data.alpaca.markets"
 PAPER = "https://paper-api.alpaca.markets"
@@ -59,6 +59,12 @@ def call(method: str, url: str, body=None, retries: int = 3):
 def trade(method: str, path: str, body=None, **params):
     """Trading API call — always the paper endpoint."""
     return call(method, PAPER + path + _q(params), body)
+
+
+def full_market() -> dict:
+    """bars(..., **full_market()): prices and volumes of all exchanges together (SIP), as in every study, instead of the IEX exchange alone.
+    The free plan has them once they are 15 minutes old: right for finished days, too late for the running price."""
+    return {"feed": "sip", "end": (datetime.now(timezone.utc) - timedelta(minutes=17)).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
 def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str = "iex",

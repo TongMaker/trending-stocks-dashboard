@@ -71,8 +71,7 @@ class Small:
         self.ics = np.array([[self.corr(self.X[i, :, k], i) for k in range(len(self.keys))] for i in range(len(self.days))])
 
     def corr(self, s, i):
-        m = np.isfinite(self.y[i]) & np.isfinite(s)
-        return np.corrcoef(s[m].argsort(kind="stable").argsort(), self.y[i, m].argsort(kind="stable").argsort())[0, 1] if m.sum() >= 20 and np.ptp(s[m]) > 0 else np.nan
+        return self.R.rank_corr(s, self.y[i])
 
     def train(self, e):
         """Weights known after session e, from the last MEMORY months whose next 21 sessions were over by then."""

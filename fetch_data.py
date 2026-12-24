@@ -2,7 +2,7 @@
 
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY (an Alpaca account's keys; paper keys work), HF_TOKEN.
 List  = Alpaca screener "most actives" by volume (penny stocks skipped).
-Data  = ~1 year of daily bars + last 5 sessions of 15-minute bars (free IEX feed).
+Data  = ~1 year of daily bars (finished days: full market; today's running price: IEX) + last 5 sessions of 15-minute bars (IEX).
 """
 import io
 import json
@@ -15,7 +15,7 @@ import alpaca_api as A
 import curves
 import fundamentals
 from account import latest_prices
-from common import BOTS, ET, SPACE, TRAINED, published, read_json, read_run, ts, write_run
+from common import BOTS, ET, SPACE, TRAINED, closings, published, read_json, read_run, ts, write_run
 from render import render_html
 
 FEED = os.environ.get("ALPACA_FEED", "iex")  # "iex" is free; "sip" needs a paid plan
@@ -24,8 +24,19 @@ TOP = 10
 
 
 def daily_bars(symbols):
-    start = (datetime.now(timezone.utc) - timedelta(days=400)).strftime("%Y-%m-%d")
-    return A.bars(symbols, "1Day", start, feed=FEED)
+    """A year of daily bars: official prices and volumes of the full market, which the free plan has 15 minutes late, so while
+    today is not over its price comes from the IEX exchange."""
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(ET).date()
+    out = A.bars(symbols, "1Day", (now - timedelta(days=400)).strftime("%Y-%m-%d"), **A.full_market())
+    if now < closings(today, today)[today] + timedelta(minutes=20):
+        for s, (b, *_) in A.bars(symbols, "1Day", today.isoformat(), feed=FEED).items():
+            rows = out.setdefault(s, [])
+            if rows and rows[-1]["t"][:10] == b["t"][:10]:
+                late = rows.pop()
+                b = {**late, "h": max(late["h"], b["h"]), "l": min(late["l"], b["l"]), "c": b["c"]}
+            rows.append(b)
+    return out
 
 
 def intraday_bars(symbols, sessions=5):
@@ -149,7 +160,7 @@ def collect():
     syms = dict.fromkeys(s["sym"] for m in (trend, small) if m for s in m["stocks"])
     trained = read_json(TRAINED)
     p = {"code": (os.environ.get("GITHUB_SHA") or "")[:7], "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": FEED.upper(),
-         "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · {FEED.upper()} feed",
+         "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · live prices from {FEED.upper()}",
          "account": acc, "bots": bots, "curves": curves.all_curves(bots),
          "market": {k: m for k, m in (("trend", trend), ("small", small)) if m}, "small_caps": read_run("small_caps"),
          "fundamentals": fundamentals_of(list(syms)), "fundamentals_enabled": bool(os.environ.get("FINNHUB_API_KEY")),

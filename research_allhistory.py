@@ -65,10 +65,7 @@ def small():
     fwd = np.full_like(C, np.nan)
     fwd[:-H] = C[H:] / C[:-H] - 1
     y = np.where(ok & np.isfinite(fwd), fwd, np.nan)
-
-    def corr(s, i):
-        m = np.isfinite(y[i]) & np.isfinite(s)
-        return np.corrcoef(s[m].argsort(kind="stable").argsort(), y[i, m].argsort(kind="stable").argsort())[0, 1] if m.sum() >= 20 and np.ptp(s[m]) > 0 else np.nan
+    corr = lambda s, i: R.rank_corr(s, y[i])
     ics = np.array([[corr(X[i, :, k], i) for k in range(len(keys))] for i in range(len(days))])
     dts = [date.fromordinal(int(d)) for d in days]
     unit = lambda w: w / w.sum()

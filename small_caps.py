@@ -2,15 +2,16 @@
 
 1. Universe: every active, tradable US stock on Alpaca listed on NYSE / Nasdaq / AMEX, minus ETFs, funds, warrants,
    units, rights and preferreds (by name and symbol pattern).
-2. Newer companies: first monthly bar on Alpaca within the last NEW_YEARS years (the free feed's
-   history starts in 2018-2020, so this is only reliable for screens after ~Nov 2023); price >= MIN_PRICE; median 20-day IEX dollar volume >= MIN_DV
-   (IEX carries a few % of all trading, so this is roughly $10M+ a day on the whole market).
+2. Newer companies: first traded within the last NEW_YEARS years; price >= MIN_PRICE; $10M+ a day (MIN_DV); moving 1%+ a day (MIN_RANGE).
+   All prices and volumes are those of the full market (SIP; the free plan has them once they are 15 minutes old), and the rules and KPIs are those
+   of the training and the test (research_daily.panel / score_of; tests/test_small_caps.py compares the two rankings), so the bot trades the list
+   that was tested. Until Dec 24 2026 the list came from IEX prices and an estimated volume floor: 5 to 7 of its top 10 were in the test's.
 3. KPIs per candidate, each turned into a 0–100 percentile among all candidates (higher = more potential):
      mom3 / mom6  3- and 6-month return (6-month: since the first trade if younger)
      rs           3-month return minus SPY's
      trend        above the 50-day average, above the 200-day (when it exists), 50-day rising
      high         close / 52-week high (near the high = strong)
-     liq          median 20-day dollar volume (easier, cheaper to trade)
+     liq          average 20-day dollar volume, geometric (easier, cheaper to trade)
      range        14-day ATR as % of price (room to move)
      surge        10-day / 60-day average volume (new interest)
      new          months since the first trade (newer = higher)
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import bisect
 import json
+import math
 import os
 import re
 import statistics as st
@@ -33,12 +35,11 @@ from datetime import date, datetime, timedelta, timezone
 import alpaca_api as A
 from common import ET, published, trained, ts, write_run
 
-NEW_YEARS = 3
-MIN_PRICE = 2.0
-MIN_DV = 200_000.0
+NEW_YEARS, MAX_AGE = 3, 1096         # days since the first of the month in which the stock first traded
+MIN_PRICE, MIN_DV = 2.0, 10e6
 EXCHANGES = {"NYSE", "NASDAQ", "AMEX"}
 EXCLUDE = re.compile(r"\b(ETF|ETN|Fund|Trust|Warrant|Warrants|Unit|Units|Rights?|Preferred|Depositary Shares|"
-                     r"Notes?|Bond|Acquisition Corp|Index|iShares|SPDR|ProShares|Direxion|Invesco|Vanguard)\b", re.I)
+                     r"Notes?|Bond|Acquisitions?|Index|iShares|SPDR|ProShares|Direxion|Invesco|Vanguard)\b", re.I)
 KPIS = [("mom3", "3-month momentum"), ("mom6", "6-month momentum"), ("rs", "Strength vs SPY"),
         ("trend", "Trend"), ("high", "Near 52-week high"), ("liq", "Liquidity"), ("range", "Daily range"),
         ("surge", "Volume surge"), ("new", "Newness"), ("small", "Small size"),
@@ -54,7 +55,7 @@ UNSHOWN = ("small", "rev", "lowvol", "seasoned", "new", "exchange")          # r
 DEFAULT_WEIGHTS = {**{k: 0 for k in FIXED_WEIGHTS}, **trained("small", FIXED_WEIGHTS, FIXED_WEIGHTS)}      # retrain.py renews them every month
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
 MIN_RANGE = 0.01     # 14-day average daily range; below it a "calm" stock is usually a buyout target pinned at the deal price
-VERSION = 6          # bump when the KPIs change, to recompute today's cached screen
+VERSION = 7          # bump when the KPIs change, to recompute today's cached screen
 
 
 def universe():
@@ -72,6 +73,9 @@ def universe():
     return out
 
 
+SEEN_FROM = date(2016, 2, 15)        # Alpaca's history begins in 2016: a stock that is there from the start is older
+
+
 def chunked_bars(symbols, timeframe, start, chunk=200, **kw):
     out = {}
     for i in range(0, len(symbols), chunk):
@@ -87,36 +91,35 @@ def sma(xs, n):
 
 
 def kpis(bars, first: date, spy_ret3, today: date):
-    """Raw KPI values from daily bars [{d, o, h, l, c, v}] up to the evaluation day (None when not computable)."""
+    """Raw KPI values from full-market daily bars [{d, o, h, l, c, v}] up to the evaluation day (None with too little history)."""
     c = [b["c"] for b in bars]
-    if len(c) < 30:
+    money = [math.log(b["c"] * b["v"]) for b in bars[-20:] if b["c"] * b["v"] > 0]
+    if len(c) < 30 or len(money) < 15:
         return None
-    dv = sorted(b["c"] * b["v"] for b in bars[-20:])
     ret = lambda n: c[-1] / c[-n - 1] - 1 if len(c) > n else c[-1] / c[0] - 1
     s50, s200 = sma(c, 50), sma(c, 200)
     s50_prev = sum(c[-60:-10]) / 50 if len(c) >= 60 else None
-    trs = [max(bars[i]["h"] - bars[i]["l"], abs(bars[i]["h"] - c[i - 1]), abs(bars[i]["l"] - c[i - 1]))
-           for i in range(max(1, len(bars) - 14), len(bars))]
+    trs = [(max(b["h"], a["c"]) - min(b["l"], a["c"])) / b["c"] for a, b in zip(bars[-15:], bars[-14:])]
     v10, v60 = [b["v"] for b in bars[-10:]], [b["v"] for b in bars[-60:]]
     trend = 0.0
     if s50:
         trend += 1 if c[-1] > s50 else 0
         trend += (1 if c[-1] > s200 else 0) if s200 else 0.5
         trend += (1 if s50_prev and s50 > s50_prev else 0)
-    rng = (sum(trs) / len(trs)) / c[-1] if trs else None
+    rng, month = sum(trs) / len(trs), ret(20)
     age_m = (today - first).days / 30.4
     return {"price": c[-1], "mom3": ret(63), "mom6": ret(126), "rs": ret(63) - spy_ret3, "trend": trend / 3,
-            "high": c[-1] / max(c[-252:]), "liq": dv[len(dv) // 2], "range": rng,
+            "high": c[-1] / max(c[-252:]), "liq": math.exp(sum(money) / len(money)), "range": rng,
             "surge": (sum(v10) / len(v10)) / (sum(v60) / len(v60)) if sum(v60) else None,
-            "new": -age_m, "ret1m": ret(21),
-            "rev": -ret(21),                                                   # last month's losers score high
-            "momx": (1 + ret(126)) / (1 + ret(21)) - 1,                        # 6-month momentum without the last month
-            "lowvol": -rng if rng is not None else None,                       # calmer stocks score high
+            "new": -age_m, "ret1m": month,
+            "rev": -month,                                                     # last month's losers score high
+            "momx": (1 + ret(126)) / (1 + month) - 1,                          # 6-month momentum without the last month
+            "lowvol": -rng,                                                    # calmer stocks score high
             "seasoned": age_m}
 
 
 # ---- the intraday list ("Day trade"): needs only a few days of trading, so companies count from their first week
-DAY_MIN_BARS, DAY_MIN_PRICE, DAY_MIN_DV, DAY_N = 3, 5.0, 20e6, 10       # dollar volume here is full-market (SIP), not IEX
+DAY_MIN_BARS, DAY_MIN_PRICE, DAY_MIN_DV, DAY_N = 3, 5.0, 20e6, 10
 
 
 def day_kpis(bars, first, upto):
@@ -201,29 +204,26 @@ def percentiles(rows, key):
             continue
         lo = sum(1 for x in vals if x < v)
         eq = sum(1 for x in vals if x == v)
-        r.setdefault("pct", {})[key] = round(100 * (lo + 0.5 * eq) / len(vals), 1)
+        r.setdefault("pct", {})[key] = 100 * (lo + 0.5 * eq) / len(vals)
 
 
 def score(r, weights):
     tw = sum(weights.values()) or 1
-    return round(sum(r["pct"].get(k, 50.0) * w for k, w in weights.items()) / tw, 1)
+    return sum(r["pct"].get(k, 50.0) * w for k, w in weights.items()) / tw
 
 
-def screen(daily, firsts, names, spy, upto: date, today_for_age: date):
-    """Candidates and their KPIs using data up to `upto` only."""
+def screen(daily, firsts, names, spy, upto: date):
+    """Candidates after the session `upto` and their KPIs, using data up to it only."""
     sc = [b["c"] for b in spy if b["d"] <= upto]
     spy3 = sc[-1] / sc[-64] - 1 if len(sc) > 64 else 0.0
     rows = []
-    cutoff = today_for_age - timedelta(days=int(365.25 * NEW_YEARS))
     for s, bars in daily.items():
-        f = firsts.get(s)
-        if not f or f < cutoff or f <= date(2016, 1, 31):
+        f, b = firsts.get(s), [x for x in bars if x["d"] <= upto]
+        if not f or f <= SEEN_FROM or (upto - f).days > MAX_AGE or not b or b[-1]["d"] != upto:
             continue
-        b = [x for x in bars if x["d"] <= upto]
-        k = kpis(b, f, spy3, today_for_age) if b else None
-        if not k or k["price"] < MIN_PRICE or k["liq"] < MIN_DV:
-            continue
-        rows.append({"sym": s, **names.get(s, {}), "first": f.isoformat(), **k})
+        k = kpis(b, f, spy3, upto)
+        if k and k["price"] >= MIN_PRICE and k["liq"] >= MIN_DV and k["range"] >= MIN_RANGE:
+            rows.append({"sym": s, **names.get(s, {}), "first": f.isoformat(), **k})
     for key, _ in KPIS:
         if key != "small":
             percentiles(rows, key)
@@ -265,35 +265,23 @@ def run():
     today = datetime.now(timezone.utc).date()
     uni = universe()
     names = {u["sym"]: {"name": u["name"], "exchange": u["exchange"]} for u in uni}
-    syms = sorted(names)
-    monthly = chunked_bars(syms, "1Month", "2016-01-01T00:00:00Z")
-    firsts = {s: ts(r[0]["t"]).date() for s, r in monthly.items() if r}
-    cutoff = today - timedelta(days=int(365.25 * NEW_YEARS) + 100)
-    newer = [s for s, f in firsts.items() if f >= cutoff and f > date(2016, 1, 31)]
+    monthly = chunked_bars(sorted(names), "1Month", "2016-01-01T00:00:00Z", **A.full_market())
+    firsts = {s: ts(r[0]["t"]).astimezone(ET).date() for s, r in monthly.items() if r}
+    newer = [s for s, d in firsts.items() if d > SEEN_FROM and (today - d).days <= MAX_AGE + LOOKBACK * 2]          # the look-back check needs some that are older by now
     print(f"universe {len(uni)} stocks | monthly history {len(monthly)} | newer than {NEW_YEARS}y: {len(newer)} | "
           f"{time.time()-t0:.0f}s", flush=True)
-    start = (today - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    raw = chunked_bars(newer + ["SPY"], "1Day", start)
-    daily = {s: [{"d": ts(r["t"]).date(), "o": r["o"], "h": r["h"],
-                  "l": r["l"], "c": r["c"], "v": r.get("v") or 0} for r in rows] for s, rows in raw.items()}
+    raw = chunked_bars(newer + ["SPY"], "1Day", (today - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), **A.full_market())
     et = datetime.now(ET)
-    if (et.hour, et.minute) < (16, 15):                     # today's bar is unfinished: rank on completed days only
-        daily = {s: [b for b in v if b["d"] < et.date()] for s, v in daily.items()}
-        daily = {s: v for s, v in daily.items() if v}
-    spy = daily.pop("SPY", [])
-    # full-market bars (the free plan has them once they are 15 minutes old): real dollar volume and true first trades
-    end = (datetime.now(timezone.utc) - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    day_ = lambda r: ts(r["t"]).astimezone(ET).date()
-    sip_first = {s: day_(r[0]) for s, r in chunked_bars(newer, "1Month", "2016-01-01T00:00:00Z", feed="sip", end=end).items() if r}
-    sip = chunked_bars(newer, "1Day", (today - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%SZ"), feed="sip", end=end)
-    session, day_rows = spy[-1]["d"] if spy else today, []
-    for s, r in sip.items():
-        b = [{"d": day_(x), "h": x["h"], "l": x["l"], "c": x["c"], "v": x["v"]} for x in r if day_(x) <= session]
-        f1 = sip_first.get(s)
-        k = day_kpis(b[-21:], b[0]["d"] if len(b) < 21 else f1, session) if b and f1 and f1 >= today - timedelta(days=1096) and b[-1]["d"] == session else None
+    done = et.date() + timedelta(days=(et.hour, et.minute) >= (16, 20))                     # today's bar is unfinished before: rank on completed days only
+    daily = {s: b for s, rows in raw.items() if (b := [{"d": d, **{k: r[k] for k in "ohlcv"}} for r in rows if (d := ts(r["t"]).astimezone(ET).date()) < done])}
+    spy = daily.pop("SPY")
+    session, day_rows = spy[-1]["d"], []
+    for s, b in daily.items():
+        young = (session - firsts[s]).days <= MAX_AGE and b[-1]["d"] == session
+        k = day_kpis(b[-21:], b[0]["d"] if len(b) < 21 else firsts[s], session) if young else None
         if k:
             day_rows.append({"sym": s, **k})
-    rows = screen(daily, firsts, names, spy, today, today)
+    rows = screen(daily, firsts, names, spy, session)
     prev = published().get("small_caps") or {}
     rows.sort(key=lambda r: score(r, {k: w for k, w in DEFAULT_WEIGHTS.items() if k != "small"}), reverse=True)
     prof = profiles([r["sym"] for r in rows[:PROFILE_N]], prev.get("profiles"))
@@ -313,9 +301,6 @@ def run():
     for r in rows:
         r["score"] = score(r, DEFAULT_WEIGHTS)
     rows.sort(key=lambda r: r["score"], reverse=True)
-    pinned = [r["sym"] for r in rows if (r["range"] or 0) < MIN_RANGE]
-    print(f"left out, range under {MIN_RANGE:.0%} a day: {' '.join(pinned[:20])}", flush=True)
-    rows = [r for r in rows if (r["range"] or 0) >= MIN_RANGE]
     day_rows = [r for r in day_rows if r["sym"] not in old]
     market = market_lists(day_rows, rows, session.isoformat())
     print(f"intraday list: {len(day_rows)} companies trade enough, youngest {min((r['age'] for r in day_rows), default=0)} days | "
@@ -333,7 +318,7 @@ def run():
     val = None
     if len(spy) > LOOKBACK + 1:
         t_then = spy[-LOOKBACK - 1]["d"]
-        then = screen(daily, firsts, names, spy, t_then, t_then)
+        then = screen(daily, firsts, names, spy, t_then)
         for r in then:
             r["score"] = score(r, {k: w for k, w in DEFAULT_WEIGHTS.items() if k != "small"})
             last = daily[r["sym"]][-1]["c"]
@@ -348,16 +333,16 @@ def run():
                    "bottom20": sum(r["fwd"] for r in bottom) / n, "all": sum(r["fwd"] for r in allr) / len(allr),
                    "median": med, "spy": spy_fwd, "top20_beat_median": sum(1 for r in top if r["fwd"] > med) / n,
                    "top20_up": sum(1 for r in top if r["fwd"] > 0) / n,
-                   "top": [{"sym": r["sym"], "score": r["score"], "fwd": round(r["fwd"], 4)} for r in top]}
+                   "top": [{"sym": r["sym"], "score": round(r["score"], 1), "fwd": round(r["fwd"], 4)} for r in top]}
     out_rows = []
     for r in rows[:TOP_ROWS]:
         bars = daily[r["sym"]]
         wk = [bars[i]["c"] for i in range(len(bars) - 1, -1, -5)][::-1][-53:]
         out_rows.append({k: (round(v, 5) if isinstance(v, float) else v) for k, v in r.items() if k not in UNSHOWN}
-                        | {"w": [round(x, 3) for x in wk], "w_end": bars[-1]["d"].isoformat()})
+                        | {"pct": {k: round(v, 2) for k, v in r["pct"].items()}, "score": round(r["score"], 2), "w": [round(x, 3) for x in wk], "w_end": bars[-1]["d"].isoformat()})
     res = {"version": VERSION, "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "as_of_day": today.isoformat(),
            "universe": {"assets": len(uni), "with_history": len(monthly), "newer": len(newer), "candidates": len(rows)},
-           "rules": {"new_years": NEW_YEARS, "min_price": MIN_PRICE, "min_iex_dollar_volume": MIN_DV},
+           "rules": {"new_years": NEW_YEARS, "min_price": MIN_PRICE, "min_dollar_volume": MIN_DV, "min_range": MIN_RANGE},
            "kpis": [{"key": k, "label": l} for k, l in KPIS], "default_weights": DEFAULT_WEIGHTS,
            "rows": out_rows, "market": market, "validation": val, "profiles": prof}
     print(f"small caps: {len(rows)} candidates, top {out_rows[0]['sym'] if out_rows else '-'} | validation "

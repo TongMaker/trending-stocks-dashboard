@@ -103,7 +103,7 @@ def trade_day(out, now, sessions, held, todo, window):
     today = now.astimezone(ET).date()
     decision_day = [d for d in sessions if d < today][-1]
     univ = sorted({s for k in todo for s in MS[k].universe()} | {"SPY"})
-    raw = A.bars(univ, "1Day", (now - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
+    raw = A.bars(univ, "1Day", (now - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all", **A.full_market())
     series = {s: W.add_daily_indicators([b for b in W.daily_bars(r) if b["d"] <= decision_day]) for s, r in raw.items()}
     hist = calendar(decision_day - timedelta(days=40), today + timedelta(days=40))
     for bars in series.values():

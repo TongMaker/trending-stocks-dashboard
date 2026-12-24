@@ -48,7 +48,7 @@ def closings(a, b):
 
 
 def spy_trend(now) -> dict:
-    """The one market filter of the daily, small-company and options bots: SPY's last finished close against the average of its last 200, on plain
+    """The one market filter of the daily, small-company and options bots: SPY's last official close against the average of its last 200, on plain
     prices as charts show them (no dividends added back). Today's close counts from 20 minutes after the bell, so nothing changes while the market
     is open. Kept until the next close is due; "on" is None while the history is missing."""
     t = read_run("spy_trend")
@@ -56,7 +56,7 @@ def spy_trend(now) -> dict:
         return t
     today = now.astimezone(ET).date()
     done = closings(today, today)[today] + timedelta(minutes=20)
-    rows = A.bars(["SPY"], "1Day", (now - timedelta(days=330)).strftime("%Y-%m-%dT%H:%M:%SZ")).get("SPY") or []
+    rows = A.bars(["SPY"], "1Day", (now - timedelta(days=330)).strftime("%Y-%m-%dT%H:%M:%SZ"), **A.full_market()).get("SPY") or []
     c = [(d, float(r["c"])) for r in rows if (d := ts(r["t"]).astimezone(ET).date()) < today or now >= done]
     if len(c) < 200:
         return {"day": None, "on": None, "spy": c[-1][1] if c else None, "ma200": None}
