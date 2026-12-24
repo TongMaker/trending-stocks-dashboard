@@ -952,7 +952,7 @@ const usd=(v,d=0)=>v==null?"—":(v<0?"−":"")+"$"+Math.abs(v).toLocaleString("
 const susd=(v,d=0)=>v==null?"—":(v>=0?"+":"−")+"$"+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
 const etShort=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 const tET=s=>s?etShort.format(new Date(s)):"—";
-function agoTxt(s){const m=(Date.now()-new Date(s))/60000;return m<1?"just now":m<60?Math.round(m)+" min ago":m<2880?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago";}
+function agoTxt(s){if(!s)return "not yet";const m=(Date.now()-new Date(s))/60000;return m<1?"just now":m<60?Math.round(m)+" min ago":m<2880?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago";}
 function table(cols,rows,emptyMsg){
   if(!rows.length) return el("div",{class:"empty",text:emptyMsg});
   const t=el("table",{class:"tbl num"}),hr=el("tr");
@@ -1408,12 +1408,12 @@ function renderWatch(sel){
 const COIN_KPI={calm:"Calm",nolotto:"No huge jump",liquid:"Volume",high:"Near high",mom7:"No recent jump",trend:"Not stretched"};
 function renderCoins(host,X){
   const all=X.ranking||[],W=Object.entries(X.weights||{}).sort((a,b)=>b[1]-a[1]),rows=all.filter((r,i)=>i<12||/holding|buying|new high/.test(r.note)&&!/waiting/.test(r.note));
-  $("trscant").textContent=`${rows.length} of ${all.length} coins · checked ${agoTxt(X.as_of)}`;
+  $("trscant").textContent=all.length?`${rows.length} of ${all.length} coins · checked ${agoTxt(X.as_of)}`:"first check is running";
   const cell=v=>el("span",{class:"kc",style:v==null?"":`background:color-mix(in srgb,${css(v>=50?"--up":"--down")} ${Math.round(Math.abs(v-50)*.7)}%,transparent)`,text:v==null?"—":String(Math.round(v))});
   const none="The ranking appears after the bot's first check.",coin=r=>r.sym.split("/")[0];
   host.replaceChildren(phone()?cards(rows,r=>[`${r.rank}. ${coin(r)}`,`Score ${r.score==null?"—":r.score.toFixed(0)}`,"",r.note,`${r.price!=null?money(r.price):"—"}${r.day_pct!=null?", "+pct(r.day_pct,1)+" in 24 h":""}`],none):table([{h:"#",f:r=>String(r.rank)},{h:"Coin",l:1,f:r=>two(el("span",{class:"sym",text:coin(r)}),r.note,1)},{h:"Score",f:r=>el("b",{text:r.score==null?"—":r.score.toFixed(0)})},
     {h:"Price, 24 h",f:r=>r.price==null?"—":r.day_pct!=null?two(money(r.price),pct(r.day_pct,1),0,cls(r.day_pct)):money(r.price)},{h:"To new high",f:r=>r.to_high==null?"—":r.to_high>=0?"reached":pct(-r.to_high,1)},...W.map(([k])=>({h:COIN_KPI[k]||k,f:r=>cell((r.parts||{})[k])}))],rows,none));
-  $("trscann").textContent="Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${COIN_KPI[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+". The weights come from how well each KPI ranked the next week's returns in 2021–2024.";
+  $("trscann").textContent=!all.length?"":"Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${COIN_KPI[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+". The weights come from how well each KPI ranked the next week's returns in 2021–2024.";
 }
 /* ---- Strategies tab */
 function renderScore(T,P){

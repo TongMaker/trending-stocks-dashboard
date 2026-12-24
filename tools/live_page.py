@@ -1,7 +1,8 @@
 """The published page's data, opened here: checks a template against what is really live (the sandbox cannot reach the Space).
 
   research.yml mode live_page          prints the public data.json into the log (`--print`; no token, so nothing private can get there)
-  python tools/live_page.py OUT.html   renders the working copy's template with the data of the latest finished live_page run
+  python tools/live_page.py OUT.html   renders the working copy's template with the data of the latest finished live_page run,
+                                       and OUT_start.html: the same without the reports that are missing right after a restart
 """
 import base64
 import gzip
@@ -15,6 +16,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
+LATE = ("small_caps", "small_market", "small_swing", "small_intraday", "swing_bot", "options_bot", "crypto_bot", "backtest")
 URL = "https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard/resolve/main/data.json"
 
 
@@ -39,6 +41,8 @@ def main(out):
             data = json.loads(gzip.decompress(base64.b64decode("".join(parts))))
             with open(out, "w") as fh:
                 fh.write(render.render_html(data))
+            with open(out.replace(".html", "_start.html"), "w") as fh:
+                fh.write(render.render_html({k: v for k, v in data.items() if k not in LATE}))
             print(f"wrote {out}: page data of {data['updated']} (run {r['id']})")
             return
     sys.exit("no finished live_page run found")
