@@ -38,7 +38,7 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
    A run lasts 330 minutes. On a half day (close 13:00 ET) one run covers the whole session if it starts between 07:36 and 07:58 ET: it must
    end more than 5 minutes after the close (`live.hand_over`), and the daily bot sends its orders from 08:00 ET. On a normal day (6.5 h) one
    hand-over during the session cannot be avoided.
-5. Repository variables that change live behaviour without code: `BOT_ENABLED`, `INTRADAY_LIVE` (`on` resumes the two 5-minute bots; unset = paused, they report `disabled`), `BOT_STRATEGY`,
+5. Repository variables that change live behaviour without code: `BOT_ENABLED`, `BOT_STRATEGY`,
    `BOT_UNIVERSE`, `SWING_STRATEGY`, `INTRADAY_ALLOC`, `SWING_ALLOC`, `LIVE_LOOP` (off = one cycle per run),
    `OPT_STRATEGY`, `OPT_ALLOC` (options bot), `CRYPTO_ALLOC` (default 0.02; 0 = no new buys), `NIGHT_DATA` (s, default 600; needs adding to `update.yml` first), `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120), `LIVE_CHAIN` (off = no overnight chain; cron only).
    One `update.yml` run is normally in progress at any time (the chain); a second one waits in the queue.

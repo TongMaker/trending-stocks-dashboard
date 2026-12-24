@@ -1,13 +1,12 @@
 # Progress log
 
-## Current state (2026-12-24, 07:40 ET, before the open; early close today 13:00 ET)
-- **Snapshot 07:38 ET:** equity $100,454.66 (+$52.64 today: options put +$51.00, small companies +$1.71). Gain since each bot started: options +$445.50
-  (the open put), small companies +$14.33 (ten holdings +$21.04, five closed 5-minute trades −$6.71), trending −$4.68 (18 closed), daily and crypto $0.
-- **Confirmed:** runner restarted 07:37 ET on d390208 (run 51586509039, covers the whole session); page back in under a minute; both 5-minute bots
-  report `disabled` with no positions (paused, row 47). The crypto bot's first report after the restart was not in yet at 07:38.
-- **Still to confirm today:** 08:00 ET daily bot orders ~67–69 SPY for the open → 10:35 small holdings re-ranked → close 13:00.
-  Options and crypto wait for their filters (SPY 734.48 < 736.70; BTC ~47,000 < ~69,800). Checks at 08:04 and 13:12 ET: write the outcome here.
-- **Account (paper, ~$100k):** six bots (daily, small multi-day, options, crypto running; intraday and small 5-minute paused, their 15% in cash), all stateless (they read back their own tagged orders); trading client is
+## Current state (2026-12-24, 07:05 ET, before the open; early close today 13:00 ET)
+- **Snapshot 06:54 ET:** equity $100,413.78 (+$11.76 today). Gain since each bot started: options +$404.50 (the open put), small companies +$14.45
+  (ten holdings +$21.16, five closed 5-minute trades −$6.71), trending −$4.68 (18 closed), daily and crypto $0 (no trades yet).
+- **Plan for today, not yet confirmed:** runner restart 07:37 ET on the latest code (one run then covers the session) → 08:00 ET daily bot orders ~67–69 SPY
+  for the open → 10:35 small holdings re-ranked → close 13:00. Both 5-minute bots are paused (row 47). Options and crypto wait for their filters (SPY 734.48 < 736.70; BTC ~47,000 < ~69,800).
+  Checks planned after the restart (08:04 ET), after the first trades (10:20 ET) and after the close (13:12 ET): write the outcome here.
+- **Account (paper, ~$100k):** six bots (daily, intraday, small multi-day, small 5-minute, options, crypto), all stateless (they read back their own tagged orders); trading client is
   hard-wired to Alpaca's PAPER endpoint. Repo is **public** (free Actions minutes).
 - **Daily (70%, `SWING_STRATEGY=core`, since Dec 23):** SPY while it closed above its 200-day average, always through
   the month turn (last session's open → open of session 4) and, since Dec 24, the last five sessions of the year. Buys are cut to what
@@ -30,7 +29,7 @@
     the top 30, 15% stop resting at Alpaca (GTC), half-size buys while SPY < 200-day (`SMALL_WEAK` 0.5; 0 = cash, and
     sells what it holds). First trades Dec 23 12:18 ET: MBGL HNGE CHYM MMED CON SUNB VYLR TRAX MFP MICC, ~$4,700, all
     ten stops confirmed; held over Christmas (gap risk).
-  - 5-minute, **paused since Dec 24 (row 47)**, `trader.py` with the `SMALL_BOT` env (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): v3 + orb (row 43)
+  - 5-minute, `trader.py` with the `SMALL_BOT` env (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): v3 + orb (row 43)
     on the ten newer companies with the busiest opening (09:36 ET) that the first book does not hold, flat before the close; both 5-minute
     bots skip a stock whose bid-ask gap 16 minutes ago was above 0.3% (`trader.MAX_GAP`). No tested edge. First trades Dec 23 (old methods, all ldm, 15:31–15:40 ET): 5 closed, 1 won, −$6.71.
   - Evidence after costs, IS / OOS: +72.5% / +133.6% (SPY +46.2% / +18.9%), but +13.8% OOS without SNDK. Longer test with delisted
