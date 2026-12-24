@@ -95,8 +95,20 @@ def dispatch_next() -> None:
           flush=True)
 
 
+def fresh_weights() -> None:
+    """The monthly training (retrain.py) may have committed new weights since this run was checked out."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    try:
+        r = subprocess.run("git fetch -q --depth=1 origin main && git checkout -q FETCH_HEAD -- data", shell=True, timeout=60, capture_output=True, text=True)
+        print("[live] ranking weights up to date" if r.returncode == 0 else f"[live] weights not refreshed: {r.stderr[:200]}", flush=True)
+    except subprocess.TimeoutExpired:
+        print("[live] weights not refreshed: timeout", flush=True)
+
+
 def daily_lists() -> None:
     """Rebuilt only when stale (each keeps the day it was built for): ~5 min each once a day, a second otherwise."""
+    fresh_weights()
     run("picks.py")                                                # quick, and the bots trade its list: not in the background
 
     def slow():

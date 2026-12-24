@@ -15,7 +15,7 @@ History, results and decisions: `.claude/PROGRESS.md` (read its "Current state" 
 
 ## Flow (`.github/workflows/update.yml` → `live.py`, one loop once a minute, hands over to a new run every 330 min)
 crypto_trader every minute, always · stock bots every 60 s in the session, every 5 min in the 90 min before the open ·
-once a day in the background: `picks.py`, `backtest.py --if-stale`, `small_caps.py --if-stale` · `fetch_data.py` in the
+once a day in the background: the newest `data/` from main (monthly weights), `picks.py`, `backtest.py --if-stale`, `small_caps.py --if-stale` · `fetch_data.py` in the
 background every 2 min (10 min while the market is closed): market data + every bot's JSON report → `render.py` →
 index.html + data.json on the Space. Reports are written with `common.write_json` (atomic), because the page is built
 while the bots run.
@@ -33,14 +33,15 @@ while the bots run.
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
 | options_trader.py | options paper bot: several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |
 | small_swing.py | small-company paper bot: daily re-ranked top 10 held for days, trades from 10:35 ET (`ss-` tags) → small_swing.json | `TOP`, `KEEP`, `STOP`, `FROM`, `SMALL_ALLOC`, `SMALL_WEAK` |
-| crypto_trader.py | crypto paper bot, every minute 24/7 (`cr-`/`crx-` tags, no fixed stop while `RULE["stop"]` is 0), one decision per UTC day → crypto_bot.json (KPI ranking) | `RULE`, `WEIGHTS`, `CRYPTO_ALLOC` |
+| crypto_trader.py | crypto paper bot, every minute 24/7 (`cr-`/`crx-` tags, no fixed stop while `RULE["stop"]` is 0), one decision per UTC day → crypto_bot.json (KPI ranking) | `RULE`, `WEIGHTS` (from data/trained.json), `FIXED_WEIGHTS` (fallback), `CRYPTO_ALLOC` |
 | crypto_signals.py / research_crypto.py | coin KPIs, scores, filters and rules shared by bot and study / the study (modes `crypto`, `crypto_refine`) | `KPIS`, `rule`, `build`, `BASE` |
-| export_backtests.py | test histories for the Strategies tab → data/bt_small.json, data/bt_crypto.json (committed) | `small`, `crypto`, `--save` |
+| retrain.py | **monthly training** (`.github/workflows/retrain.yml`, first days of the month): learns the KPI weights of the small-company and coin rankings again on all history, safety check against the fixed weights, commits `data/trained.json` + test histories. Dry run: `research.yml` mode `daily_crypto_retrain` | `Small`, `crypto_walk`, `check` |
+| export_backtests.py | helpers for the test histories of the Strategies tab (data/bt_small.json, data/bt_crypto.json, written by retrain.py) | `pack`, `packed`, `crypto_histories` |
 | research_daily.py | full-market daily bars since 2018 incl. delisted names (Actions cache): day/night legs, long small-company test, real quoted costs, time of day (`research.yml` modes `daily_*`, row 45) | `panel`, `book`, `quotes`, `timing` |
 | research_smallswing.py | multi-day small-company test on corrected data (`research.yml` modes `smallswing`, `smallrefine` = filter/keep grid, `smallconc` = rerun without the best names) | `RULES`, `STOPS` |
 | research_smallday.py | intraday trading of newer companies: 8 daily lists × 20 methods, measured spreads, SIP volumes (`research.yml` modes `smallday`, `smallday_probe`; ~35 min) | `RULES`, `GRID`, `START`, `IS_END` |
 | research_stops.py | stop rules for the small-company and intraday bots (row 40) | `small_policies`, `INTRA`, `with_stop` |
-| small_caps.py | Market → Small companies: daily scan of Alpaca's listed stocks, newer than 3 y, 10 KPIs as percentiles, weighted score, 3-month look-back check | `KPIS`, `DEFAULT_WEIGHTS`, `screen`, `run` |
+| small_caps.py | Market → Small companies: daily scan of Alpaca's listed stocks, newer than 3 y, 10 KPIs as percentiles, weighted score, 3-month look-back check | `KPIS`, `DEFAULT_WEIGHTS` (from data/trained.json), `FIXED_WEIGHTS` (fallback), `screen`, `run` |
 | options_real.py | real-price replay pricer (Alpaca historical SPY option bars, Feb 2024 →) | `RealPricer` |
 | research_options.py | options research + model check vs real quotes (`research.yml` mode `options`) | `run_all`, `model_check` |
 | earnings.py | earnings-day research: event dates (volume / gap / news / SEC EDGAR), intraday + drift rules, summary | `LARGE_CAPS`, `find_events`, `intraday_trades`, `drift_trades` |
@@ -51,7 +52,7 @@ while the bots run.
 | templates/dashboard.html | whole UI (~1600 lines; tabs Market / Trading / Strategies; font embedded by render.py) — grep, don't read | `allBots`, `botHow`, `nextSteps`, `palItems`, `renderTrade`, `renderStrat`, `renderBT`, `renderOptions`, `renderSmall`, `renderLists`, `renderFund`, `renderWhy`, `METHOD_INFO`, `lineChart` |
 | tests/ | offline suite + in-memory broker | `python -I tests/run.py` |
 | live.py | the runner: phases open / pre / closed, background jobs, hand-over | `BOTS`, `PAGE`, `LIVE_LOOP=off` |
-| common.py | helpers every bot shares: `ts`, `f`, `Actions` (log), `trade_stats`, `read_json`, `write_json`, `LIVE` | |
+| common.py | helpers every bot shares: `ts`, `f`, `Actions` (log), `trade_stats`, `read_json`, `write_json`, `trained` (weights of the last training or the fixed ones), `LIVE` | |
 | tools/ | `run_log.py` (condensed Actions logs), `preview.py` (offline UI preview), `live_page.py` (the same with the real published data, via mode `live_page`), `check_page.js` (all views at 10 widths), `order_check.py` (mode `order_check`: a $12 Bitcoin round trip on the paper account), `rehearsal.py` (a whole simulated session of all stock bots sharing one account) | |
 
 ## Rules
@@ -60,7 +61,7 @@ while the bots run.
 - After every meaningful change update `.claude/PROGRESS.md` (`.claude/skills/progress-log`).
 - Change rules only through walk-forward (`.claude/skills/walk-forward-research`): choose on in-sample, report
   out-of-sample, record both in the comment above `IMPROVED` / `SWING_IMPROVED`, bump `backtest.VERSION`.
-- Run `python -I tests/run.py` before every push. Generated JSON/HTML is gitignored — never commit it.
+- Run `python -I tests/run.py` before every push. Generated JSON/HTML is gitignored — never commit it (exception: `data/`, written by the monthly training).
 
 ## Token savers
 - Never read data.json / index.html / *.json outputs (denied in `.claude/settings.json`). For the live Space use

@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 
 R, Q = 0.04, 0.013
 ATM_MULT, SKEW_A, SKEW_B = 0.95, 0.35, 0.05     # ATM vol = ATM_MULT x VIX; skew 1 - A m + B m^2 (calibrate())
-SPLIT = {"is": ("2016-01-04", "2023-12-29"), "oos": ("2024-01-02", "2026-12-18")}
+SPLIT = {"is": ("2016-01-04", "2023-12-29"), "oos": ("2024-01-02", date.today().isoformat())}
 
 
 # ---------------------------------------------------------------- pricing

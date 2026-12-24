@@ -1035,7 +1035,7 @@ IMPROVED_LABEL = {"v3": "limit entry + trend & RS filters + 3R + no lunch",
                   "orb": "trend & relative-strength filters",
                   "mr": "limit entry + trend filter + RSI(2) < 5 + ≥30 bps target",
                   "ldm": "daily-trend filter"}
-SPLIT = {"is": ("2025-12-24", "2026-08-20"), "oos": ("2026-08-21", "2026-12-18")}
+SPLIT = {"is": ("2025-12-24", "2026-08-20"), "oos": ("2026-08-21", datetime.now(ET).date().isoformat())}      # the later months run on to today
 # Live variant per method from research.py --improve (Dec 22 2026): bar size in minutes and settings on top of
 # IMPROVED, each method's best variant by in-sample Sharpe (>= 30 trades). Trending stocks, 3 bps per side:
 #                                       IS net (gross)       OOS net      base IS -> OOS

@@ -53,10 +53,7 @@ FIXED_WEIGHTS = {"lowvol": 3.0, "high": 2.55, "new": 2.44, "liq": 2.42, "mom6": 
                    "mom3": 0, "rs": 0, "range": 0, "surge": 0, "small": 0, "rev": 0, "seasoned": 0}
 DEFAULT_WEIGHTS = {**{k: 0 for k in FIXED_WEIGHTS}, **trained("small", FIXED_WEIGHTS, FIXED_WEIGHTS)}      # retrain.py renews them every month
 # small_swing.py's rule: daily re-rank, top 10, keep while in the top 30, stop 15%, half-size buys while SPY < 200-day, 0.3%/side
-RESEARCH = {"date": "2026-12-23", "is": "Nov 2023 – Jun 2025", "oos": "Jul 2025 – Dec 2026",
-            "bot_is": 0.725, "bot_oos": 1.339, "dd_is": -0.254, "dd_oos": -0.234, "all_is": 0.269, "all_oos": 0.106,
-            "spy_is": 0.477, "spy_oos": 0.179, "low_oos": -0.057, "high_oos": 1.425,
-            "ex_best_is": 0.725, "ex_best_oos": 0.140, "best": "SNDK"}      # smallconc: one stock made nearly all of the later result
+RESEARCH = {"is": "Nov 2023 – Jun 2025"}      # what FIXED_WEIGHTS were learned on; test results: data/bt_small.json
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
 MIN_RANGE = 0.01     # 14-day average daily range; below it a "calm" stock is usually a buyout target pinned at the deal price
 VERSION = 6          # bump when the KPIs change, to recompute today's cached screen

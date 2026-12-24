@@ -28,6 +28,8 @@ jobs:
       - uses: actions/cache@v4
         with: { path: crypto_hours.npz, key: "crypto-hours-${{ github.run_id }}", restore-keys: crypto-hours- }
       - run: pip install numpy && python -u retrain.py ${{ inputs.force && '--force' || '' }}
+      - run: for t in test_retrain test_export test_small_caps test_crypto; do python -I tests/run.py -f $t.py | tail -40; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; done      # never commit a file the bots or the page cannot read
+        shell: bash
       - name: Save the result
         run: |
           git config user.name "github-actions[bot]"

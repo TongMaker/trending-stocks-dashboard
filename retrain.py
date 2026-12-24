@@ -222,7 +222,7 @@ def main(argv):
         new[name] = e
         log = [r for r in log if (r["month"], r["bot"]) != (month, name)] + [{"month": month, "bot": name, "used": e["used"], "weights": e["weights"], "to": e["to"], "check": e["check"]}]
         write_json(os.path.join(os.path.dirname(TRAINED), f"bt_{name}.json"), bt)
-        print(f"TRAINED {name} on data to {e['to']}: {'use the new weights' if e['check']['ok'] else 'clearly worse, fixed weights stay'} | {json.dumps(e['weights'])} | {json.dumps(e['check'])} | {time.time()-t:.0f}s", flush=True)
+        print(f"TRAINED {name} on data to {e['to']}: {'use the new weights' if e['check']['ok'] else 'did not pass the safety check, fixed weights stay'} | {json.dumps(e['weights'])} | {json.dumps(e['check'])} | {time.time()-t:.0f}s", flush=True)
         for s in bt["strategies"]:
             x, y = (s["split"][k]["base"] for k in ("is", "oos"))
             print(f"  {s['name']:44s} {x['total_return']*100:+8.1f}% DD {x['max_drawdown']*100:4.0f}% | {y['total_return']*100:+8.1f}% DD {y['max_drawdown']*100:4.0f}% | {s['metrics']['trades']} trades")

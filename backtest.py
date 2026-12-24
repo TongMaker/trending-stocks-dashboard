@@ -21,7 +21,7 @@ import strategy as S
 from common import write_json
 
 BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO", "NFLX"]
-DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
+DAYS = int(os.environ.get("BACKTEST_DAYS") or min(730, max(365, (datetime.now(timezone.utc) - datetime(2025, 12, 24, tzinfo=timezone.utc)).days)))      # from the first tuned day on
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 VERSION = 15  # bump when the backtest output format or rules change, to force a recompute

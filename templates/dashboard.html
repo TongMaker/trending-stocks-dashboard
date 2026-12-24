@@ -1160,7 +1160,7 @@ function renderSmall(){
   $("scw").replaceChildren(...K.map(k=>el("div",{class:"k"},el("span",{text:k.label}),el("div",{class:"seg"},...[0,1,2,3].map(v=>el("button",{"aria-pressed":String(Math.round(W[k.key]||0)===v),text:String(v),onclick:()=>{W[k.key]=v;renderSmall();}}))))));
   const f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%";
   const RS=D.research;
-  if(RS)$("scwn").textContent=`Default weights come from each KPI's record of predicting the next month's return in ${RS.is}. Calm prices, nearness to the 52-week high, newness, liquidity and 6-month momentum helped; big daily swings and last month's losers hurt. 0 = ignore, 3 = most important. Your changes re-rank this page only; the bot uses the default weights.`;
+  if(RS)$("scwn").textContent=`The default weights ${learnt("small").used==="trained"?`are learned again every month from how well each KPI ranked the following month's returns, on data up to ${dayFull(learnt("small").to)}`:`come from each KPI's record of ranking the following month's returns in ${RS.is}`}. 0 = ignore, 3 = most important. Your changes re-rank this page only; the bot uses the default weights.`;
   const rows=D.rows.map(r=>({...r,live:scScore(r,W)}));
   const sk=st.scsort||"live";
   rows.sort((a,b)=>sk==="live"?b.live-a.live:((b.pct||{})[sk]??-1)-((a.pct||{})[sk]??-1));
@@ -1270,13 +1270,21 @@ function allBots(){
     mk("options",[O],books.filter(b=>!b.retired).reduce((a,b)=>a+(b.alloc||0),0),books.filter(b=>b.position).map(b=>{const P=b.position;return {sym:optName(P.legs),method:"options",side:P.open<0?"short":"long",qty:P.qty,entry:Math.abs(P.open),price:Math.abs(P.value??P.open),upl:P.upl||0,t0:P.t0,exp:P.exp,contract:true};}),otr.map(t=>({...t,sym:optName((t.legs||[]).map(occLeg)),method:"options",entry:t.open!=null?Math.abs(t.open):null,exit:t.close!=null?Math.abs(t.close):null})),cnt(O&&O.stats,otr),sum("options_realized","options_open")),
     mk("crypto",[X],X?X.alloc:null,(X&&X.positions)||[],(X&&X.trades)||[],cnt(X&&X.stats,(X&&X.trades)||[]),X?X.today??null:null)];
 }
-const CRYPTO_VERDICT="After fees: about +590% in 2021–2024, −12% in 2025 and +43% in 2026 (holding Bitcoin: +59%, −6%, −46%). Promising, not proven: seven rules that ranked above it failed, its worst drop was 56%, and without its two best coins it lost money over 2025–2026.";
 function cryptoHow(){
   const X=DATA.crypto_bot,r=X&&X.rule,g=X&&X.filter;if(!r||!r.n)return [];
   return [["Buys",`Once a day, at midnight UTC: up to ${r.N} coins that closed above their highest price of the last ${r.n} days, best KPI score first. It never bets on falling prices.`],
     ["Sells",`After ${r.hold} days${r.renew?", later if the coin keeps making new highs":""}, or earlier if the price falls below its ${r.n/2}-day low${r.stop?` or ${Math.round(r.stop*100)}% below the buying price`:""}.`],
     ["Market filter",g?`Buys only while Bitcoin is above its ${g.days}-day average. Its last daily close was ${money(g.btc)}, ${g.on?"above":"below"} that average of ${money(g.average)}, so the bot ${g.on?"can buy":"stays in cash"} now.`:""],
-    ["In tests",CRYPTO_VERDICT]];
+    ["Learns",learnHow("crypto","since 2021")],["In tests",testsOf(DATA.bt_crypto,"btc","After fees")+" Promising, not proven: seven rules that ranked above it failed later, and two coins made most of the later gain."]];
+}
+function learnHow(k,since){
+  const t=learnt(k),T=DATA.training||{};if(!t.to)return "";
+  const next=new Date(Date.UTC(+T.month.slice(0,4),+T.month.slice(5,7),1)),late=Date.now()-next>8*864e5;
+  return `Its ranking is trained again at the start of every month on all data ${since}. Last trained on data up to ${dayFull(t.to)}`+(t.used==="trained"?".":"; the new weights did not pass the safety check, so it keeps the fixed ones.")+(late?" The next training is overdue.":` Next: ${next.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"})}.`);
+}
+function testsOf(T,bench,what){
+  if(!T||!T.strategies)return "";const a=T.strategies.find(s=>s.live),b=T.strategies.find(s=>s.key===bench),v=(s,k)=>pct(s.split[k].base.total_return*100,0),y=T.split.oos[0].slice(0,4);
+  return `${what}: ${v(a,"is")} in ${T.split.is[0].slice(0,4)}–${T.split.is[1].slice(0,4)} and ${v(a,"oos")} since ${y} (${bench==="btc"?"holding Bitcoin":"SPY"}: ${v(b,"is")} and ${v(b,"oos")}). Worst drop ${pct(a.metrics.max_drawdown*100,0)}.`;
 }
 function botHow(k){
   const W=DATA.swing_bot,sp=smallParts(),R=(sp.w.B||{}).rules||{top:10,keep:30,stop:.15},T=(sp.w.B||{}).trend,sch=W&&W.schedule,G=(DATA.options_bot||{}).gate||{};
@@ -1288,7 +1296,7 @@ function botHow(k){
     small:[["Holding part",`Buys the top ${R.top} small companies, keeps each while it ranks in the top ${R.keep}, and sells ${Math.round(R.stop*100)}% below the buying price. It trades from 10:35 AM ET, when the gap between buying and selling prices costs about 0.06%; at 9:31 it is 0.4%.`],
       ["Fast part",((sp.d.B||{}).enabled===false?"Paused: it opens no new trades and its 5% stays in cash. When running, it picks":"Picks")+" the ten newer companies with the busiest opening at 9:36 AM ET, trades them on 5-minute bars, and closes everything before the market closes. It skips a stock whose buying and selling prices are more than 0.3% apart."],
       ["Market filter",(R.weak?`The holding part buys at ${Math.round(R.weak*100)}% size while SPY is below its 200-day average.`:"The holding part stays in cash while SPY is below its 200-day average.")+spy],
-      ["In tests","Holding part: +78% in 2019–2021, −22% in 2022–2023 and +81% in 2024–2026 (SPY: +90%, 0% and +55%). Fast part: none of 205 setups made money after costs, so it runs the two that lost least. No proven edge."]],
+      ["Learns",learnHow("small","since 2018")],["In tests",testsOf(DATA.bt_small,"spy","Holding part")+" Fast part: none of 205 setups made money after costs. No proven edge."]],
     daily:[["Holds",`SPY while it closes above its 200-day average, and always around the turn of the month and in the last days of the year.${spy}`],["Next trade",sch?`Buy at the open on ${dayTxt(sch.buy_open)}, sell at the open on ${dayTxt(sch.sell_open)}.`:""],
       ["In tests","Lower returns than always holding SPY, but smaller drops."]],
     options:[["Sells","Weekly SPY put spreads while SPY is above its 200-day average."],["Now",(G.trend==null?"":G.trend?"It can open trades. ":"It opens nothing new, because SPY is below that average. ")+"An older put is only being managed until it expires."],
@@ -1415,7 +1423,7 @@ function renderCoins(host,X){
   const none="The ranking appears after the bot's first check.",coin=r=>r.sym.split("/")[0];
   host.replaceChildren(phone()?cards(rows,r=>[`${r.rank}. ${coin(r)}`,`Score ${r.score==null?"—":r.score.toFixed(0)}`,"",r.note,`${r.price!=null?money(r.price):"—"}${r.day_pct!=null?", "+pct(r.day_pct,1)+" in 24 h":""}`],none):table([{h:"#",f:r=>String(r.rank)},{h:"Coin",l:1,f:r=>two(el("span",{class:"sym",text:coin(r)}),r.note,1)},{h:"Score",f:r=>el("b",{text:r.score==null?"—":r.score.toFixed(0)})},
     {h:"Price, 24 h",f:r=>r.price==null?"—":r.day_pct!=null?two(money(r.price),pct(r.day_pct,1),0,cls(r.day_pct)):money(r.price)},{h:"To new high",f:r=>r.to_high==null?"—":r.to_high>=0?"reached":pct(-r.to_high,1)},...W.map(([k])=>({h:COIN_KPI[k]||k,f:r=>cell((r.parts||{})[k])}))],rows,none));
-  $("trscann").textContent=!all.length?"":"Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${COIN_KPI[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+". The weights come from how well each KPI ranked the next week's returns in 2021–2024.";
+  $("trscann").textContent=!all.length?"":"Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${COIN_KPI[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+`. The weights come from how well each KPI ranked the next week's returns, ${learnt("crypto").used==="trained"?`learned again every month, on data up to ${dayFull(learnt("crypto").to)}`:"in 2021–2024"}.`;
 }
 /* ---- Strategies tab */
 function renderScore(T,P){
@@ -1431,41 +1439,44 @@ function renderStrat(){
   if(st.r==="intraday")renderBT(DATA.backtest,"bt");else if(st.r==="daily")renderBT(DATA.backtest&&DATA.backtest.swing,"sw");else if(st.r==="options")renderOptions();else if(st.r==="crypto")renderBT(withTexts(DATA.bt_crypto,CRYPTO_TXT),"cr");else renderBT(withTexts(DATA.bt_small,SMALL_TXT),"sm");
 }
 /* small companies and crypto: tested once on their full history (data/bt_*.json), shown in the same layout */
-const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.window.start} → ${T.window.end} · daily bars`,
+const learnt=k=>((DATA.training||{})[k]||{}),dayFull=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.window.start} → ${T.window.end} · daily bars`,cols:["2019 – 2023","2024 – now"],
+  sub:"“Trained every month” uses only what was known before each month.",
   note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.3% cost on each buy and each sell (All newer companies and SPY: no costs).`,
-  after:"The live rule was chosen on the first period. One stock made nearly all of its later gain: the line without it shows the result without that luck. A longer test that includes companies later taken off the market: +78% in 2019–2021, −22% in 2022–2023 and +81% in 2024–2026. SPY made +90%, 0% and +55%. No proven edge over SPY.",
-  info:{hold:"<b>Live rule</b> — buys the 10 best-ranked small companies, keeps each while it stays in the top 30, sells 15% below the buying price. Buys at half size while SPY is below its 200-day average.",
-    nobest:"<b>Live rule without its best stock</b> — the same rule, with its biggest later winner taken off the list.",
-    cash:"<b>Cash in weak markets</b> — the live rule, but it holds only cash while SPY is below its 200-day average.",
-    nostop:"<b>No stop</b> — the live rule without the 15% stop.",tight:"<b>Keep only the top 10</b> — sells a stock as soon as it leaves the top 10.",
-    monthly:"<b>Re-rank once a month</b> — changes the list every 21 trading days instead of daily.",all:"<b>All newer companies</b> — every company on the list in equal amounts, as a yardstick.",
+  after:"The data includes companies that were later taken off the market. Results swing a lot with single stocks: compare the line without the best one. No proven edge over SPY.",
+  info:{trained:"<b>Trained every month</b> — the ranking learns again at every month's end from all data since 2018, then trades the next month. Buys the 10 best-ranked small companies, keeps each while it stays in the top 30, sells 15% below the buying price. Buys at half size while SPY is below its 200-day average.",
+    fixed:"<b>Fixed weights</b> — the same rule, ranked with the weights set by hand in December 2026. Those were tuned on Nov 2023 – Jun 2025, so that stretch looks better than it should.",
+    nobest:"<b>Live rule without its best stock</b> — the same rule, with its biggest finished winner since 2024 taken off the list.",
+    cash:"<b>Cash in weak markets</b> — the live rule, but it buys nothing and sells everything while SPY is below its 200-day average.",
+    nostop:"<b>No stop</b> — the live rule without the 15% stop.",all:"<b>All newer companies</b> — every company on the list in equal amounts, as a yardstick.",
     spy:"<b>SPY buy & hold</b> — the benchmark."},
   items:["<b>Fills</b> — ranked at the day's close, traded at the next day's opening price. Stops are checked against the day's low and filled at the stop, or at the open if the price gaps below it.",
     "<b>Costs</b> — 0.3% of the amount on every buy and every sell.",
     "<b>Universe</b> — newer companies only, re-ranked every day with data known that day.",
-    "<b>Limits</b> — most delisted companies are missing from the data, which flatters every rule here except SPY.",
+    "<b>Limits</b> — some companies that failed early have no price data, which flatters every rule here except SPY.",
     "<b>Trading time</b> — the bot itself trades from 10:35 AM ET instead of at the open, because the gap between buying and selling prices is about 0.06% then, against 0.4% at 9:31.",
-    "<b>5-minute part of the bot</b> — tested separately on 747 days (Jan 2024 – Dec 2026) with measured price gaps: 93 of 205 setups made money before costs in both periods, none after costs. The bot runs the two that lost least.",
+    "<b>5-minute part of the bot</b> — tested separately on 747 days (Jan 2024 – Dec 2026) with measured price gaps: none of 205 setups made money after costs. It is paused.",
     "<b>Tested and rejected</b> — buying at the close and selling at the next open: it gained about 0.2% per night before costs, but selling right at the open costs about 0.7%."]});
 const CRYPTO_TXT=T=>({simple:true,win:`${T.window.sessions} days · ${T.window.start} → ${T.window.end} · daily decisions`,
   note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.25% fee plus half of each coin's price gap on every buy and every sell.`,
-  after:"Of 1,712 rules, the live one ranked 8th in the first period. The seven above it lost money in the later months, so those months helped to choose it and its later result looks better than it should. Without its two best coins (GRT, UNI) it lost 18% there.",
-  info:{live:"<b>Live rule</b> — buys up to 3 coins that closed above their 20-day high, best KPI score first; sells after 7 days or below the 10-day low. Buys only while Bitcoin is above its 100-day average.",
+  after:"Of 1,712 rules, this buying rule ranked 8th in the first period. The seven above it lost money in the later months, so those months helped to choose it and its later result looks better than it should. Two coins (GRT, UNI) made most of the later gain.",
+  info:{trained:"<b>KPI weights trained every month</b> — buys up to 3 coins that closed above their 20-day high, best KPI score first; sells after 7 days or below the 10-day low. Buys only while Bitcoin is above its 100-day average. The score learns again every month from all data since 2021.",
+    fixed:"<b>Fixed weights</b> — the same rule, with the weights learned from 2021–2024 and never changed.",
     nofilter:"<b>Without the Bitcoin filter</b> — the live rule, but it buys in weak markets too.",
     volume:"<b>Most traded first</b> — the live rule, but it picks among new highs by trading volume instead of the KPI score.",
     rotate:"<b>Weekly rotation</b> — the 5 most traded coins above their 20-day average, changed once a week, only while Bitcoin is above its 50-day average.",
     btctrend:"<b>Bitcoin trend</b> — holds Bitcoin while it is above its 100-day average, cash otherwise.",btc:"<b>Holding Bitcoin</b> — the benchmark, no costs."},
   items:["<b>Fills</b> — decided on completed days (midnight UTC), traded at the next hour's opening price.",
-    "<b>Fees</b> — Alpaca's 0.25% per order, plus half of the gap between buying and selling price, measured per coin on Dec 24 2026. A round trip costs 0.5% to 1.1%.",
+    "<b>Fees</b> — Alpaca's 0.25% per order, plus half of the gap between buying and selling price, measured per coin when the test runs. A round trip costs 0.5% to 1.1%.",
     "<b>No fixed stop</b> — stops at 15%, 25% and 35% all lowered the result in both periods. The worst single trade lost 40%.",
     "<b>Limits</b> — coins that Alpaca removed from trading are partly missing, which flatters every rule here except Bitcoin.",
     "<b>Fast trading</b> — tested first on 5- and 10-minute bars: none of 792 rules made money after fees."]});
 const withTexts=(T,f)=>T&&T.strategies?{...T,universe:T.universe||[],texts:f(T)}:null;
 function renderPeriods(T,P,S){
   const sp=T.split,m=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
-  $(P+"wfwin").textContent=`chosen on ${m(sp.is[0])} – ${m(sp.is[1])} · tested on ${m(sp.oos[0])} – ${m(sp.oos[1])}`;
+  const X=T.texts;$(P+"wfwin").textContent=X.sub||`chosen on ${m(sp.is[0])} – ${m(sp.is[1])} · tested on ${m(sp.oos[0])} – ${m(sp.oos[1])}`;
   const B=S[S.length-1],bench=B.split.oos.base.total_return,c=(v,b,w)=>el("td",{class:(v==null?"":cls(v))+(b?" win":"")+(w?" wide":""),text:v==null?"—":pct(v*100)});
-  $(P+"wf").replaceChildren(el("thead",{},el("tr",{},...["Rule","While choosing","Worst drop","Later months","Worst drop","Later trades"].map((h,i)=>el("th",{class:[2,4,5].includes(i)?"wide":"",text:h})))),
+  $(P+"wf").replaceChildren(el("thead",{},el("tr",{},...["Rule",(X.cols||["While choosing"])[0],"Worst drop",(X.cols||["","Later months"])[1],"Worst drop","Later trades"].map((h,i)=>el("th",{class:[2,4,5].includes(i)?"wide":"",text:h})))),
     el("tbody",{},...S.map(s=>{const a=s.split.is.base,b=s.split.oos.base,i=T.strategies.indexOf(s),name=el("td",{},el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:${seriesColor(i,s.key)}`}),document.createTextNode(s.name));
       if(s.live)name.append(el("span",{class:"live",text:"LIVE"}));
       return el("tr",{},name,c(a.total_return),c(a.max_drawdown,0,1),c(b.total_return,b.total_return>bench),c(b.max_drawdown,0,1),el("td",{class:"wide",text:b.trades?String(b.trades):"—"}));})));
@@ -1507,7 +1518,7 @@ function renderBT(T,P){
     return {sym:s.key==="spy"?"SPY":s.short||s.name.split(" · ")[0],pts,color,dash:isBench(s.key),byKey:new Map(pts.map(p=>[p.k,p])),
       xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{weekday:"short",month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}:{month:"short",year:"2-digit",timeZone:"UTC"})};});
   const oos=(T.split||{}).oos;
-  if(lines.some(l=>l.pts.length>1)) lineChart($(P+"chart"),{lines,height:300,baseline:0,marker:oos?{k:oos[0],label:"later months"}:null,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"%",ariaLabel:"Backtest net equity of all methods",
+  if(lines.some(l=>l.pts.length>1)) lineChart($(P+"chart"),{lines,height:300,baseline:0,marker:oos?{k:oos[0],label:X.cols?X.cols[1]:"later months"}:null,yFmt:v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"%",ariaLabel:"Backtest net equity of all methods",
     tipRows:(tip,L,p)=>tip.append(el("div",{class:"rw"},el("span",{},el("i",{class:"k",style:`background:${L.color}`}),document.createTextNode(L.sym)),el("b",{class:cls(p.y),text:pct(p.y)})))});
   else $(P+"chart").replaceChildren(el("div",{class:"empty",text:"Not enough backtest data."}));
   // metrics table

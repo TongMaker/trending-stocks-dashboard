@@ -44,7 +44,7 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
    One `update.yml` run is normally in progress at any time (the chain); a second one waits in the queue.
 6. Live page: https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard
 
-Research and export runs share Alpaca's request limit with the live bots: one at a time, stock market closed. If the page's
+Research and training runs share Alpaca's request limit with the live bots: one at a time, stock market closed. If the page's
 `updated` time stalls, look for HTTP 429 in the log.
 
 Timing notes: bumping `small_caps.VERSION` makes the next run rebuild the screen (~5 minutes, in the background): the two small-company

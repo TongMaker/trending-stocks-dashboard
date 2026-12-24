@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import alpaca_api as A
 import fundamentals
 import small_swing
-from common import read_json, write_json
+from common import TRAINED, read_json, write_json
 from render import render_html
 
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
@@ -169,8 +169,11 @@ def collect():
           f"with P/E {sum(1 for v in f.values() if v.get('pe') is not None)} | ETFs {sum(1 for v in f.values() if v.get('etf'))}")
     here = os.path.dirname(os.path.abspath(__file__))
     files = {k: k + ".json" for k in ("bot", "backtest", "swing_bot", "options_bot", "small_caps", "small_swing", "small_intraday", "crypto_bot")}
-    files |= {k: os.path.join(here, "data", k + ".json") for k in ("bt_small", "bt_crypto")}       # test histories (export_backtests.py), committed
+    files |= {k: os.path.join(here, "data", k + ".json") for k in ("bt_small", "bt_crypto")}       # test histories (retrain.py, monthly), committed
     payload |= {k: j for k, j in ((k, read_json(p)) for k, p in files.items()) if j}
+    t = read_json(TRAINED)
+    if t:                                                # when the rankings were last trained, on what, and how the check went
+        payload["training"] = {"month": t["month"], **{k: t[k] for k in ("small", "crypto") if t.get(k)}}
     payload["curves"] = gain_curves(payload)
     return payload
 
