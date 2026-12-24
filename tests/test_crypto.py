@@ -1,8 +1,10 @@
-"""Crypto bot: trades what the research tested, around the clock, with a resting stop and no double orders."""
+"""Crypto bot: ranks and trades exactly what the study tested, with a resting stop and no double orders."""
 import json
 import os
 import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs
 
 import numpy as np
 
@@ -13,23 +15,36 @@ import crypto_trader as X
 import research_crypto as R
 
 NOW = datetime(2026, 12, 26, 3, 0, 20, tzinfo=timezone.utc)      # a Saturday night
-PAIRS = ["BTC/USD", "ETH/USD", "SOL/USD"]
+PAIRS = ["AAA/USD", "BBB/USD", "BTC/USD", "CCC/USD", "DDD/USD", "ETH/USD"]
+RULE = {"kind": "rank", "score": "mom30", "N": 2, "keep": 3, "every": 1, "gate": "none", "stop": 0.15, "hold": 0}
 
 
 class Desk:
-    """Tiny crypto broker: limit buys and market orders fill at the last price, stops rest; buy fee taken in coins."""
+    """Tiny crypto broker: buys and market sells fill at the last price, stops rest; the buy fee is taken in coins."""
 
     def __init__(self):
-        self.now, self.orders, self.pos, self.n, self.last, self.rest = NOW, [], {}, 0, {}, False
-        self.bars = {}
+        self.now, self.orders, self.pos, self.n, self.last, self.rest, self.gap = NOW, [], {}, 0, {}, False, 0.001
+        self.hours, self.t0 = {}, int(NOW.replace(hour=0, minute=0, second=0).timestamp()) - 140 * 86400
+
+    def path(self, s, daily):
+        """Hourly closes for 150 days that drift by `daily` a day (a little noise keeps the KPIs apart)."""
+        rng = np.random.default_rng(len(self.hours))
+        c = 100 * np.exp(np.cumsum(daily / 24 + rng.normal(0, 0.002, 150 * 24)))
+        self.hours[s] = c
+        self.last[s] = float(c[(int(self.now.timestamp()) - self.t0) // 3600])
 
     def call(self, method, url, body=None, retries=3):
-        path = url.split("?")[0]
+        path, args = url.split("?")[0], parse_qs(url.split("?")[-1])
         if path.endswith("/v2/assets"):
             return [{"symbol": s, "tradable": True, "min_order_size": "0.0001", "min_trade_increment": "0.0001", "price_increment": "0.01"}
                     for s in PAIRS + ["USDT/USD", "ETH/BTC"]]
         if path.endswith("/crypto/us/bars"):
-            return {"bars": {s: [r for r in v if X.T.ts(r["t"]) <= self.now] for s, v in self.bars.items()}}
+            lo, hi = int(X.ts(args["start"][0]).timestamp()), int(self.now.timestamp())
+            return {"bars": {s: [{"t": X.iso(self.t0 + 3600 * k), "o": c[k], "h": c[k] * 1.001, "l": c[k] * 0.999, "c": c[k], "v": 5.0}
+                                 for k in range(max(0, (lo - self.t0) // 3600), (hi - self.t0) // 3600 + 1)]
+                             for s, c in self.hours.items() if s in args["symbols"][0].split(",")}}
+        if path.endswith("/latest/quotes"):
+            return {"quotes": {s: {"ap": p * (1 + self.gap / 2), "bp": p * (1 - self.gap / 2)} for s, p in self.last.items()}}
         if path.endswith("/v2/account"):
             return {"equity": "100000", "cash": "90000", "non_marginable_buying_power": "90000"}
         if path.endswith("/v2/positions"):
@@ -40,128 +55,170 @@ class Desk:
             return None
         if method == "POST":
             self.n += 1
+            assert body["client_order_id"] not in {o["client_order_id"] for o in self.orders}, "Alpaca refuses a used order id"
             o = {**body, "id": str(self.n), "status": "new", "submitted_at": self.now.isoformat(), "filled_qty": "0"}
             self.orders.append(o)
             if body["side"] == "sell":
                 assert float(body["qty"]) <= self.pos[body["symbol"]] + 1e-12, "cannot sell more than is held"
             if body["type"] != "stop_limit" and not self.rest:
-                o.update(status="filled", filled_qty=body["qty"], filled_avg_price=str(self.last[body["symbol"]]), filled_at=self.now.isoformat())
-                q = float(body["qty"])
-                self.pos[body["symbol"]] = self.pos.get(body["symbol"], 0) + (q * (1 - C.TAKER) if body["side"] == "buy" else -q)
-                if self.pos[body["symbol"]] < 1e-3:
-                    self.pos.pop(body["symbol"])
+                self.fill(o)
             return o
         if path.endswith("/v2/orders"):
             return [o for o in self.orders if o["status"] in X.LIVE] if "status=open" in url else list(reversed(self.orders))
         raise AssertionError(url)
 
+    def fill(self, o):
+        s, q = o["symbol"], float(o["qty"])
+        o.update(status="filled", filled_qty=o["qty"], filled_avg_price=str(self.last[s]), filled_at=self.now.isoformat())
+        self.pos[s] = self.pos.get(s, 0) + (q * (1 - C.TAKER) if o["side"] == "buy" else -q)
+        if self.pos[s] < 1e-3:
+            self.pos.pop(s)
 
-def _setup():
+
+@contextmanager
+def desk(**rule):
+    keep = A.call, X.common.now_utc, X.RULE, os.getcwd()
     os.chdir(tempfile.mkdtemp())
-    d, rng = Desk(), np.random.default_rng(3)
-    t0 = int(NOW.replace(hour=0, minute=0, second=0).timestamp()) - 36 * 86400
-    n = (int(NOW.timestamp()) - t0) // 300 + 600
-    for i, s in enumerate(PAIRS):
-        c = (100 + 50 * i) * np.exp(np.cumsum(rng.normal(0.00004, 0.0006, n)))
-        d.bars[s] = [{"t": datetime.fromtimestamp(t0 + 300 * k, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "o": float(c[max(k - 1, 0)]),
-                      "h": float(max(c[k], c[max(k - 1, 0)])) * 1.0002, "l": float(min(c[k], c[max(k - 1, 0)])) * 0.9998, "c": float(c[k]), "v": 5.0} for k in range(n)]
-        d.last[s] = float(c[(int(NOW.timestamp()) - t0) // 300 - 1])
-    A.call, X.T.now_utc = d.call, lambda: d.now
-    return d
-
-
-def _tick(d, enter=None, leave=None):
-    """One run; `enter` / `leave` force the signal of that coin on the last completed bar."""
-    real = C.signals
-
-    def forced(x, tf):
-        out, ok = real(x, tf)
-        en, ex, sd = out[X.RULE["method"]]
-        e = int(np.argmax(np.isnan(x[:, 3]))) - 1
-        coin = next(s for s in PAIRS if abs(x[e, 3] - next(r["c"] for r in reversed(d.bars[s]) if X.T.ts(r["t"]) + timedelta(minutes=5) <= d.now)) < 1e-9)
-        en, ex = np.zeros_like(en), np.zeros_like(ex)
-        en[e], ex[e] = coin == enter, coin == leave
-        out[X.RULE["method"]] = (en, ex, np.full(len(en), 0.05))
-        return out, np.ones(len(ok), bool)
-    C.signals = forced
+    d = Desk()
+    for s, x in zip(PAIRS, (0.012, 0.009, 0.002, 0.001, -0.002, -0.004)):
+        d.path(s, x)
+    A.call, X.common.now_utc, X.RULE = d.call, lambda: d.now, {**RULE, **rule}
     try:
-        X.main()
+        yield d
     finally:
-        C.signals = real
+        A.call, X.common.now_utc, X.RULE = keep[:3]
+        os.chdir(keep[3])
+
+
+def tick(d):
+    X.main()
     r = json.load(open("crypto_bot.json"))
     assert r["status"] == "active", r.get("error")
-    return r
+    return r, [a["kind"] for a in r["actions"]]
 
 
-def test_buys_once_protects_and_sells_on_the_signal():
-    keep, clock = A.call, X.T.now_utc
-    try:
-        d = _setup()
-        r = _tick(d)
-        assert not r["actions"] and len(r["scanner"]) == 3 and not r["curve"]                      # list ranked, no signal
-        r = _tick(d, enter="ETH/USD")
-        assert [a["kind"] for a in r["actions"]] == ["entry"] and set(d.pos) == {"ETH/USD"}
-        assert abs(d.pos["ETH/USD"] * d.last["ETH/USD"] - 100000 * X.ALLOC / C.SLOTS) < 20           # one slot
+def test_buys_the_top_coins_once_and_protects_them():
+    with desk() as d:
+        r, kinds = tick(d)
+        assert kinds == ["entry", "entry"] and set(d.pos) == {"AAA/USD", "BBB/USD"}
+        assert all(abs(q * d.last[s] - 100000 * X.ALLOC / 2) < 10 for s, q in d.pos.items())              # equal slots
+        assert [x["sym"] for x in r["ranking"]][:2] == ["AAA/USD", "BBB/USD"] and len(r["ranking"]) == 6
         d.now += timedelta(seconds=60)
-        r = _tick(d, enter="ETH/USD")                                                              # same bar: no second buy
-        assert [a["kind"] for a in r["actions"]] == ["protect"]
-        st = [o for o in d.orders if o["type"] == "stop_limit"]
-        assert len(st) == 1 and abs(float(st[0]["stop_price"]) / r["positions"][0]["entry"] - 0.95) < 1e-3
-        assert not _tick(d)["actions"]
-        d.now += timedelta(minutes=X.RULE["tf"])
-        r = _tick(d, leave="ETH/USD")
-        assert not d.pos and st[0]["status"] == "canceled" and r["trades"][0]["reason"] == "signal"
+        r, kinds = tick(d)
+        assert kinds == ["protect", "protect"]
+        stops = [o for o in d.orders if o["type"] == "stop_limit"]
+        assert all(abs(float(o["stop_price"]) / p["entry"] - 0.85) < 1e-3 for o, p in zip(sorted(stops, key=lambda o: o["symbol"]), sorted(r["positions"], key=lambda p: p["sym"])))
+        d.now += timedelta(hours=5)
+        assert not tick(d)[1] and len(r["curve"]) >= 2
+
+
+def test_sells_when_the_rank_is_lost_and_buys_the_next_coin():
+    with desk() as d:
+        tick(d)
+        d.now += timedelta(minutes=1)
+        tick(d)
+        d.hours["BBB/USD"][(int(NOW.timestamp()) - d.t0) // 3600 + 1:] *= 0.6                            # collapses today
+        d.now += timedelta(hours=10)
+        d.last = {s: float(c[(int(d.now.timestamp()) - d.t0) // 3600]) for s, c in d.hours.items()}
+        d.last["BBB/USD"] = 1000.0                                                                       # price fine, only the rank decides here
+        assert not tick(d)[1]                                                                            # nothing changes inside the day
+        d.now += timedelta(hours=14)
+        r, kinds = tick(d)
+        assert kinds == ["exit", "entry"] and "BBB/USD" not in d.pos and "AAA/USD" in d.pos and len(d.pos) == 2
+        assert r["trades"][0]["sym"] == "BBB/USD" and r["trades"][0]["reason"] == "rank"
+
+
+def test_a_stopped_coin_is_not_bought_back_the_same_day():
+    with desk() as d:
+        tick(d)
+        d.now += timedelta(minutes=1)
+        tick(d)
+        o = next(o for o in d.orders if o["type"] == "stop_limit" and o["symbol"] == "AAA/USD")
+        d.last["AAA/USD"] *= 0.84
+        d.fill(o)
+        d.now += timedelta(minutes=1)
+        r, kinds = tick(d)
+        assert not kinds and set(d.pos) == {"BBB/USD"} and r["trades"][0]["reason"] == "stop"             # slot stays empty until tomorrow
         t = r["trades"][0]
-        cost = t["entry"] * t["qty"]
-        assert -0.0055 < t["pnl"] / cost < -0.003, t                                               # flat price: only fees
-        assert len(r["curve"]) >= 2 and r["stats"]["trades"] == 1
-    finally:
-        A.call, X.T.now_utc = keep, clock
+        assert abs(t["pnl"] / (t["entry"] * t["qty"]) - (0.84 * (1 - C.TAKER) ** 2 - 1)) < 1e-3           # both fees counted
 
 
-def test_unfilled_entry_is_cancelled_and_positions_end_after_a_day():
-    keep, clock = A.call, X.T.now_utc
-    try:
-        d = _setup()
+def test_a_gap_through_the_stop_is_sold_at_the_market():
+    with desk() as d:
+        tick(d)
+        d.now += timedelta(minutes=1)
+        tick(d)
+        d.last["AAA/USD"] *= 0.7                                                                         # past the stop-limit's own limit
+        r, kinds = tick(d)
+        assert kinds == ["exit"] and "AAA/USD" not in d.pos and r["trades"][0]["reason"] == "stop market"
+
+
+def test_unfilled_buy_is_repeated_and_wide_prices_are_avoided():
+    with desk() as d:
         d.rest = True
-        _tick(d, enter="SOL/USD")
-        assert d.orders[0]["status"] == "new"
-        d.now += timedelta(minutes=X.RULE["tf"])
-        _tick(d)
-        assert d.orders[0]["status"] == "canceled" and not d.pos
+        tick(d)
+        assert [o["status"] for o in d.orders] == ["new", "new"]
+        d.now += timedelta(minutes=5)
+        assert not tick(d)[1]                                                                            # still working: no second order
+        d.now += timedelta(minutes=6)
+        tick(d)
         d.rest = False
-        _tick(d, enter="SOL/USD")
-        assert set(d.pos) == {"SOL/USD"}
-        d.now += timedelta(hours=24)
-        r = _tick(d)
-        assert not d.pos and r["trades"][0]["reason"] == "time"
-    finally:
-        A.call, X.T.now_utc = keep, clock
+        d.now += timedelta(minutes=1)
+        tick(d)
+        assert set(d.pos) == {"AAA/USD", "BBB/USD"} and sum(o["status"] == "canceled" for o in d.orders) == 2
+    with desk() as d:
+        d.gap = 0.03
+        r, kinds = tick(d)
+        assert not kinds and not d.pos and "too wide" in r["ranking"][0]["note"]
 
 
-def test_live_signals_match_the_research_on_a_shorter_history():
+def test_the_market_filter_sells_everything_and_blocks_buys():
+    with desk(gate="BTC>50d") as d:
+        tick(d)
+        assert len(d.pos) == 2
+        k = (int(NOW.timestamp()) - d.t0) // 3600
+        d.hours["BTC/USD"][k + 1:] *= 0.5
+        d.now += timedelta(days=1)
+        d.last = {s: float(c[(int(d.now.timestamp()) - d.t0) // 3600]) for s, c in d.hours.items()}
+        r, kinds = tick(d)
+        assert kinds == ["exit", "exit"] and not d.pos and {t["reason"] for t in r["trades"]} == {"trend"}
+        assert not any(x["ok"] for x in r["ranking"])
+
+
+def test_live_ranking_equals_the_study_on_the_same_day():
+    """The bot sees 130 days, the study years: scores, filter and choice must be the same."""
     rng = np.random.default_rng(5)
-    n = 80 * C.DAY
-    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.0015, n)))
-    o = np.r_[c[0], c[:-1]]
-    x = np.stack([o, np.maximum(o, c) * 1.0003, np.minimum(o, c) * 0.9997, c, rng.random(n)], 1)
-    k = 45 * C.DAY                                                                                 # the bot sees 35 days
-    live = x[k:].copy()
-    end = len(live) - 100                                                                          # the rest of today is unknown
-    live[end:, :4], live[end:, 4] = np.nan, 0.0
-    a, b = C.signals(x, 5), C.signals(live, 5)
-    m = 32 * C.DAY
-    for name in a[0]:
-        for i in (0, 1):
-            diff = (a[0][name][i][k + m:k + end] != b[0][name][i][m:end]).mean()
-            assert diff < 0.001, (name, i, diff)
-    assert (a[1][k + m:k + end] == b[1][m:end]).all()
+    n, syms = 400 * 24, ["BTC/USD"] + [f"C{i}/USD" for i in range(9)]
+    m, rows = rng.normal(0, 0.005, n), []
+    for i in range(len(syms)):
+        c = 50 * np.exp(np.cumsum(m * (1 + i / 9) + rng.normal(0, 0.004 * (i > 0), n)))
+        o = np.r_[c[0], c[:-1]]
+        rows.append(np.stack([o, np.maximum(o, c) * 1.001, np.minimum(o, c) * 0.999, c, rng.random(n) * 9], 1))
+    H = np.stack(rows)
+    full = C.build(C.days_of(H, 0), syms)
+    t = 380
+    t0 = int(datetime(X.EPOCH.year, X.EPOCH.month, X.EPOCH.day, tzinfo=timezone.utc).timestamp())         # day 0 = the study's first day
+    live = np.full((len(syms), (X.DAYS + 1) * 24, 5), np.nan)
+    live[:, :X.DAYS * 24] = H[:, (t - X.DAYS) * 24:t * 24]
+    old = X.RULE, X.WEIGHTS
+    try:
+        X.WEIGHTS = {"mom7": 0.5, "calm": -0.2, "resid": 1.0, "liquid": 0.3}
+        for v in ({"score": "fitted", "every": 1}, {"score": "mom90", "every": 5}, {"score": "prior", "every": 7}, {"kind": "breakout", "n": 10, "score": "liquid"}):
+            for g in full["G"]:
+                X.RULE = {**RULE, "gate": g, **v}
+                keep, buy, F, S, _ = X.plan(live, t0 + (t - X.DAYS) * 86400, syms, ["C1/USD", "C5/USD"])
+                k2, b2 = C.rule(X.RULE, full, C.scores(full, X.WEIGHTS), 0)(t, {2, 6})
+                assert keep == {syms[i] for i in k2} and buy == [syms[i] for i in b2], (v, g)
+                assert np.allclose(S[X.RULE["score"]][:, -1], C.scores(full, X.WEIGHTS)[X.RULE["score"]][:, t - 1], equal_nan=True)
+    finally:
+        X.RULE, X.WEIGHTS = old
 
 
-def test_walk_fills_next_open_and_charges_both_sides():
-    x = np.array([[10, 10, 10, 10, 1]] * 3 + [[11, 12, 10.9, 12, 1], [12, 12, 12, 12, 1], [13, 13, 13, 13, 1]] + [[13, 13, 13, 13, 1]] * 300, float)
-    en, ex = np.zeros(len(x), bool), np.zeros(len(x), bool)
-    en[2], ex[4] = True, True
-    tr = R.walk(x, en, ex, np.full(len(x), 0.05), 5, 0.0025, 0.0025, False, 0, len(x))
-    assert len(tr) == 1 and tr[0][0] == 5 and abs(tr[0][2] - (13 / 11 - 1)) < 1e-12
-    assert abs(tr[0][1] - (13 / 11 * 0.9975 ** 2 - 1)) < 1e-12
+def test_study_fills_at_the_open_charges_both_sides_and_stops():
+    o = np.array([[10.0, 11, 12, 13], [20, 20, 20, 20]])
+    h, l, c = o * 1.05, o * np.array([[1, 1, 1, 1], [1, 0.8, 1, 1]]), o.copy()
+    bars, cost = (o, h, l, c, o), np.array([0.01, 0.01])
+    eq, tr = R.simulate(bars, cost, lambda t, held: (({0}, [0]) if t < 3 else (set(), [])), 1, 0, 0, 1)
+    assert len(tr) == 1 and tr[0][4] == 2 and abs(eq[-1] - 13 / 11 * 0.99 ** 2) < 1e-12                    # bought at 11, sold at 13
+    eq, tr = R.simulate(bars, cost, lambda t, held: ({1}, [1] if t == 1 else []), 1, 0.1, 0, 1)
+    assert tr[0][5] == "stop" and abs(eq[-1] - 0.9 * 0.99 ** 2) < 1e-12                                    # stop 10% below, same day

@@ -1,203 +1,337 @@
-"""research.yml mode crypto: long-only intraday crypto on 5- and 10-minute bars (Alpaca spot, UTC days, 24/7).
+"""research.yml mode crypto: which coins to hold, chosen by KPIs, with holds from one day to open-ended (long-only spot).
 
+Why: 0 of 792 rules on 5/10-minute bars survived the fees (row 41), so this study trades less and ranks better.
 Declared before the run:
-  * in-sample START -> IS_END chooses everything (method, bar size, entry type, coin list rule); OOS is only reported;
-  * signal on a bar's close, fill at the NEXT bar's open; stop checked on lows, gaps fill at the open;
-  * costs per side: taker fee 0.25% (maker 0.15% for resting limit entries that trade through) + the coin's own
-    half-spread measured on Alpaca's book (at least 2 bps);
-  * positions last at most 24 hours; five equal slots; no shorts and no leverage (Alpaca spot has neither);
-  * coin lists are re-ranked daily from data up to the previous UTC close, so they can be traded live as tested.
+  * hourly Alpaca bars since 2021, cut into days that start at 00:00 UTC (other start hours only as a robustness check);
+  * decisions at the day boundary from completed days, fills at the next hourly open, stops checked on the day's low;
+  * every side pays the 0.25% taker fee plus the coin's own measured half-spread; one slot = equity / N; cash earns nothing;
+  * TRAIN = Apr 2021 - Dec 2024 chooses everything; 2025 and 2026 are only reported and can only veto;
+  * chosen rule = highest min(Sharpe Apr 2021-2022, Sharpe 2023-24) with at least 40 trades in TRAIN;
+  * veto: 2025-26 together must be positive after costs, also without the best coin; ranking must beat random picks.
+Result (run 51554473082): the overall choice (top 5 by volume, weekly) failed the veto; the best breakout rule passed it.
+
+Mode crypto_refine, declared before its run: one change at a time to that breakout rule (BASE). A change is adopted only if
+it lifts min(Sharpe Apr 2021-2022, 2023-24) by more than 0.05 and leaves the 2025-26 total no worse than 3 points below BASE
+(for a stop: train criterion no worse than 0.05 below, because a stop is protection, not profit). The neighbour table only
+shows how fragile BASE is; nothing is chosen from it.
 """
 from __future__ import annotations
 
-import json
+import itertools
 import math
+import os
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 
 import alpaca_api as A
-from crypto_signals import DAY, MAKER, SLOTS, STABLE, TAKER, lists, signals, stop_frac, tenmin
+from crypto_signals import KPIS, MAKER, STABLE, TAKER, build, days_of, lag, rolling, rule, scores
 
-START, IS_END = "2024-01-01", "2025-12-31"
+START = "2021-01-01"
+GONE = ["ALGO/USD", "MATIC/USD", "MKR/USD", "NEAR/USD", "TRX/USD", "WBTC/USD", "ATOM/USD", "EOS/USD", "XLM/USD", "COMP/USD"]   # once listed?
+T_LO, T_MID, T_HI, V_HI = date(2021, 4, 1), date(2023, 1, 1), date(2025, 1, 1), date(2026, 1, 1)
+
+
+BASE = {"kind": "breakout", "n": 20, "score": "fitted", "N": 3, "gate": "BTC>100d", "hold": 7, "stop": 0.0}
+CACHE = "crypto_hours.npz"                              # kept between runs by actions/cache; the full download takes long
 
 
 def load():
+    """(symbols, hourly array [coin, hour, ohlcv] with gaps as NaN, half-spreads, first hour as epoch)"""
     assets = A.trade("GET", "/v2/assets", status="active", asset_class="crypto")
-    syms = sorted(a["symbol"] for a in assets if a.get("tradable") and a["symbol"].endswith("/USD")
-                  and a["symbol"].split("/")[0] not in STABLE)
-    print("coins:", " ".join(syms), flush=True)
-    acct = A.trade("GET", "/v2/account")
-    print("account crypto status:", acct.get("crypto_status"), "| tier", acct.get("crypto_tier"),
-          "| example asset", json.dumps({k: v for k, v in next(a for a in assets if a["symbol"] == "BTC/USD").items() if k != "id"}))
+    live = sorted(a["symbol"] for a in assets if a.get("tradable") and a["symbol"].endswith("/USD") and a["symbol"].split("/")[0] not in STABLE)
     half = {}
-    for _ in range(5):
-        for s, q in A.crypto_quotes(syms).items():
+    for _ in range(4):
+        for s, q in A.crypto_quotes(live).items():
             if q.get("ap") and q.get("bp"):
                 half.setdefault(s, []).append((q["ap"] - q["bp"]) / (q["ap"] + q["bp"]))
-        time.sleep(4)
-    half = {s: max(0.0002, float(np.median(v))) for s, v in half.items()}
-    print("half-spread bps:", " ".join(f"{s.split('/')[0]} {v*1e4:.1f}" for s, v in sorted(half.items(), key=lambda x: x[1])), flush=True)
+        time.sleep(3)
     t0 = int(datetime.fromisoformat(START).replace(tzinfo=timezone.utc).timestamp())
     now = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    n = (int(now.timestamp()) - t0) // 300
-    data = {}
+    n = (int(now.timestamp()) - t0) // 3600
+    old = {}
+    if os.path.exists(CACHE):
+        with np.load(CACHE) as z:
+            old = {str(s): z["X"][i] for i, s in enumerate(z["syms"])}
 
     def fetch(s):
-        x = np.full((n, 5), np.nan)
-        for r in A.crypto_bars([s], "5Min", START + "T00:00:00Z", now.strftime("%Y-%m-%dT%H:%M:%SZ")).get(s) or []:
-            i = (int(datetime.fromisoformat(r["t"].replace("Z", "+00:00")).timestamp()) - t0) // 300
+        x, start = np.full((n, 5), np.nan), START + "T00:00:00Z"
+        if s in old:
+            k = min(n, len(old[s]))
+            x[:k] = old[s][:k]
+            start = (datetime.fromtimestamp(t0, timezone.utc) + timedelta(hours=max(0, k - 48))).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            rows = A.crypto_bars([s], "1Hour", start, now.strftime("%Y-%m-%dT%H:%M:%SZ")).get(s) or []
+        except Exception as e:
+            print(f"{s}: {str(e)[:80]}")
+            rows = []
+        for r in rows:
+            i = (int(datetime.fromisoformat(r["t"].replace("Z", "+00:00")).timestamp()) - t0) // 3600
             if 0 <= i < n:
                 x[i] = r["o"], r["h"], r["l"], r["c"], r.get("v") or 0
         return x
-    known = [s for s in syms if s in half]
-    with ThreadPoolExecutor(2) as ex:
-        got = dict(zip(known, ex.map(fetch, known)))
-    for s, x in got.items():
-        have = ~np.isnan(x[:, 3])
-        if have.sum() < 60 * DAY:
-            print(f"{s}: only {have.sum()} bars, skipped")
-            continue
-        last = np.maximum.accumulate(np.where(have, np.arange(n), -1))
-        c = np.where(last >= 0, x[np.maximum(last, 0), 3], np.nan)
-        for k in (0, 1, 2, 3):
-            x[:, k] = np.where(have, x[:, k], c)
-        x[:, 4] = np.where(have, x[:, 4], 0.0)
-        data[s] = x
-        print(f"{s}: first {START if have[0] else datetime.fromtimestamp(t0 + int(np.argmax(have)) * 300, timezone.utc).date()} "
-              f"bars present {have[np.argmax(have):].mean():.0%}, traded {(x[:, 4] > 0).mean():.0%}", flush=True)
-    return data, half, t0, n
+    syms = live + [s for s in GONE if s not in live]
+    with ThreadPoolExecutor(6) as ex:
+        X = np.stack(list(ex.map(fetch, syms)))
+    np.savez_compressed(CACHE, X=X.astype(np.float64), syms=np.array(syms))
+    keep = [i for i in range(len(syms)) if (~np.isnan(X[i, :, 3])).sum() > 60 * 24]
+    print("no longer listed but with history:", [syms[i] for i in keep if syms[i] in GONE and syms[i] not in live])
+    typical = float(np.median([np.median(v) for v in half.values()]))
+    hs = np.array([max(0.0002, float(np.median(half[syms[i]]))) if syms[i] in half else typical for i in keep])
+    return [syms[i] for i in keep], X[keep], hs, t0
 
 
-def walk(x, enter, leave, stopd, tf, cost_in, cost_out, limit, t_lo, t_hi):
-    """Trades [(exit bar, net return, gross return)] of one coin; at most one position, at most 24 h."""
-    o, h, l, c, _ = x.T
-    n, hold, trades = len(c), 24 * 60 // tf, []
-    ent = np.flatnonzero(enter[t_lo:t_hi]) + t_lo
-    lv = np.flatnonzero(leave)
-    i = -1
-    for e in ent.tolist():
-        if e <= i or e + 2 >= n:
-            continue
-        sd = stopd[e]
-        if not sd == sd or sd <= 0:
-            continue
-        a = e + 1
-        if limit:
-            if not l[a] < c[e]:
+def ics(P, o, days, lo, hi, fwd):
+    """{kpi: (mean rank IC, t)} against the return from the next open over `fwd` days, on non-overlapping dates."""
+    res = {}
+    with np.errstate(all="ignore"):
+        f = np.full(o.shape, np.nan)
+        f[:, :-fwd - 1] = o[:, 1 + fwd:] / o[:, 1:-fwd] - 1
+    ts = [t for t in range(0, len(days) - fwd - 1, fwd) if lo <= days[t] < hi]
+    for k, p in P.items():
+        v = []
+        for t in ts:
+            i = np.flatnonzero(np.isfinite(p[:, t]) & np.isfinite(f[:, t]))
+            if len(i) >= 6:
+                a, b = np.argsort(np.argsort(p[i, t])), np.argsort(np.argsort(f[i, t]))
+                if a.std() and b.std():
+                    v.append(np.corrcoef(a, b)[0, 1])
+        v = np.array(v)
+        res[k] = (float(v.mean()), float(v.mean() / v.std() * math.sqrt(len(v)))) if len(v) > 5 else (math.nan, math.nan)
+    return res
+
+
+def simulate(bars, cost, want, N, stop, max_hold, lo, drop=(), renew=False, fills=None, size=None):
+    """Daily equity and trades. want(t, held) -> (coins to keep, coins to buy in order) from data up to day t-1.
+    renew: a coin that breaks out again on its last day is kept for another `max_hold` days instead of sold and rebought.
+    fills: ([coin, day] price paid / open, price received / open) including fees; default = open with taker fee and spread.
+    size: [coin, day] share of a slot to buy (1 = full)."""
+    o, h, l, c, _ = bars
+    D = o.shape[1]
+    cash, eq, held, trades = 1.0, np.ones(D), {}, []
+    last = np.zeros(len(o))
+    prev = 1.0
+    pays, gets = fills or (np.repeat(1 / (1 - cost[:, None]), D, 1), np.repeat(1 - cost[:, None], D, 1))
+
+    def close(i, px, t, why):
+        nonlocal cash
+        p = held.pop(i)
+        got = p["u"] * px * (gets[i, t] if why == "rule" else 1 - cost[i])
+        cash += got
+        trades.append((t, i, got / p["paid"] - 1, got - p["paid"], t - p["t"], why))
+    for t in range(lo, D):
+        for i in [i for i in held if not np.isfinite(o[i, t])]:         # delisted or a gap: out at the last price seen
+            close(i, last[i], t, "gap")
+        keep, buy = want(t, set(held))
+        for i in [i for i in held if i not in keep or (max_hold and t - held[i]["due"] >= max_hold)]:
+            if renew and i in keep and i in buy:
+                held[i]["due"] = t
+            else:
+                close(i, o[i, t], t, "rule")
+        for i in buy:
+            if len(held) >= N or cash < prev / N * 0.5:
+                break
+            if i in held or i in drop or not np.isfinite(o[i, t]):
                 continue
-            px = min(o[a], c[e])
-        else:
-            px = o[a]
-        k = np.searchsorted(lv, a)
-        z = min(a + hold, n - 1, (lv[k] + 1) if k < len(lv) else n - 1)       # exit at that bar's open
-        stop = px * (1 - stop_frac(sd))
-        w = l[a:z]
-        hit = np.flatnonzero(w <= stop)
-        if len(hit):
-            z = a + int(hit[0])
-            out = min(o[z], stop) if z > a else stop
-        else:
-            out = o[z]
-        g = out / px - 1
-        trades.append((z, (1 + g) * (1 - cost_out) * (1 - cost_in) - 1, g))
-        i = z
-    return trades
+            paid = min(prev / N, cash) * (size[i, t - 1] if size is not None else 1)
+            held[i] = {"u": paid / (o[i, t] * pays[i, t]), "paid": paid, "t": t, "due": t, "stop": o[i, t] * (1 - stop) if stop else 0.0}
+            cash -= paid
+        for i in [i for i, p in held.items() if l[i, t] <= p["stop"]]:
+            close(i, min(o[i, t], held[i]["stop"]), t, "stop")
+        for i in held:
+            last[i] = c[i, t]
+        prev = eq[t] = cash + sum(p["u"] * c[i, t] for i, p in held.items())
+    return eq, trades
 
 
-def stats(trades, days, d_lo, d_hi, weight):
-    r = np.zeros(days)
-    for z, net in trades:
-        r[z] += weight * net
-    r = r[d_lo:d_hi]
-    eq = np.cumprod(1 + r)
-    sd = r.std()
-    dd = (eq / np.maximum.accumulate(np.maximum(eq, 1)) - 1).min()
-    return {"total": round(float(eq[-1] - 1), 4), "sharpe": round(float(r.mean() / sd * math.sqrt(365)), 2) if sd else 0.0,
-            "dd": round(float(dd), 4)}, r
+def met(eq, a, b):
+    """(total, Sharpe, worst drop) from the close of day a-1 to the close of day b-1"""
+    x = eq[max(a - 1, 0):b]
+    r = x[1:] / x[:-1] - 1
+    return float(x[-1] / x[0] - 1), float(r.mean() / r.std() * math.sqrt(365)) if r.std() else 0.0, float((x / np.maximum.accumulate(x) - 1).min())
+
+
+def variants():
+    for sc, N, k, ev, g, st in itertools.product(["mom7", "mom30", "mom90", "smooth", "high", "trend", "resid", "liquid", "prior", "fitted"], (3, 5), (1, 2), (1, 3, 7),
+                                                 ("none", "BTC>50d", "coin>20d", "coin>20d+BTC>50d", "BTC>100d"), (0.15, 0.0)):
+        yield {"kind": "rank", "score": sc, "N": N, "keep": N * k, "every": ev, "gate": g, "stop": st, "hold": 0}
+    for n, sc, N, g, hold, st in itertools.product((5, 10, 20, 40), ("liquid", "fitted"), (3, 5), ("none", "BTC>50d", "coin>20d+BTC>50d", "BTC>100d"), (1, 3, 7, 0), (0.15, 0.0)):
+        yield {"kind": "breakout", "n": n, "score": sc, "N": N, "gate": g, "hold": hold, "stop": st}
+
+
+def run(v, bars, F, S, cost, lo, drop=(), **kw):
+    return simulate(bars, cost, rule(v, F, S, lo), v["N"], v["stop"], v["hold"], lo, drop, **kw)
+
+
+def name(v):
+    a = f"top {v['N']} by {v['score']}, keep {v['keep']}, every {v['every']}d" if v["kind"] == "rank" else f"{v['n']}d breakout, {v['N']} slots by {v['score']}, hold {v['hold'] or 'open'}"
+    return f"{a} | {v['gate']} | stop {v['stop']:.0%}"
+
+
+def patient(X, hs):
+    """Fills of a resting order that waits one hour at the better side of the price gap, then trades at the market.
+    It only counts as filled when the price goes a full gap beyond it (Alpaca's own book is thin)."""
+    D = X.shape[1] // 24
+    Y = X[:, :D * 24].reshape(len(X), D, 24, 5)
+    o, h = hs[:, None], Y[:, :, 0]
+    with np.errstate(all="ignore"):
+        nxt = np.where(np.isfinite(Y[:, :, 1, 0]), Y[:, :, 1, 0], h[..., 3]) / h[..., 0]
+        buy = np.where(h[..., 2] < h[..., 0] * (1 - 2 * o), (1 - o) / (1 - MAKER), nxt * (1 + o) / (1 - TAKER))
+        sell = np.where(h[..., 1] > h[..., 0] * (1 + 2 * o), (1 + o) * (1 - MAKER), nxt * (1 - o) * (1 - TAKER))
+    late = ~np.isfinite(h[..., 0])                                     # no price in the first hour: plain market order later
+    buy[late], sell[late] = np.broadcast_to((1 + o) / (1 - TAKER), buy.shape)[late], np.broadcast_to((1 - o) * (1 - TAKER), sell.shape)[late]
+    return buy, sell
+
+
+def refine():
+    syms, X, hs, t0 = load()
+    cost, d0 = TAKER + hs, datetime.fromtimestamp(t0, timezone.utc).date()
+    bars = days_of(X, 0)
+    days = [d0 + timedelta(days=i) for i in range(bars[0].shape[1])]
+    F = build(bars, syms)
+    a, m, b, e = (next(i for i, x in enumerate(days) if x >= d) for d in (T_LO, T_MID, T_HI, V_HI))
+    z = len(days)
+    S = scores(F, {k: round(x, 4) for k, (x, t) in ics(F["P"], bars[0], days, T_LO, T_HI, 7).items() if abs(t) >= 1})
+    with np.errstate(all="ignore"):
+        c = bars[3]
+        vol = rolling(c / lag(c, 1) - 1, 30, np.std) * math.sqrt(365)
+        size = np.nan_to_num(np.clip(0.60 / vol, 0.2, 1), nan=0.5)
+    show = lambda x: f"{x[0]*100:+7.1f}% S{x[1]:+5.2f} DD{x[2]*100:6.1f}%"
+
+    def line(label, v=None, **kw):
+        eq, tr = run({**BASE, **(v or {})}, bars, F, S, cost, a, **kw)
+        crit, late = min(met(eq, a, m)[1], met(eq, m, b)[1]), met(eq, b, z)
+        print(f"{label:46s} crit {crit:+.2f} | train {show(met(eq, a, b))} | 2025 {show(met(eq, b, e))} | 2026 {show(met(eq, e, z))} | 2025-26 {late[0]*100:+6.1f}% | "
+              f"{len(tr)} trades, worst {min(x[2] for x in tr)*100:.0f}%", flush=True)
+        return crit, late[0]
+    c0, l0 = line("BASE")
+    fills, on = patient(X, hs), {}
+    for label, v, kw, prot in (("renew when it breaks out again", {}, {"renew": True}, False), ("orders wait an hour at the better price", {}, {"fills": fills}, False),
+                               ("smaller slots for wild coins", {}, {"size": size}, False), ("stop 15%", {"stop": 0.15}, {}, True), ("stop 25%", {"stop": 0.25}, {}, True), ("stop 35%", {"stop": 0.35}, {}, True)):
+        c1, l1 = line("CHANGE " + label, v, **kw)
+        ok = l1 >= l0 - 0.03 and (c1 >= c0 - 0.05 if prot else c1 > c0 + 0.05)
+        print(f"   -> {'ADOPT' if ok else 'keep BASE'} ({c1-c0:+.2f} train criterion, {(l1-l0)*100:+.1f} points in 2025-26)")
+        if ok and not (prot and any(p for *_, p in on.values())):      # the tightest stop that passes
+            on[label] = (v, kw, prot)
+    v, kw = {}, {}
+    for x, y, _ in on.values():
+        v, kw = {**v, **x}, {**kw, **y}
+    line("ALL ADOPTED: " + (", ".join(on) or "none"), v, **kw)
+    line("  the same with market orders", v, **{k: x for k, x in kw.items() if k != "fills"})
+    eq, tr = run({**BASE, **v}, bars, F, S, cost, a, **kw)
+    by = {}
+    for t, i, _, g, _, _ in tr:
+        if t >= b:
+            by[i] = by.get(i, 0) + g
+    best = sorted(by, key=lambda i: -by[i])
+    for k in (1, 2):
+        line(f"  without {' '.join(syms[i].split('/')[0] for i in best[:k])}", v, drop=tuple(best[:k]), **kw)
+    for y in range(2021, 2027):
+        i, j = max(a, next(k for k, d in enumerate(days) if d.year == y)), next((k for k, d in enumerate(days) if d.year > y), z)
+        print(f"  {y}: {show(met(eq, i, j))}")
+    print("NEIGHBOURS (one setting moved, same changes)")
+    for x in ({"n": 10}, {"n": 40}, {"hold": 3}, {"hold": 0}, {"N": 5}, {"gate": "BTC>50d"}, {"gate": "coin>20d+BTC>50d"}, {"gate": "none"}, {"score": "calm"}, {"score": "liquid"}, {"score": "high"},
+              {"score": "nolotto"}, {"score": "prior"}):
+        line("  " + ", ".join(f"{k}={y}" for k, y in x.items()), {**v, **x}, **kw)
+    now = {k: round(float(p[F['btc'], -1]), 3) for k, p in F["ma"].items()}
+    print("Bitcoin above its averages today:", now, "| breakouts at the last close:", [syms[i] for i in np.flatnonzero(F["B"][BASE["n"]][:, -1])])
 
 
 def main():
-    t0 = time.time()
-    data, half, ts0, n = load()
-    days = n // DAY
-    d0 = datetime.fromtimestamp(ts0, timezone.utc).date()
-    is_hi = (datetime.fromisoformat(IS_END).date() - d0).days + 1
-    lo = 45                                                            # warm-up
-    print(f"{len(data)} coins, {days} days, in-sample {d0 + timedelta(days=lo)} -> {IS_END}, out-of-sample -> {d0 + timedelta(days=days-1)} "
-          f"| {time.time()-t0:.0f}s", flush=True)
-    L, syms = lists(data, days)
-    sig = {}
-    for s, x in data.items():
-        for tf in (5, 10):
-            if tf == 10:
-                y = tenmin(x)
-            else:
-                y = x
-            sig[(s, tf)] = (y, *signals(y, tf))
-    btc = {tf: sig[("BTC/USD", tf)][2] for tf in (5, 10)}
-    print(f"signals {time.time()-t0:.0f}s", flush=True)
-    for s in ("BTC/USD", "ETH/USD"):
-        c = data[s][DAY - 1::DAY, 3][:days]
-        f = lambda a, b: f"{c[b]/c[a]-1:+.1%} (worst drop {(c[a:b+1]/np.maximum.accumulate(c[a:b+1])-1).min():.1%})"
-        print(f"HOLD {s} IS {f(lo, is_hi-1)} | OOS {f(is_hi-1, days-1)}")
+    t1 = time.time()
+    syms, X, hs, t0 = load()
+    cost = TAKER + hs
+    d0 = datetime.fromtimestamp(t0, timezone.utc).date()
+    print(f"{len(syms)} coins | {time.time()-t1:.0f}s | round-trip cost %: " + " ".join(f"{s.split('/')[0]} {200*c:.2f}" for s, c in zip(syms, cost)), flush=True)
+
+    def setup(off, w=None):
+        bars = days_of(X, off)
+        days = [d0 + timedelta(days=i) for i in range(bars[0].shape[1])]
+        F = build(bars, syms)
+        ix = lambda d: next((i for i, x in enumerate(days) if x >= d), len(days))
+        if w is None:
+            ic = ics(F["P"], bars[0], days, T_LO, T_HI, 7)
+            w = {k: round(m, 4) for k, (m, t) in ic.items() if abs(t) >= 1}
+        return bars, days, F, scores(F, w), w, [ix(d) for d in (T_LO, T_MID, T_HI, V_HI)] + [len(days)]
+    bars, days, F, S, w, cut = setup(0)
+    a, m, b, e, z = cut
+    print("coins with prices on 1 Apr 2021 / 1 Jan 2023 / 1 Jan 2025 / 1 Jan 2026 / now:", [int(np.isfinite(bars[3][:, min(i, z - 1)]).sum()) for i in cut])
+    for fwd in (1, 3, 7):
+        T, V, O = (ics(F["P"], bars[0], days, x, y, fwd) for x, y in ((T_LO, T_HI), (T_HI, V_HI), (V_HI, date(2099, 1, 1))))
+        for k in KPIS:
+            print(f"IC {fwd}d {k:8s} train {T[k][0]:+.3f} (t {T[k][1]:+.1f}) | 2025 {V[k][0]:+.3f} (t {V[k][1]:+.1f}) | 2026 {O[k][0]:+.3f} (t {O[k][1]:+.1f})  {KPIS[k]}")
+    print("fitted weights (train, 7-day IC, |t| >= 1):", w, flush=True)
+    show = lambda x: f"{x[0]*100:+7.1f}% S{x[1]:+5.2f} DD{x[2]*100:6.1f}%"
+    btc = F["btc"]
+
+    def bench(label, wt, N, st=0.0):
+        eq, tr = simulate(bars, cost, wt, N, st, 0, a)
+        print(f"BENCH {label:28s} train {show(met(eq, a, b))} | 2025 {show(met(eq, b, e))} | 2026 {show(met(eq, e, z))} | {len(tr)} trades")
+        return eq
+    bench("hold Bitcoin", lambda t, h: ({btc}, [btc]), 1)
+    for n in (20, 50, 100, 200):
+        bench(f"Bitcoin above {n}-day avg", lambda t, h, n=n: (({btc}, [btc]) if F["ma"][n][btc, t - 1] else (set(), [])), 1)
     rows = []
-    for tf in (5, 10):
-        per = 24 * 60 // tf
-        dayix = np.arange(days * per) // per
-        for m in sig[("BTC/USD", tf)][1]:
-            for trend in ("no filter", "coin > 20d", "coin+BTC > 20d"):
-                for entry in ("market", "limit"):
-                    for ln, lst in L.items():
-                        tr = []
-                        for s in syms:
-                            y, sg, ok = sig[(s, tf)]
-                            en, ex, sd = sg[m]
-                            en = en[:len(dayix)] & lst[s][dayix]
-                            if trend != "no filter":
-                                en = en & ok[:len(dayix)]
-                            if trend == "coin+BTC > 20d":
-                                en = en & btc[tf][:len(dayix)]
-                            hs = half[s]
-                            tr += [(z // per, net, g, s) for z, net, g in walk(y[:len(dayix)], en, ex[:len(dayix)], sd, tf,
-                                   MAKER if entry == "limit" else TAKER + hs, TAKER + hs, entry == "limit", lo * per, len(dayix))]
-                        w = 1 / SLOTS if ln != "all coins" else 1 / len(syms)
-                        a, ra = stats([(z, r) for z, r, _, _ in tr], days, lo, is_hi, w)
-                        b, rb = stats([(z, r) for z, r, _, _ in tr], days, is_hi, days, w)
-                        ga, _ = stats([(z, g) for z, _, g, _ in tr], days, lo, is_hi, w)
-                        gb, _ = stats([(z, g) for z, _, g, _ in tr], days, is_hi, days, w)
-                        na, nb = sum(z < is_hi for z, *_ in tr), sum(z >= is_hi for z, *_ in tr)
-                        coin = {}
-                        for z, r, _, s in tr:
-                            if z >= is_hi:
-                                coin[s] = coin.get(s, 0) + w * r
-                        rows.append({"tf": tf, "method": m, "trend": trend, "entry": entry, "list": ln, "is": a, "oos": b,
-                                     "is_gross": ga["total"], "oos_gross": gb["total"], "n_is": na, "n_oos": nb, "coins_oos": coin,
-                                     "t_is": round(float(ra.mean() / ra.std() * math.sqrt(len(ra))), 2) if ra.std() else 0})
-        print(f"{tf}-minute done, {len(rows)} variants | {time.time()-t0:.0f}s", flush=True)
-    f = lambda r: (f"{r['tf']:2d}m {r['method']:18s} {r['trend']:14s} {r['entry']:6s} {r['list']:21s} IS {r['is']['total']*100:+7.1f}% S{r['is']['sharpe']:5.2f} "
-                   f"DD{r['is']['dd']*100:6.1f}% ({r['n_is']} tr, before costs {r['is_gross']*100:+.0f}%) | OOS {r['oos']['total']*100:+6.1f}% "
-                   f"S{r['oos']['sharpe']:5.2f} DD{r['oos']['dd']*100:6.1f}% ({r['n_oos']} tr, before costs {r['oos_gross']*100:+.0f}%)")
-    ok = [r for r in rows if r["n_is"] >= 60]
-    rank = sorted(ok, key=lambda r: -r["is"]["sharpe"])
-    print(f"SUMMARY {len(ok)} variants with 60+ trades: positive IS {sum(r['is']['total']>0 for r in ok)}, positive OOS {sum(r['oos']['total']>0 for r in ok)}, "
-          f"both {sum(r['is']['total']>0 and r['oos']['total']>0 for r in ok)}; before costs positive both {sum(r['is_gross']>0 and r['oos_gross']>0 for r in ok)}")
+    for v in variants():
+        eq, tr = run(v, bars, F, S, cost, a)
+        k = sum(x[0] < b for x in tr)
+        r = {"v": v, "t1": met(eq, a, m), "t2": met(eq, m, b), "train": met(eq, a, b), "y25": met(eq, b, e), "y26": met(eq, e, z), "late": met(eq, b, z), "n": k, "n2": len(tr) - k,
+             "days": float(np.mean([x[4] for x in tr])) if tr else 0}
+        r["crit"] = min(r["t1"][1], r["t2"][1]) if k >= 40 else -99
+        rows.append(r)
+    print(f"{len(rows)} variants | {time.time()-t1:.0f}s", flush=True)
+    ok = [r for r in rows if r["n"] >= 40]
+    p = lambda f: sum(f(r) for r in ok)
+    print(f"SUMMARY {len(ok)} with 40+ train trades: positive train {p(lambda r: r['train'][0]>0)}, 2025 {p(lambda r: r['y25'][0]>0)}, 2026 {p(lambda r: r['y26'][0]>0)}, "
+          f"2025-26 {p(lambda r: r['late'][0]>0)}, train and both later years {p(lambda r: r['train'][0]>0 and r['y25'][0]>0 and r['y26'][0]>0)}")
+    line = lambda r: (f"{name(r['v']):74s} {r['days']:4.0f}d/trade | train {show(r['train'])} ({r['n']}) [{r['t1'][1]:+.2f} {r['t2'][1]:+.2f}] | "
+                      f"2025 {show(r['y25'])} | 2026 {show(r['y26'])} ({r['n2']})")
+    rank = sorted(ok, key=lambda r: -r["crit"])
     for r in rank[:25]:
-        print("TOP", f(r))
-    med = lambda v: float(np.median(v)) if v else float("nan")
-    for key in ("tf", "method", "trend", "entry", "list"):
-        for v in dict.fromkeys(r[key] for r in ok):
-            q = [r for r in ok if r[key] == v]
-            print(f"FACTOR {key}={v}: median Sharpe IS {med([r['is']['sharpe'] for r in q]):+.2f} OOS {med([r['oos']['sharpe'] for r in q]):+.2f} | "
-                  f"median total IS {med([r['is']['total'] for r in q])*100:+.1f}% OOS {med([r['oos']['total'] for r in q])*100:+.1f}%")
-    top = rank[:20]
-    print(f"TOP20 out-of-sample: median {med([r['oos']['total'] for r in top])*100:+.1f}%, positive {sum(r['oos']['total']>0 for r in top)}/20")
-    c = rank[0]
-    print("CHOSEN", f(c), "| t in-sample", c["t_is"], "| coins OOS", json.dumps({k: round(v, 3) for k, v in sorted(c["coins_oos"].items(), key=lambda x: -x[1])}))
-    print(f"done in {time.time()-t0:.0f}s")
+        print("TOP", line(r))
+    med = lambda q, k, j: float(np.median([r[k][j] for r in q])) if q else math.nan
+    print(f"TOP50 median train {med(rank[:50],'train',0):+.1%} | 2025 {med(rank[:50],'y25',0):+.1%} | 2026 {med(rank[:50],'y26',0):+.1%} | 2025-26 positive {sum(r['late'][0]>0 for r in rank[:50])}/50")
+    for key in ("kind", "score", "n", "N", "keep", "every", "gate", "hold", "stop"):
+        for x in dict.fromkeys(r["v"].get(key) for r in ok):
+            q = [r for r in ok if r["v"].get(key) == x]
+            if x is not None:
+                print(f"FACTOR {key}={x}: ({len(q)}) median Sharpe train {med(q,'train',1):+.2f} 2025 {med(q,'y25',1):+.2f} 2026 {med(q,'y26',1):+.2f} | median total train {med(q,'train',0):+.0%} 2025 {med(q,'y25',0):+.0%} 2026 {med(q,'y26',0):+.0%}")
+    for kind in ("rank", "breakout"):                                  # the pick overall is the better of the two
+        c = next(r for r in rank if r["v"]["kind"] == kind)
+        v = c["v"]
+        print(f"CHOSEN {kind}{' (OVERALL)' if c is rank[0] else ''}", line(c))
+        eq, tr = run(v, bars, F, S, cost, a)
+        for y in range(2021, 2027):
+            i, j = max(a, next(k for k, d in enumerate(days) if d.year == y)), next((k for k, d in enumerate(days) if d.year > y), z)
+            print(f"  {y}: {show(met(eq, i, j))}")
+        by = {}
+        for t, i, _, g, _, _ in tr:
+            if t >= b:
+                by[i] = by.get(i, 0) + g
+        print("  2025-26 by coin:", " ".join(f"{syms[i].split('/')[0]} {x/eq[b-1]*100:+.1f}%" for i, x in sorted(by.items(), key=lambda q: -q[1])))
+        R = lambda lab, q: print(f"  {lab:32s} train {show(met(q, a, b))} | 2025 {show(met(q, b, e))} | 2026 {show(met(q, e, z))}")
+        for k in (1, 2):
+            top = tuple(i for i, _ in sorted(by.items(), key=lambda q: -q[1])[:k])
+            R(f"without best {k} ({' '.join(syms[i].split('/')[0] for i in top)})", run(v, bars, F, S, cost, a, top)[0])
+        R("maker fee both sides, no spread", run(v, bars, F, S, np.full(len(syms), MAKER), a)[0])
+        R("costs x1.5", run(v, bars, F, S, cost * 1.5, a)[0])
+        for off in (6, 12, 18):
+            b2, _, F2, S2, _, c2 = setup(off, w)
+            q = run(v, b2, F2, S2, cost, c2[0])[0]
+            print(f"  day starts {off:02d}:00 UTC{'':15s} train {show(met(q, c2[0], c2[2]))} | 2025 {show(met(q, c2[2], c2[3]))} | 2026 {show(met(q, c2[3], c2[4]))}")
+        rng, L = np.random.default_rng(1), []
+        for _ in range(60):
+            S3 = {**S, v["score"]: np.where(np.isfinite(S[v["score"]]), rng.random((len(syms), 1)) if v["kind"] == "rank" else rng.random(S[v["score"]].shape), np.nan)}
+            q = run(v, bars, F, S3, cost, a)[0]
+            L.append((met(q, a, b)[1], met(q, b, z)[1], met(q, b, z)[0]))
+        L = np.array(L)
+        me = (met(eq, a, b)[1], met(eq, b, z)[1])
+        print(f"  random picks, same gate: Sharpe train median {np.median(L[:,0]):+.2f} (rule beats {np.mean(L[:,0]<me[0]):.0%}) | 2025-26 median {np.median(L[:,1]):+.2f}, total {np.median(L[:,2]):+.1%} (rule beats {np.mean(L[:,1]<me[1]):.0%})", flush=True)
+    print(f"done in {time.time()-t1:.0f}s")
 
 
 if __name__ == "__main__":
-    main()
+    refine() if sys.argv[1:] == ["refine"] else main()

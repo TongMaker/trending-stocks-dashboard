@@ -19,3 +19,4 @@ crypto_cache.npz
 small_opening.json
 .fundamentals_cache.json
 *.tmp
+crypto_hours.npz

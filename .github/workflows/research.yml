@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, export_small, export_crypto, smallday_probe, smallday]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, export_small, export_crypto, smallday_probe, smallday]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -51,8 +51,13 @@ jobs:
         run: python -u research_stops.py
       - if: inputs.mode == 'stops_intraday'
         run: python -u research_stops.py --intraday
+      - if: contains(inputs.mode, 'crypto')             # hourly crypto history since 2021: only new hours are downloaded
+        uses: actions/cache@v4
+        with: { path: crypto_hours.npz, key: "crypto-hours-${{ github.run_id }}", restore-keys: crypto-hours- }
       - if: inputs.mode == 'crypto'
         run: pip install numpy && python -u research_crypto.py
+      - if: inputs.mode == 'crypto_refine'
+        run: pip install numpy && python -u research_crypto.py refine
       - if: inputs.mode == 'export_small'
         run: python -u export_backtests.py small
       - if: inputs.mode == 'export_crypto'
