@@ -159,6 +159,22 @@ def day_list(rows, rule, n=DAY_N):
     return [r["sym"] for r in sorted(pool, key=key, reverse=True)[:n]]
 
 
+OPEN_MIN_SHARES, OPEN_DAYS = 1000, 14                    # "opening" list: IEX shares in the first 5 minutes; days of history
+
+
+def opening_bars(symbols, day):
+    """{symbol: IEX volume 09:30-09:35 ET on `day`}."""
+    a = datetime(day.year, day.month, day.day, 9, 30, tzinfo=ZoneInfo("America/New_York")).astimezone(timezone.utc)
+    z = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {s: r[0]["v"] for s, r in A.bars(sorted(symbols), "5Min", z(a), end=z(a + timedelta(minutes=4))).items() if r}
+
+
+def opening_list(vols, usual):
+    """[[symbol, times its usual first-5-minute volume], ...], highest first (research_smallday.py, list "opening")."""
+    rv = {s: v / usual[s] for s, v in vols.items() if usual.get(s) and v >= OPEN_MIN_SHARES}
+    return [[s, round(x, 2)] for s, x in sorted(rv.items(), key=lambda kv: -kv[1])]
+
+
 DAY_RULE = "blend"
 DAY_PARTS = {"dv1": "dollar volume", "range": "daily range", "surge": "volume surge", "move1": "yesterday's move"}
 Z = lambda pct: round((pct - 50) / 28.9, 2)              # percentile -> about standard deviations, as on the trending page
@@ -318,6 +334,15 @@ def run():
     market = market_lists(day_rows, rows, session.isoformat())
     print(f"intraday list: {len(day_rows)} companies trade enough, youngest {min((r['age'] for r in day_rows), default=0)} days | "
           f"{' '.join(market['lists']['day'])}", flush=True)
+    hist = {}
+    for d in [b["d"] for b in spy][-OPEN_DAYS:]:
+        try:
+            for s, v in (opening_bars([r["sym"] for r in day_rows], d) if day_rows else {}).items():
+                hist.setdefault(s, []).append(v)
+        except Exception as e:
+            print(f"opening volume {d}: {e}", flush=True)
+    market["usual_open"] = {s: round(sum(v) / len(v)) for s, v in hist.items() if len(v) >= DAY_MIN_BARS and sum(v)}
+    print(f"usual opening volume known for {len(market['usual_open'])} companies", flush=True)
     # ---- honesty check: screen as of ~3 months ago, then the realised return since
     val = None
     if len(spy) > LOOKBACK + 1:

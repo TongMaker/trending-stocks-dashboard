@@ -4,7 +4,7 @@ Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY (an Alpaca account's keys; paper k
 List  = Alpaca screener "most actives" by volume (penny stocks skipped).
 Data  = ~1 year of daily bars + last 5 sessions of 15-minute bars (free IEX feed).
 """
-import io, json, os, re, sys, time, urllib.parse, urllib.request
+import io, json, math, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from render import render_html
@@ -137,12 +137,28 @@ def previous_payload():
         return {}
 
 
+OPEN_NOTE = "A score of 1 means twice its usual first 5 minutes, 2 means four times. The 5-minute bot trades this list."
+
+
 def small_market():
     """Small companies in the same shape as the trending page (stocks, lists, picks); None until the screen has run."""
     try:
         with open("small_caps.json") as fh:
             j = json.load(fh)
         M = j["market"]
+        try:                                             # from 09:36 ET: the list the 5-minute bot trades today
+            with open("small_opening.json") as fh:
+                o = json.load(fh)
+            if o["day"] == datetime.now(ET).date().isoformat():
+                top = o["rows"][:10]
+                lv = lambda x: round(math.log2(x), 2)
+                M["lists"]["day"], M["feature_label"]["open_rv"] = [s for s, _ in top], "opening volume vs. usual"
+                M["periods"]["day"] = {"label": "Day trade", "live": o["day"], "of": len(o["rows"]), "weights": {"open_rv": 1}, "note": OPEN_NOTE,
+                                       "top": [{"sym": s, "rank": i + 1, "score": lv(x), "parts": {"open_rv": lv(x)}} for i, (s, x) in enumerate(top)]}
+        except (OSError, ValueError, KeyError):
+            pass
+        if "live" not in M["periods"]["day"]:
+            M["periods"]["day"]["note"] = "From 09:36 ET this becomes today's opening-volume list, which the 5-minute bot trades."
         syms = list(dict.fromkeys(s for v in M["lists"].values() for s in v))
         stocks = build(syms, daily_bars(syms), intraday_bars(syms), names(syms), limit=None, min_price=0)
         have = {s["sym"] for s in stocks}

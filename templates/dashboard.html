@@ -312,7 +312,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
       <div id="scval"></div><div class="note" id="scvaln"></div>
     </section>
     </div></details>
-    <div class="note">Universe: active, tradable NYSE / Nasdaq / AMEX stocks on Alpaca, minus ETFs, funds, warrants, units, rights and preferreds. "Newer" = first trade on Alpaca within the last 3 years (history starts in 2016; spin-offs, de-SPACs and re-listings count as new). Volumes are IEX-only (a few % of all trading). Delisted stocks are missing, which flatters every past result. New and small companies swing hard and can lose most of their value. Not financial advice.</div>
+    <div class="note">Universe: active, tradable NYSE / Nasdaq / AMEX stocks on Alpaca, minus ETFs, funds, warrants, units, rights and preferreds. "Newer" = first trade on Alpaca within the last 3 years (history starts in 2016; spin-offs, de-SPACs and re-listings count as new). Active, Day picks and Newest rank by full-market volume; volumes shown on the page are IEX-only (a few % of all trading). Delisted stocks are missing, which flatters every past result. New and small companies swing hard and can lose most of their value. Not financial advice.</div>
   </div>
   </div>
 
@@ -620,7 +620,7 @@ function renderLists(){
   if(!P){n.textContent=!small?"":st.list==="newest"?"The most recently listed companies that trade at least $20M a day. A company needs only 3 days of trading to appear."
     :`The most traded companies listed in the last ${DATA.small_market.years} years, by yesterday's dollar volume.`;return;}
   const FL=K.feature_label||{}, w=Object.entries(P.weights).map(([k,v])=>`${FL[k]||k} ×${v}`).join(" · ");
-  let t=`${P.label}: top 10 of ${P.of||K.universe.length} ${small?"newer companies":"liquid large caps"}, scored at the ${K.session} close from ${w}. `+(P.note?P.note+" ":"");
+  let t=`${P.label}: top 10 of ${P.of||K.universe.length} ${small?"newer companies":"liquid large caps"}, ${P.live?"ranked at 09:36 ET today by":`scored at the ${K.session} close from`} ${w}. `+(P.note?P.note+" ":"");
   if(small){n.textContent=t+"Not financial advice.";return;}
   const B=DATA.backtest&&DATA.backtest.picks&&DATA.backtest.picks[st.list];
   if(B){const h=B.full.hits;t+=`Track record (1 year, top 5 held, all costs): ${pct(B.full.total_return*100,1)} vs all ${DATA.picks.universe.length} stocks ${pct(B.universe.total_return*100,1)} and SPY ${pct(B.spy.total_return*100,1)}; picks beat the median stock ${Math.round(h.beat/h.n*100)}% of the time (50% = coin flip).`;}
@@ -672,7 +672,7 @@ function renderTable(R){
       el("td",{class:"col-hide",title:`52W: ${money(r.s.lo)} – ${money(r.s.hi)}`},el("span",{class:"rbar"},el("i",{style:`left:calc(${Math.max(0,Math.min(1,r.pos))*100}% - 1px)`}))));
     tb.append(tr);
   });
-  $("wlnote").textContent=st.list==="active"?isSmall()?`ranked by dollar volume · ${mk().picks.session}`:`ranked by latest volume · ${DATA.feed||"IEX"} feed`:st.list==="newest"?`newest first · ${mk().picks.session}`:`ranked by pick score · as of ${mk().picks.session} close`;
+  $("wlnote").textContent=st.list==="active"?isSmall()?`ranked by dollar volume · ${mk().picks.session}`:`ranked by latest volume · ${DATA.feed||"IEX"} feed`:st.list==="newest"?`newest first · ${mk().picks.session}`:((mk().picks.periods[st.list]||{}).live)?"ranked at 09:36 ET today":`ranked by pick score · as of ${mk().picks.session} close`;
 }
 function renderDetail(){
   const s=mk().stocks.find(x=>x.sym===st.sel)||cur()[0]||mk().stocks[0], S=series(s,st.h);
@@ -1158,9 +1158,9 @@ function botHow(k){
   return {
     all:[(DATA.crypto_bot?"Five":"Four")+" bots trade one paper account. Pick a card to see one bot; every bot has the same layout."],
     intraday:["Buys or shorts today's top 10 trending stocks and closes everything before the market closes.","In tests: no proven edge. The methods lost about 2% in the months they were not tuned on."],
-    small:[`Two parts. Holding: buys the top ${R.top} small companies, keeps each while it ranks in the top ${R.keep}, sells ${Math.round(R.stop*100)}% below the buying price. Fast: trades other top-ranked names on 5-minute bars and is flat every evening.`,
+    small:[`Two parts. Holding: buys the top ${R.top} small companies, keeps each while it ranks in the top ${R.keep}, sells ${Math.round(R.stop*100)}% below the buying price. Fast: at 09:36 ET it picks the ten newer companies with the busiest opening against their own usual, trades them on 5-minute bars, and is flat every evening.`,
       (R.weak?`Holding buys at ${Math.round(R.weak*100)}% size while SPY is below its 200-day average.`:"Holding stays in cash while SPY is below its 200-day average.")+spy,
-      "In tests: no proven edge over SPY."+(RR&&RR.ex_best_oos!=null?` One stock (${RR.best}) made nearly all of the recent gain.`:"")],
+      "Fast part in tests with real spreads: none of 205 setups made money in 2024–2025, so it runs the two that lost least, with few trades.","Holding part in tests: no proven edge over SPY."+(RR&&RR.ex_best_oos!=null?` One stock (${RR.best}) made nearly all of the recent gain.`:"")],
     daily:[`Holds SPY while it closes above its 200-day average, and always around the turn of the month.${spy}`,sch?`Next planned trade: buy at the open on ${dayTxt(sch.buy_open)}, sell at the open on ${dayTxt(sch.sell_open)}.`:"","In tests: lower returns than always holding SPY, but smaller drops."],
     options:[`Sells weekly SPY put spreads while SPY is above its 200-day average.${G.trend==null?"":G.trend?" It can open trades now.":" It opens nothing new now, because SPY is below it."}`,"An older put is only being managed until it expires.","In tests on real option prices: earned less than holding SPY."],
     crypto:cryptoHow()}[k].filter(Boolean);

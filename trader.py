@@ -38,6 +38,9 @@ KEYS = [k.strip() for k in (os.environ.get("BOT_STRATEGY") or DEFAULT).lower().s
 TF = {k: (5 if PROFILE == "small" else VARIANTS.get(k, {}).get("tf", 5)) for k in KEYS}   # bar minutes per method
 MS = {k: S.METHODS[k](None, **VARIANTS[k]["cfg"]) if PROFILE == "small" and k in VARIANTS and VARIANTS[k].get("raw")
       else S.make(k, **VARIANTS.get(k, {}).get("cfg", {})) for k in KEYS}
+for _k in KEYS:
+    if VARIANTS.get(_k, {}).get("max_entries"):
+        MS[_k].p.max_entries_per_day = VARIANTS[_k]["max_entries"]
 M, P = MS[KEYS[0]], MS[KEYS[0]].p          # backwards-compatible names (first method)
 ALLOC = float(os.environ.get("INTRADAY_ALLOC") or 0.10)
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
@@ -179,15 +182,45 @@ def small_report(path):
         return {}
 
 
+def small_opening(usual):
+    """Today's newer companies ranked by first-5-minute volume against their own usual; [] before 09:36 ET. Saved for the page."""
+    import small_caps as SC
+    et = now_utc().astimezone(S.ET)
+    try:
+        with open("small_opening.json") as fh:
+            j = json.load(fh)
+        if j["day"] == et.date().isoformat():
+            return j["rows"]
+    except (OSError, ValueError, KeyError):
+        pass
+    if not usual or et.weekday() > 4 or not dtime(9, 36) <= et.time() < dtime(16, 0):
+        return []
+    try:
+        rows = SC.opening_list(SC.opening_bars(usual, et.date()), usual)
+    except Exception as e:
+        act("error", f"opening volumes unavailable: {str(e)[:120]}")
+        return []
+    if len(rows) >= UNIVERSE_N:
+        with open("small_opening.json", "w") as fh:
+            json.dump({"day": et.date().isoformat(), "rows": rows}, fh)
+        print("opening list:", " ".join(f"{s} {x}x" for s, x in rows[:UNIVERSE_N]))
+    return rows
+
+
 def universe():
     if (os.environ.get("BOT_UNIVERSE") or "").strip().lower() == "smallcaps":
         try:                                        # small-company screen (small_caps.py): top 10 by the research score
             with open("small_caps.json") as fh:
-                rows = json.load(fh).get("rows") or []
+                sc = json.load(fh)
+            rows, M = sc.get("rows") or [], sc.get("market") or {}
             own = {x["sym"] for x in small_report("small_swing.json").get("positions") or []}   # held by the multi-day bot
-            top = [r["sym"] for r in rows if r["sym"] not in own][:UNIVERSE_N]
+            opened = small_opening(M.get("usual_open") or {})
+            top = [s for s, _ in opened if s not in own][:UNIVERSE_N]
             if top:
-                return top, "Small companies: today's ten best-ranked, without those the multi-day bot holds"
+                return top, "Newer companies with the busiest first 5 minutes today, against their own usual"
+            top = [s for s in (M.get("lists") or {}).get("day") or [r["sym"] for r in rows] if s not in own][:UNIVERSE_N]
+            if top:
+                return top, "Small companies: best-ranked at the last close, until today's opening volume is known (09:36 ET)"
         except Exception as e:
             act("error", f"small_caps.json unreadable: {e}")
         return [], "small companies (screen not available yet)"
@@ -204,8 +237,8 @@ def universe():
 
 def load_series(symbols, now):
     """{bar minutes: {symbol: bars}} for 5-minute bars and any larger size a live method uses (resampled)."""
-    start = (now - timedelta(days=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    raw = A.bars(sorted(set(symbols) | {"SPY"}), "5Min", start)
+    start = (now - timedelta(days=35)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    raw = A.bars(sorted(set(symbols) | {"SPY"}), "5Min", start)      # 35 days: the daily-trend filter needs 20 sessions
     out = {tf: {} for tf in {5, *TF.values()}}
     for s, rows in raw.items():
         for tf in out:

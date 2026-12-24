@@ -279,8 +279,8 @@ def test_small_company_bot_trades_the_screen_top_ten_with_its_own_tags():
 def test_small_profile_uses_5_minute_bars_and_the_tested_settings():
     T = _load("trader", BOT_PROFILE="small", BOT_TAG="sc")
     assert T.KEYS == list(S.SMALL_VARIANTS) and all(T.TF[k] == 5 for k in T.KEYS)
-    assert T.MS["ldm"].cfg["entry"] == "limit" and T.MS["ldm"].cfg["daily_trend"] is True
-    assert T.MS["orb"].cfg["rel_strength"] is True and T.MS["orb"].cfg["entry"] == "limit"
+    assert T.MS["v3"].cfg["entry"] == "limit" and T.MS["orb"].cfg["daily_trend"] is True
+    assert T.MS["orb"].cfg["rel_strength"] is True and T.MS["orb"].p.max_entries_per_day == 1
     for k in ("BOT_PROFILE", "BOT_TAG"):
         os.environ.pop(k, None)
     T = _load("trader")
@@ -374,6 +374,44 @@ def test_small_intraday_bot_skips_names_the_multi_day_bot_holds():
     for k in ("BOT_TAG", "BOT_UNIVERSE", "BOT_PROFILE"):
         os.environ.pop(k, None)
     _load("trader")
+
+
+def test_small_intraday_bot_switches_to_todays_busiest_openings():
+    os.chdir(tempfile.mkdtemp())
+    usual = {f"N{i}": 2000 for i in range(14)}
+    json.dump({"rows": [{"sym": "HOLD"}], "market": {"lists": {"day": ["D1", "D2"]}, "usual_open": usual}}, open("small_caps.json", "w"))
+    json.dump({"positions": [{"sym": "N13", "managed": True}], "trades": []}, open("small_swing.json", "w"))
+    T = _load("trader", BOT_TAG="sc", BOT_UNIVERSE="smallcaps", BOT_PROFILE="small")
+    assert T.MS["v3"].p.max_entries_per_day == 1
+    calls, clock = [], {"t": datetime(2026, 12, 24, 9, 33, tzinfo=S.ET)}
+    old = T.A.bars, T.now_utc
+    T.A.bars = lambda syms, tf, start, end=None, **kw: calls.append((start, end)) or {f"N{i}": [{"v": 1000 * (i + 1) if i else 10}] for i in range(14)}
+    T.now_utc = lambda: clock["t"].astimezone(timezone.utc)
+    try:
+        assert T.universe()[0] == ["D1", "D2"] and not calls                    # opening bar not finished yet
+        clock["t"] = datetime(2026, 12, 24, 9, 36, tzinfo=S.ET)
+        first = T.universe()[0]
+        assert first == [f"N{i}" for i in range(12, 2, -1)]                     # busiest first, without the name already held
+        clock["t"] = datetime(2026, 12, 24, 12, 0, tzinfo=S.ET)
+        assert T.universe()[0] == first and calls == [("2026-12-24T14:30:00Z", "2026-12-24T14:34:00Z")]     # fixed for the day
+        clock["t"] = datetime(2026, 12, 28, 9, 0, tzinfo=S.ET)
+        assert T.universe()[0] == ["D1", "D2"]                                  # a new day starts over
+    finally:
+        T.A.bars, T.now_utc = old
+        for k in ("BOT_TAG", "BOT_UNIVERSE", "BOT_PROFILE"):
+            os.environ.pop(k, None)
+        _load("trader")
+
+
+def test_live_history_is_long_enough_for_the_daily_trend_filter():
+    T = _load("trader")
+    raw, old, now = {"AAA": intraday_rows("AAA", 60, seed=1), "SPY": intraday_rows("SPY", 60, seed=2)}, T.A.bars, None
+    now = S.to_bars(raw["AAA"], 5)[-1]["end"].astimezone(timezone.utc)
+    T.A.bars = lambda syms, tf, start, **kw: {s: [r for r in raw[s] if r["t"] >= start] for s in syms}
+    try:
+        assert T.load_series(["AAA"], now)[5]["AAA"][-1]["dtrend"] is not None
+    finally:
+        T.A.bars = old
 
 
 def test_one_rejected_order_does_not_stop_the_scan_and_short_targets_stay_positive():

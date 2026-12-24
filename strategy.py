@@ -1057,15 +1057,16 @@ SPLIT = {"is": ("2025-12-24", "2026-08-20"), "oos": ("2026-08-21", "2026-12-18")
 #   ema   15-min + limit + trend/RS     +0.54% (+2.46%)      -2.07%      -16.22% -> -17.16%
 # The levers cut losses (7 of 20 methods positive in-sample vs 2) but none is positive out-of-sample; the meta-label
 # ML filter (AUC 0.58 out-of-sample) mostly removed trades. Not a source of margin on this data.
-# Small-company bot (5-minute bars only; daily re-ranked top 10 of the small-company screen). research_smallintraday.py
-# (Dec 23 2026, Mar 2 -> Sep 30 2026 in-sample, Oct 1 -> Dec 22 out-of-sample, 3 bps/side): of 20 methods none was
-# positive in both periods; the 3 best by in-sample Sharpe after the pre-declared optimisation grid are used, with the
-# exact settings tested ("raw": no other defaults applied). IS / OOS: ldm +3.38% / -0.84%, orb +0.09% / -0.31%,
-# drive -0.62% / -0.18% (the previous 5 methods lost 1-16% in-sample on these stocks).
+# Small-company bot (5-minute bars only; the ten newer companies with the busiest first 5 minutes against their own usual).
+# research_smallday.py (Dec 24 2026; IS 2024-2025, OOS 2026; 8 daily lists x 20 methods, measured bid-ask spreads + 2 bps):
+# NONE of 205 pairs made money in-sample, 0 were positive in both periods. These two lose least, because they trade
+# rarely (about 2 trades every 3 sessions together). IS / OOS after costs: v3 -0.06% (grid pick: one entry a day) / -2.12%,
+# orb +1.14% / -0.88% (only 90 in-sample trades, below the study's minimum of 100). The three methods used before
+# (ldm, orb, drive on the holding list) made about -39%, -7%, -26% / -16%, -1%, -6%. The study's top pick (ema, +5.4% IS)
+# lost 16% in 2026 and was vetoed.
 SMALL_VARIANTS: dict[str, dict] = {
-    "ldm": {"tf": 5, "raw": True, "cfg": {"daily_trend": True, "entry": "limit"}},
-    "orb": {"tf": 5, "raw": True, "cfg": {"daily_trend": True, "rel_strength": True, "entry": "limit"}},
-    "drive": {"tf": 5, "raw": True, "cfg": {}},
+    "v3": {"tf": 5, "raw": True, "max_entries": 1, "cfg": dict(IMPROVED["v3"])},
+    "orb": {"tf": 5, "raw": True, "cfg": dict(IMPROVED["orb"])},
 }
 LIVE_VARIANTS: dict[str, dict] = {
     "bbmr": {"tf": 15, "cfg": {}},
