@@ -170,6 +170,7 @@ def collect():
     here = os.path.dirname(os.path.abspath(__file__))
     files = {k: k + ".json" for k in ("bot", "backtest", "swing_bot", "options_bot", "small_caps", "small_swing", "small_intraday", "crypto_bot")}
     files |= {k: os.path.join(here, "data", k + ".json") for k in ("bt_small", "bt_crypto")}       # test histories (retrain.py, monthly), committed
+    files["compare"] = os.path.join(here, "data", "live", "compare.json")                          # live against the test (livecheck.py, daily), committed
     payload |= {k: j for k, j in ((k, read_json(p)) for k, p in files.items()) if j}
     t = read_json(TRAINED)
     if t:                                                # when the rankings were last trained, on what, and how the check went

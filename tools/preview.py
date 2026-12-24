@@ -7,6 +7,7 @@ Market tab + both backtest sections are filled with clearly fake data ("TEST" sy
 """
 import json
 import os
+import random
 import sys
 from datetime import date, datetime, timedelta, timezone
 
@@ -183,6 +184,24 @@ payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), 
                               "trades": [{"sym": "ZAB", "method": "drive", "side": "short", "entry": 50.0, "exit": 49.0, "pnl": 10.0, "reason": "eod", "t0": bot["as_of"], "t1": bot["as_of"]}]},
            "source": "LOCAL PREVIEW · FAKE DATA", "stocks": stocks, "backtest": bt, "lists": lists, "picks": picks,
            "fundamentals": fund, "fundamentals_enabled": True}
+_g = random.Random(4)
+_days = [(date(2026, 12, 24) + timedelta(days=i)).isoformat() for i in range(40) if (date(2026, 12, 24) + timedelta(days=i)).weekday() < 5][:26]
+
+
+def _line(drift):
+    out = [0.0]
+    for _ in _days[1:]:
+        out.append(round(out[-1] + _g.gauss(drift, 0.011), 5))
+    return out
+
+
+_a, _b = _line(0.002), _line(0.001)
+_cost = {"measured": 4.4, "assumed": 30, "n": 57, "enough": True}
+payload["compare"] = {"as_of": payload["updated"], "start": _days[0], "bots": {                       # its three states: running, just started, paused
+    "small": {"capital": 10085.0, "days": 25, "live": _a[-1], "test": _b[-1], "free": _b[-1] + .004, "normal": [-.1234, .1511], "gap_error": .04, "cost": _cost, "line": {"d": _days, "live": _a, "test": _b}},
+    "daily": {"capital": 70595.0, "days": 0, "live": 0.0, "test": 0.0, "free": 0.0, "normal": None, "cost": {"measured": .2, "assumed": 3, "n": 4, "enough": False}, "line": {"d": _days[:1], "live": [0.0], "test": [0.0]}},
+    "crypto": {"capital": 2017.0, "days": 1, "live": 0.0, "test": .0021, "free": .0021, "normal": [-.0711, .0742], "cost": {"assumed": 38.2, "n": 0, "enough": False}, "line": {"d": _days[:2], "live": [0.0, 0.0], "test": [0.0, .0021]}},
+    "trending_5min": {"cost": {"measured": 1.3, "assumed": 3, "n": 46, "enough": True}}}}
 with open(out, "w", encoding="utf-8") as fh:
     fh.write(render_html(payload))
 print("wrote", out, f"({os.path.getsize(out)//1024} KB)")

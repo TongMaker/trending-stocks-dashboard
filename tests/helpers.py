@@ -110,7 +110,7 @@ class Broker:
             self.pos.pop(s)
 
     def fill_open(self, d):
-        """Fill resting opg/day market orders at day `d`'s daily open."""
+        """Fill resting market orders at day `d`'s daily open."""
         for o in self.orders:
             if o["status"] == "new" and o["type"] == "market" and not o.get("legs"):
                 b = self.day_bar(o["symbol"], d)
@@ -212,7 +212,7 @@ class Broker:
             self.orders.append(o)
             if body.get("type") == "stop":
                 return o                                         # rests until the price reaches it
-            if body.get("time_in_force") != "opg" and self.last5(body["symbol"]) is not None:
+            if self.last5(body["symbol"]) is not None and self.now.astimezone(S.ET).time() >= S.SESSION_OPEN:       # before the bell it waits
                 self.fill(o, self.price(body["symbol"]))
             return o
         if "/v2/orders/" in path and method == "DELETE":

@@ -1,10 +1,11 @@
 """Daily swing method on the Alpaca PAPER account (one decision per day) -> swing_bot.json.
 
 Runs on every scheduled workflow tick but acts at most once per trading day:
-  * 08:00–09:27 ET: decide from yesterday's close and submit market-on-open ("opg") orders — the same fills the
-    backtest assumes (next day's open).
-  * if that window was missed (delayed runs) or the order ended without a fill, it sends regular market orders while
-    the market is open, until 15:30 ET. An order for the open that is still waiting at 09:35 is cancelled first.
+  * 08:00–09:27 ET: decide from yesterday's close and send market orders that wait for the bell — the same fills the
+    backtest assumes (next day's open). Plain "day" orders: the paper account let a market-on-open ("opg") order
+    expire unfilled on Dec 24 2026.
+  * if that window was missed (delayed runs) or the order was rejected or expired, it sends a market order while the
+    market is open, until 15:30 ET. An order cancelled by hand is not sent again that day.
 It reads its own history from orders tagged `sw-<method>-` (entries) and `swx-<reason>-` (exits); positions it did
 not open are never touched. Each method uses SWING_ALLOC of account equity; the intraday bot uses INTRADAY_ALLOC.
 
@@ -117,19 +118,10 @@ def main():
         day_of = lambda o: ts(o.get("submitted_at") or o.get("created_at")).astimezone(S.ET).date()
         trading_day = today in sessions
         is_open = bool(A.trade("GET", "/v2/clock").get("is_open"))         # the calendar's early closes included
-        window = "opg" if dtime(8, 0) <= t_et <= dtime(9, 27) else "market" if is_open and dtime(9, 31) <= t_et <= dtime(15, 30) else None
+        window = "open" if dtime(8, 0) <= t_et <= dtime(9, 27) else "market" if is_open and dtime(9, 31) <= t_et <= dtime(15, 30) else None
         sent = {k: [o for o in orders if (o.get("submitted_at") or o.get("created_at")) and day_of(o) == today and
                     (o["client_order_id"].startswith(f"{TAG}{k}-") or f"-{k}-" in o["client_order_id"][len(XTAG):])] for k in KEYS}
-        if window == "market" and t_et >= dtime(9, 35):
-            for o in sum(sent.values(), []):
-                if o.get("time_in_force") == "opg" and o["status"] in LIVE and not f(o.get("filled_qty"), 0):
-                    try:
-                        A.trade("DELETE", f"/v2/orders/{o['id']}")
-                        act("cancel", f"{o['symbol']}: the order for the open was not filled; a market order follows", sym=o["symbol"])
-                    except A.AlpacaError as e:                               # filled meanwhile
-                        print("cancel", o["symbol"], str(e)[:120])
-        lost = lambda o: not f(o.get("filled_qty"), 0) and (o["status"] in ("expired", "rejected") or
-                                                            o["status"] == "canceled" and o.get("time_in_force") == "opg")
+        lost = lambda o: not f(o.get("filled_qty"), 0) and o["status"] in ("expired", "rejected")
         todo = [k for k in KEYS if all(map(lost, sent[k])) and len(sent[k]) < 3]      # nothing sent today, or nothing came of it
         if trading_day and window and todo:
             prev = [d for d in sessions if d < today]
@@ -193,13 +185,13 @@ def main():
                     cid = f"{TAG}{k}-{s}-{stamp}" if side == "buy" else f"{XTAG}{why.replace(' ', '_').replace('-', '_')}-{k}-{s}-{stamp}"
                     try:
                         A.trade("POST", "/v2/orders", {"symbol": s, "qty": str(qty), "side": side, "type": "market",
-                                                       "time_in_force": "opg" if window == "opg" else "day",
+                                                       "time_in_force": "day",
                                                        "client_order_id": cid})
                     except A.AlpacaError as e:              # the other orders still go out; this one is tried again next tick
                         act("error", f"{k.upper()}: {side.upper()} {qty} {s} rejected: {str(e)[:140]}", sym=s, method=k)
                         continue
                     act("entry" if side == "buy" else "exit",
-                        f"{k.upper()}: {side.upper()} {qty} {s} at {'the open' if window == 'opg' else 'market'} ({why}; decided on {decision_day} close)", sym=s, method=k)
+                        f"{k.upper()}: {side.upper()} {qty} {s} at {'the open' if window == 'open' else 'market'} ({why}; decided on {decision_day} close)", sym=s, method=k)
                 if not plan:
                     act("info", f"{k.upper()}: no orders today (decided on {decision_day} close)", method=k)
         if any(a["kind"] in ("entry", "exit") for a in ACTIONS):

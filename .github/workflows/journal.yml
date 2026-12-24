@@ -1,5 +1,5 @@
 name: Trade journal
-# Saves everything the live bots did (journal.py) after the US close and commits it to data/live/. A late or skipped start is caught up by the
+# Saves everything the live bots did (journal.py) after the US close, compares it with the backtest (livecheck.py) and commits both to data/live/. A late or skipped start is caught up by the
 # next one. A job of its own, so that the live runner needs no right to write to the repository.
 on:
   schedule:
@@ -23,6 +23,8 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -q huggingface_hub numpy && python -u journal.py
       - run: python -I tests/run.py -f test_journal.py      # never commit with a broken journal
+      - run: python -u livecheck.py                         # live results next to the backtest on the same days
+        continue-on-error: true                             # the record is saved either way
       - name: Save the record
         run: |
           git config user.name "github-actions[bot]"

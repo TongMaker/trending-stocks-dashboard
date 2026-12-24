@@ -310,13 +310,15 @@ def score_of(P, weights):
     return np.where(ok, out / sum(weights.values()), -np.inf)
 
 
-def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equal", ban=None, drop=None, gate="SPY", log=None, start=IS0, at="open", acct=None):
-    """Daily returns of the book: decided on row i-1, traded at the open (or `at` the close) of row i. `rank` = columns best first per row."""
+def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equal", ban=None, drop=None, gate="SPY", log=None, start=IS0, at="open", acct=None, pos0=None):
+    """Daily returns of the book: decided on row i-1, traded at the open (or `at` the close) of row i. `rank` = columns best first per row.
+    pos0: holdings to start with {column: (units, buying price, last price)}, as shares of a book worth 1 (livecheck.py)."""
     days, O, L, C = P["days"], P["O"], P["L"], P["C"]
     b = P["bench"][gate][1]
     up = b > roll(b[:, None], 200, 200)[:, 0]
     last_row = np.where(np.isfinite(C).any(0), len(C) - 1 - np.isfinite(C[::-1]).argmax(0), -1)
-    cash, eq0, pos, blocked, out = 1.0, 1.0, {}, {}, np.zeros(len(days))
+    pos = dict(pos0 or {})
+    cash, eq0, blocked, out = 1.0 - sum(q * last for q, _, last in pos.values()), 1.0, {}, np.zeros(len(days))
     drop, F = set(drop or ()), O if at == "open" else C
 
     def sold(i, j, q, px, x):

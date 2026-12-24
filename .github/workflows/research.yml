@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, order_check, live_page]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, order_check, live_page, livecheck]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -64,6 +64,8 @@ jobs:
         run: python -u research_smallday.py
       - if: inputs.mode == 'live_page'
         run: python -u tools/live_page.py --print
+      - if: inputs.mode == 'livecheck'                     # practice run: prints, saves nothing
+        run: pip install numpy && python -u livecheck.py 2026-12-22
       - if: inputs.mode == 'order_check'
         run: pip install numpy && python -u tools/order_check.py
       - if: startsWith(inputs.mode, 'daily_')           # full-market daily bars since 2018, downloaded once by daily_fetch

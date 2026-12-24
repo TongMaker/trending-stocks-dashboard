@@ -430,6 +430,10 @@ footer{margin-top:18px;color:var(--mut);font-size:13px;display:flex;justify-cont
 
   <div id="v-strat" role="tabpanel" aria-labelledby="tab-strat" hidden>
     <div class="tools"><div class="seg" id="sseg" role="group" aria-label="Which strategy"></div></div>
+    <section class="panel gap" id="lvt" hidden>
+      <div class="ph"><h2>Live against the test, same days</h2><span class="r" id="lvwin"></span></div>
+      <div class="strip" id="lvk"></div><div class="chart" id="lvchart"></div><div class="legend" id="lvlegend"></div><div class="note" id="lvnote"></div>
+    </section>
     <div id="s-intraday">
     <section class="panel strip gap" id="btk"></section>
     <section class="panel gap">
@@ -1312,7 +1316,7 @@ function nextSteps(){                                             // what each b
   const wait=(what,avg,last)=>`waits until ${what} closes above ${money(avg)}, its long-term average (last close ${money(last)}).`;
   if(DATA.bot)out.push(["intraday",DATA.bot.enabled===false?"is paused: no new trades, its share stays in cash.":open?"checks its ten stocks every minute and closes everything before the end of the day.":`starts looking for trades${win?" at "+win.replace(/^0/,"")+" AM ET":""} ${later?"today":"on the next trading day"}.`]);
   if(DATA.small_swing)out.push(["small",(open?"checks its stops and its list every minute.":(DATA.small_intraday||{}).enabled===false?"updates its holdings from 10:35 AM ET. The fast part is paused.":"picks the day's busiest newer companies at 9:36 AM ET and updates its holdings from 10:35.")+(T.on===false&&(DATA.small_swing.rules||{}).weak?` Buys at ${Math.round(DATA.small_swing.rules.weak*100)}% size while SPY is weak.`:"")]);
-  if(o)out.push(["daily",`has an order in: ${o.side} ${o.qty} ${o.sym}${o.tif==="opg"?" at the next open":""}.`]);
+  if(o)out.push(["daily",`has an order in: ${o.side} ${o.qty} ${o.sym}${open?"":" at the next open"}.`]);
   else if(held)out.push(["daily",s?`holds ${held.qty} ${held.sym}; planned sale at the open on ${dayTxt(s.sell_open)} if SPY is below its 200-day average.`:`holds ${held.qty} ${held.sym}.`]);
   else if(s&&String(s.buy_open).slice(0,10)===today)out.push(["daily",open?"buys SPY today.":"buys SPY at today's open."]);
   else if(s)out.push(["daily",`buys SPY at the open on ${dayTxt(s.buy_open)}, or earlier if SPY closes above its 200-day average.`]);
@@ -1434,9 +1438,32 @@ function renderScore(T,P){
   host.replaceChildren(tile(n>1?`Live methods, average of ${n}`:"Live rule, later months",pct(r,1),cls(r),`${m(T.split.oos[0])} to ${m(T.split.oos[1])}`),tile(B.key==="btc"?"Holding Bitcoin":"Holding SPY",pct(b,1),cls(b),"same months"),
     tile("Worst drop",pct(dd,1),"down",n>1?"worst of the live methods":"live rule, same months"),tile("Trades",String(live.reduce((a,s)=>a+(o(s).trades||0),0)),"","in the later months"));
 }
+/* live results next to the backtest engine on the same days (livecheck.py); one panel, moved into the open strategy */
+function renderLive(k){
+  const C=DATA.compare||{},b=(C.bots||{})[k==="intraday"?"trending_5min":k],host=$("lvt"),more=$("s-"+k).querySelector("details.more");host.hidden=!b||!more;if(host.hidden)return;
+  more.before(host);
+  const c=b.cost||{},bp=v=>v&&Math.abs(v)<1?"under 0.01%":(v/100).toFixed(2)+"%",n=b.days,d0=dayFull(C.start),run=b.live!=null,R=b.normal,L=b.line||{d:[]};
+  const tile=(l,v,q,s)=>el("div",{class:"kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(q||""),text:v}),el("div",{class:"s num",text:s}));
+  $("lvwin").textContent=run?`since the close of ${d0}`:"paused";
+  $("lvk").replaceChildren(...(run?[tile("Live",n?pct(b.live*100,2):"—",n?cls(b.live):"",n?`after ${n} day${n===1?"":"s"}`:"starts with the next day"),tile("Test",n?pct(b.test*100,2):"—",n?cls(b.test):"","same days, same start"),
+    tile("Normal range",R?(d=>`${pct(R[0]*100,d).slice(0,-1)} to ${pct(R[1]*100,d)}`)(Math.max(-R[0],R[1])<.1?1:0):"—","","for this many days")]:[]),
+    tile("Cost per buy or sell",c.measured!=null?bp(c.measured):"—","",(c.assumed!=null?`test charges ${bp(c.assumed)}`:"")+(c.n?`, ${c.n} fills`:"")));
+  const ch=$("lvchart"),lg=$("lvlegend");lg.replaceChildren();ch.hidden=!run;
+  if(run&&L.d.length>1){
+    const mk=(sym,y,color,dash)=>{const pts=L.d.map((d,i)=>({k:d,x:Date.parse(d+"T12:00:00Z"),y:y[i]*100}));lg.append(el("span",{},el("i",{style:dash?`background:repeating-linear-gradient(90deg,${color} 0 5px,transparent 5px 8px)`:`background:${color}`}),document.createTextNode(`${sym}  ${pct(pts[pts.length-1].y,2)}`)));
+      return {sym,pts,color,dash,byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>new Date(p.x).toLocaleDateString("en-US",long?{weekday:"short",month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}:{month:"short",day:"numeric",timeZone:"UTC"})};};
+    lineChart(ch,{lines:[mk("Live",L.live,css("--acc")),mk("Test",L.test,css("--faint"),true)],height:220,baseline:0,yFmt:v=>v?pct(v,Math.abs(v)<10&&v%1?1:0):"0%",ariaLabel:"Live gain and test gain since "+d0,
+      tipRows:(tip,q,p)=>tip.append(el("div",{class:"rw"},el("span",{},el("i",{class:"k",style:`background:${q.color}`}),document.createTextNode(q.sym)),el("b",{class:cls(p.y),text:pct(p.y,2)})))});
+  }else if(run)ch.replaceChildren(el("div",{class:"empty",text:`The first result comes after the next trading day. Both lines start at the close of ${d0} with the same holdings.`}));
+  const out=run&&n&&R&&(b.live<R[0]||b.live>R[1]),gap=run?b.live-b.test:0;
+  $("lvnote").replaceChildren(document.createTextNode((!run?"This bot is paused, so only the cost of its past trades is shown. ":out?"Live is outside the range the test allows for. ":n>=20?(Math.abs(gap)>2*(b.gap_error||0)?"The gap between live and test is larger than chance explains. ":"The gap between live and test is no larger than chance explains. "):n?"After so few days the difference is mostly chance. ":"")
+    +(run?"In % of the money this bot may use; the test buys at the opening price and pays the cost it assumes. ":"")+"The cost is measured against the middle of buying and selling price"+(c.enough?"":", and needs at least 20 fills to mean much")+". Paper orders do not move the market, so real money would pay more. "),
+    el("a",{href:"https://github.com/TongMaker/trending-stocks-dashboard/tree/main/data/live",target:"_blank",rel:"noopener",text:"Every order, fill and ranking"}));
+}
 function renderStrat(){
   ["intraday","small","daily","options","crypto"].forEach(k=>$("s-"+k).hidden=st.r!==k);seg("sseg",["intraday","small","daily","options","crypto"].map(k=>[k,BNAME[k]]),st.r,k=>st.r=k);
   if(st.r==="intraday")renderBT(DATA.backtest,"bt");else if(st.r==="daily")renderBT(DATA.backtest&&DATA.backtest.swing,"sw");else if(st.r==="options")renderOptions();else if(st.r==="crypto")renderBT(withTexts(DATA.bt_crypto,CRYPTO_TXT),"cr");else renderBT(withTexts(DATA.bt_small,SMALL_TXT),"sm");
+  renderLive(st.r);
 }
 /* small companies and crypto: tested once on their full history (data/bt_*.json), shown in the same layout */
 const learnt=k=>((DATA.training||{})[k]||{}),dayFull=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
