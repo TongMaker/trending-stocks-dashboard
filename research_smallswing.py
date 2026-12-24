@@ -211,7 +211,7 @@ def refine():
     sess = [b["d"] for b in spy]
     px = {s: ([b["d"] for b in v], v, {b["d"]: b for b in v}) for s, v in daily.items()}
     pct = build(daily, firsts, spy)
-    w = {k: x for k, x in SC.DEFAULT_WEIGHTS.items() if x}
+    w = {k: x for k, x in SC.FIXED_WEIGHTS.items() if x}
     OOS0, end = IS_END + timedelta(days=1), sess[-1]
     show = lambda m: f"{m['total']*100:+7.1f}% S {m['sharpe']:5.2f} DD {m['dd']*100:6.1f}%"
     for floor in (0.0, 0.01, 0.015):
@@ -232,7 +232,7 @@ def concentration():
     sess = [b["d"] for b in spy]
     px = {s: ([b["d"] for b in v], v, {b["d"]: b for b in v}) for s, v in daily.items()}
     pct = build(daily, firsts, spy)
-    w = {k: x for k, x in SC.DEFAULT_WEIGHTS.items() if x}
+    w = {k: x for k, x in SC.FIXED_WEIGHTS.items() if x}
     OOS0, end = IS_END + timedelta(days=1), sess[-1]
     rk = {d: sorted((s for s in p if p[s]["_range"] >= 0.01), key=lambda s: -sum(p[s][k] * x for k, x in w.items())) for d, p in pct.items()}
     for keep in (20, 25, 30, 35, 40):
@@ -261,7 +261,7 @@ def main():
     sizes = [len(v) for v in pct.values()]
     print(f"{len(pct)} daily screens, candidates per day {min(sizes)}-{max(sizes)} | {time.time()-t0:.0f}s", flush=True)
     W = fit(pct, px, sess)
-    live = {k: w for k, w in SC.DEFAULT_WEIGHTS.items() if w}
+    live = {k: w for k, w in SC.FIXED_WEIGHTS.items() if w}
     print("REFIT weights:", json.dumps(W))
     OOS0, end = IS_END + timedelta(days=1), sess[-1]
     show = lambda m: f"{m['total']*100:+7.1f}% S {m['sharpe']:5.2f} DD {m['dd']*100:6.1f}%"

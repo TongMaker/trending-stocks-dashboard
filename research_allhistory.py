@@ -72,7 +72,7 @@ def small():
     ics = np.array([[corr(X[i, :, k], i) for k in range(len(keys))] for i in range(len(days))])
     dts = [date.fromordinal(int(d)) for d in days]
     unit = lambda w: w / w.sum()
-    live = unit(np.array([SC.DEFAULT_WEIGHTS.get(k, 0.0) for k in keys]))
+    live = unit(np.array([SC.FIXED_WEIGHTS.get(k, 0.0) for k in keys]))
 
     def train(e, half_life=None, months=None):
         rows = np.arange(0 if not months else max(0, e - 21 * months), e - H + 1)
@@ -141,7 +141,7 @@ def crypto():
     dts = [d0 + timedelta(days=i) for i in range(bars[0].shape[1])]
     F = build(bars, syms)
     n, a = len(dts), next(i for i, d in enumerate(dts) if d >= Q.T_LO)
-    S0 = scores(F, T.WEIGHTS)
+    S0 = scores(F, T.FIXED_WEIGHTS)
     month = [i for i in range(a, n) if dts[i].day == 1]                    # first day of a month: trade today with data up to yesterday
     fit, hist = np.full(S0["fitted"].shape, np.nan), {}
     fit[:, :month[0]] = S0["prior"][:, :month[0]]
@@ -154,7 +154,7 @@ def crypto():
     ret = lambda eq: np.r_[0.0, eq[1:] / eq[:-1] - 1]
     live_v = {**Q.BASE, **{k: T.RULE[k] for k in ("n", "score", "N", "gate", "hold", "stop")}}
     live = ret(Q.run(live_v, bars, F, S0, cost, a)[0])
-    print(f"{len(syms)} coins | {time.time()-t0:.0f}s | trained up to today: {hist[dts[month[-1]]]} | live: {T.WEIGHTS}", flush=True)
+    print(f"{len(syms)} coins | {time.time()-t0:.0f}s | trained up to today: {hist[dts[month[-1]]]} | live: {T.FIXED_WEIGHTS}", flush=True)
     periods = [(date(2023, 1, 1), date(2024, 12, 31)), (date(2025, 1, 1), date(2025, 12, 31)), (date(2026, 1, 1), dts[-1])]
     lo = next(i for i, d in enumerate(dts) if d >= periods[0][0])
     rng, W = np.random.default_rng(0), []

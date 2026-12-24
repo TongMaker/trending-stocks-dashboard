@@ -69,7 +69,7 @@ def small():
     sess = [b["d"] for b in spy]
     px = {s: ([b["d"] for b in v], v, {b["d"]: b for b in v}) for s, v in daily.items()}
     pct = R.build(daily, firsts, spy)
-    w = {k: x for k, x in SC.DEFAULT_WEIGHTS.items() if x}
+    w = {k: x for k, x in SC.FIXED_WEIGHTS.items() if x}
     rk = {d: sorted((s for s in p if p[s]["_range"] >= SC.MIN_RANGE), key=lambda s: -sum(p[s][k] * x for k, x in w.items()))
           for d, p in pct.items()}
     OOS0, end = R.IS_END + timedelta(days=1), sess[-1]

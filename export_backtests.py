@@ -1,18 +1,11 @@
-"""research.yml modes export_small / export_crypto: full histories of the small-company and crypto tests for the
-Strategies tab (same layout as the trending-stocks backtest). Prints one `EXPORT` line per chunk of gzip+base64 JSON;
-`python3 export_backtests.py --save <log file>` turns such a log into data/bt_<name>.json (committed, loaded by fetch_data.py)."""
+"""Test histories for the Strategies tab, in the layout of the trending-stocks backtest: retrain.py rebuilds data/bt_small.json and
+data/bt_crypto.json with these helpers every month."""
 from __future__ import annotations
 
-import base64
-import gzip
-import json
 import math
 import statistics as stt
-import sys
-import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-import alpaca_api as A
 from backtest import monthly
 
 CAPITAL = 100_000.0
@@ -47,117 +40,35 @@ def pack(key, name, short, days, rets, deals, costs, gross, split, per_year, liv
             "monthly": [{"m": x["m"], "r": round(x["r"], 5)} for x in monthly([(d.isoformat(), v) for d, v in zip(days, eq)], CAPITAL)]}
 
 
-def emit(name, strategies, days, split):
-    for s in strategies:
-        a, b = s["split"]["is"]["base"], s["split"]["oos"]["base"]
-        print(f"BT {s['name']:42s} IS {a['total_return']*100:+7.1f}% DD {a['max_drawdown']*100:6.1f}% | OOS {b['total_return']*100:+7.1f}% "
-              f"DD {b['max_drawdown']*100:6.1f}% | {s['metrics']['trades']} trades, costs ${s['metrics']['cost_total']:,.0f}, before costs {s['metrics']['gross_return']*100:+.1f}%")
-    out = {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "capital": CAPITAL, "strategies": strategies,
-           "split": {k: [d.isoformat() for d in v] for k, v in split.items()},
-           "window": {"start": days[0].isoformat(), "end": days[-1].isoformat(), "sessions": len(days)}}
-    z = base64.b64encode(gzip.compress(json.dumps(out, separators=(",", ":")).encode(), 9)).decode()
-    for i in range(0, len(z), 4000):
-        print(f"EXPORT {name} {i // 4000:04d} {z[i:i + 4000]}", flush=True)
+def packed(strategies, days, split):
+    return {"as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "capital": CAPITAL, "strategies": strategies,
+            "split": {k: [d.isoformat() for d in v] for k, v in split.items()},
+            "window": {"start": days[0].isoformat(), "end": days[-1].isoformat(), "sessions": len(days)}}
 
 
-def small():
-    import research_smallswing as R
-    import small_caps as SC
-    import small_swing as B
-    real = A.bars
-
-    def patient(*args, **kw):                                  # a skipped chunk would silently change the test
-        for wait in (20, 40, 60, None):
-            try:
-                return real(*args, **kw)
-            except A.AlpacaError as e:
-                if e.status != 429 or wait is None:
-                    sys.exit(f"bars unavailable: {e}")
-                time.sleep(wait)
-    A.bars = patient
-    daily, firsts, spy, _ = R.load()
-    sess = [b["d"] for b in spy]
-    px = {s: ([b["d"] for b in v], v, {b["d"]: b for b in v}) for s, v in daily.items()}
-    pct = R.build(daily, firsts, spy)
-    w = {k: x for k, x in SC.DEFAULT_WEIGHTS.items() if x}
-    ranks = {d: sorted((s for s in p if p[s]["_range"] >= SC.MIN_RANGE), key=lambda s: -sum(p[s][k] * x for k, x in w.items())) for d, p in pct.items()}
-    days = [d for d in sess if d >= R.FIRST][1:]
-    split = {"is": (days[0], R.IS_END), "oos": (next(d for d in days if d > R.IS_END), days[-1])}
-    live = {"buffer": B.KEEP, "stop": B.STOP, "trend": True, "weak": B.WEAK}
-    log = []
-    R.simulate(ranks, px, spy, sess, log=log, **live)
-    gain = {}
-    for s, d, g in log:
-        if d >= split["oos"][0]:
-            gain[s] = gain.get(s, 0) + g
-    best = max(gain, key=gain.get)
-    print("best later stock", best)
-    out = []
-
-    def add(key, name, short, rk=ranks, n=R.N, cost=R.COST, is_live=False, **kw):
-        acct = {"costs": 0.0, "deals": []}
-        r, _, _ = R.simulate(rk, px, spy, sess, n=n, cost=cost, acct=acct, **kw)
-        g, _, _ = R.simulate(rk, px, spy, sess, n=n, cost=0, **kw)
-        out.append(pack(key, name, short, days, [r[d] for d in days], [(d, p * CAPITAL) for d, p in acct["deals"]], acct["costs"] * CAPITAL,
-                        math.prod(1 + g[d] for d in days) - 1, split, 252, is_live))
-    add("hold", "Live rule", "Keep 30", is_live=True, **live)
-    add("nobest", f"Live rule without {best}", f"No {best}", rk={d: [s for s in r if s != best] for d, r in ranks.items()}, **live)
-    add("cash", "Cash in weak markets", "Cash", **{**live, "weak": 0.0})
-    add("nostop", "No stop", "No stop", **{**live, "stop": None})
-    add("tight", "Keep only the top 10", "Top 10", **{**live, "buffer": 10})
-    add("monthly", "Re-rank once a month", "Monthly", every=21, stop=B.STOP, trend=True, weak=B.WEAK)
-    add("all", "All newer companies", "All", rk={d: sorted(p) for d, p in pct.items()}, n=max(len(p) for p in pct.values()), cost=0, every=21)
-    ret = {b["d"]: b["c"] / a["c"] - 1 for a, b in zip(spy, spy[1:])}
-    r = [ret[d] for d in days]
-    out.append(pack("spy", "SPY buy & hold", "SPY", days, r, [], 0.0, math.prod(1 + x for x in r) - 1, split, 252))
-    emit("small", out, days, split)
-
-
-def crypto():
+def crypto_histories(syms, bars, days, F, live, other, cost, trained):
+    """live / other: the scores in use and the ones not in use (`trained` says which is which)."""
     import numpy as np
-    import crypto_signals as C
+
     import crypto_trader as B
     import research_crypto as R
-    syms, X, hs, t0 = R.load()
-    bars, d0 = C.days_of(X, 0), datetime.fromtimestamp(t0, timezone.utc).date()
-    D = bars[0].shape[1]
-    days = [d0 + timedelta(days=i) for i in range(D)]
     lo, cut = days.index(R.T_LO), days.index(R.T_HI)
     split = {"is": (days[lo], days[cut - 1]), "oos": (days[cut], days[-1])}
-    F = C.build(bars, syms)
-    S, btc, cost, free = C.scores(F, B.WEIGHTS), F["btc"], C.TAKER + hs, np.zeros(len(syms))
-    v = B.RULE
+    btc, free, v = F["btc"], np.zeros(len(syms)), B.RULE
+    names = {True: ("trained", "New highs, KPI weights trained every month", "Trained"), False: ("fixed", "New highs, fixed weights of Dec 2026", "Fixed")}
     rotate = {"kind": "rank", "score": "liquid", "N": 5, "keep": 5, "every": 7, "gate": "coin>20d+BTC>50d", "stop": 0.0, "hold": 0}
     out = []
-    for key, r, name, short in (("live", v, "Live rule: new highs, best KPI score first", "Live rule"), ("nofilter", {**v, "gate": "none"}, "Live rule without the Bitcoin filter", "No filter"),
-                                ("volume", {**v, "score": "liquid"}, "New highs, most traded first", "By volume"), ("rotate", rotate, "5 most traded coins, changed weekly", "Rotation"),
-                                ("btctrend", None, "Bitcoin while above its 100-day average", "Bitcoin trend")):
+    for (key, name, short), r, S in ((names[trained], v, live), (names[not trained], v, other), (("nofilter", "Live rule without the Bitcoin filter", "No filter"), {**v, "gate": "none"}, live),
+                                     (("volume", "New highs, most traded first", "By volume"), {**v, "score": "liquid"}, live), (("rotate", "5 most traded coins, changed weekly", "Rotation"), rotate, live),
+                                     (("btctrend", "Bitcoin while above its 100-day average", "Bitcoin trend"), None, live)):
         sim = lambda c: (R.run(r, bars, F, S, c, lo, renew=r.get("renew", False)) if r else
                          R.simulate(bars, c, lambda t, held: ({btc}, [btc]) if F["ma"][100][btc, t - 1] else (set(), []), 1, 0.0, 0, lo))
         eq, tr = sim(cost)
         paid = [(i, pnl / ret if ret else 0.0, pnl) for _, i, ret, pnl, _, _ in tr]
         fees = sum(p * cost[i] + (p + g) / (1 - cost[i]) * cost[i] for i, p, g in paid) * CAPITAL
         out.append(pack(key, name, short, days[lo:], (eq[lo:] / eq[lo - 1:-1] - 1).tolist(), [(days[t], g * CAPITAL) for t, _, _, g, _, _ in tr], float(fees),
-                        float(sim(free)[0][-1] - 1), split, 365, key == "live"))
+                        float(sim(free)[0][-1] - 1), split, 365, key == names[trained][0]))
     c = bars[3][btc]
     r = np.nan_to_num(c[lo:] / c[lo - 1:-1] - 1).tolist()
     out.append(pack("btc", "Holding Bitcoin", "Bitcoin", days[lo:], r, [], 0.0, math.prod(1 + x for x in r) - 1, split, 365))
-    emit("crypto", out, days[lo:], split)
-
-
-def save(path):
-    parts = {}
-    for line in open(path):
-        if " EXPORT " in " " + line:
-            _, name, i, z = line[line.index("EXPORT "):].split()
-            parts.setdefault(name, {})[i] = z
-    for name, p in parts.items():
-        raw = gzip.decompress(base64.b64decode("".join(p[i] for i in sorted(p))))
-        json.loads(raw)
-        with open(f"data/bt_{name}.json", "wb") as fh:
-            fh.write(raw)
-        print(name, len(raw), "bytes")
-
-
-if __name__ == "__main__":
-    save(sys.argv[2]) if sys.argv[1] == "--save" else {"small": small, "crypto": crypto}[sys.argv[1]]()
+    return out, days[lo:], split

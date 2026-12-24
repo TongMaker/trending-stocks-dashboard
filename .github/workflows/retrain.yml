@@ -1,0 +1,39 @@
+name: Monthly training
+# Trains the KPI weights of the small-company and crypto bots again on all history up to the last completed month (retrain.py).
+# Runs on the first days of the month, before the market opens; the Saturdays repeat it if GitHub skipped those (it stops when the month is done).
+# The monthly commit also keeps GitHub from switching off scheduled workflows after 60 quiet days.
+on:
+  schedule:
+    - cron: "23 5 1-3 * *"
+    - cron: "41 6 * * 6"
+  workflow_dispatch:
+    inputs:
+      force: { description: "train again although this month is done", type: boolean, default: false }
+concurrency: monthly-training
+permissions:
+  contents: write         # commits data/trained.json and the test histories
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v4
+        with: { path: us_daily.npz, key: "us-daily-${{ github.run_id }}", restore-keys: us-daily- }
+      - uses: actions/cache@v4
+        with: { path: crypto_hours.npz, key: "crypto-hours-${{ github.run_id }}", restore-keys: crypto-hours- }
+      - run: pip install numpy && python -u retrain.py ${{ inputs.force && '--force' || '' }}
+      - name: Save the result
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/trained.json data/bt_small.json data/bt_crypto.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Monthly training $(date -u +%Y-%m)"
+          for i in 1 2 3; do git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && exit 0; sleep 10; done
+          exit 1

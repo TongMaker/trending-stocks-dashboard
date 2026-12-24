@@ -22,14 +22,15 @@ import numpy as np
 import alpaca_api as A
 import common
 import crypto_signals as C
-from common import LIVE, Actions, bot_enabled, f, trade_stats, ts, write_json
+from common import LIVE, Actions, bot_enabled, f, trade_stats, trained, ts, write_json
 
 TAG, XTAG = "cr-", "crx-"
 ALLOC = float(os.environ.get("CRYPTO_ALLOC") or 0.02)
 # Chosen on Apr 2021 - Dec 2024, checked on 2025-26 (research_crypto.py, runs 51554473082 and 51559395417; PROGRESS row 44).
 # No fixed stop: 15, 25 and 35% all did worse in both periods; the daily exit below the 10-day low limits losses instead.
 RULE = {"kind": "breakout", "n": 20, "score": "fitted", "N": 3, "gate": "BTC>100d", "hold": 7, "renew": False, "stop": 0.0}
-WEIGHTS = {"calm": 0.0765, "nolotto": 0.0574, "liquid": 0.051, "high": 0.0437, "mom7": -0.0433, "trend": -0.0229}
+FIXED_WEIGHTS = {"calm": 0.0765, "nolotto": 0.0574, "liquid": 0.051, "high": 0.0437, "mom7": -0.0433, "trend": -0.0229}
+WEIGHTS = trained("crypto", C.KPIS, FIXED_WEIGHTS)      # retrain.py renews them every month
 LOW_IS_GOOD = {"mom7": "did not just jump last week", "trend": "not far above its 50-day average"}     # KPIs with a negative weight
 EPOCH = date(2021, 4, 1)                                # the study's first day: "every N days" counts from here
 CACHE, DAYS = "crypto_cache.npz", 130                   # completed days the KPIs need (longest: 100-day average)

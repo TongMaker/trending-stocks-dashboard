@@ -125,7 +125,7 @@ def load(t0):
     print(f"universe {len(uni)} | newer pool {len(pool)} | sessions {len(sess)} | {time.time()-t0:.0f}s", flush=True)
     top, elig = {r: {} for r in RULES}, {}
     prev_of = {b["d"]: a["d"] for a, b in zip(spy, spy[1:])}
-    W = {k: v for k, v in SC.DEFAULT_WEIGHTS.items() if k != "small"}
+    W = {k: v for k, v in SC.FIXED_WEIGHTS.items() if k != "small"}
     sd = [b["d"] for b in spy]
     for d in sess:
         up, rows, hold = prev_of[d], [], []

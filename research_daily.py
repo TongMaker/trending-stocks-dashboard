@@ -7,14 +7,17 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
 import alpaca_api as A
 import small_caps as SC
 
-CACHE, START, END = "us_daily.npz", "2018-01-02", "2026-12-24"        # END is exclusive: completed sessions only
+CACHE, START = "us_daily.npz", "2018-01-02"
+ET_NOW = datetime.now(ZoneInfo("America/New_York"))
+END = (ET_NOW.date() + timedelta(days=ET_NOW.hour >= 17)).isoformat()        # exclusive: completed sessions only
 EXTRA = ["SPY", "QQQ", "IWM", "BITI", "BITO", "ETHD", "SBIT"]
 _gate, _next = threading.Lock(), [0.0]
 
@@ -42,6 +45,16 @@ def paced(symbols, tf, start, gap=0.42):
         token = j.get("next_page_token")
         if not token:
             return out
+
+
+def needs_update():
+    """No saved bars, or a session has been completed since."""
+    try:
+        with np.load(CACHE) as z:
+            last = date.fromordinal(int(z["days"][-1])).isoformat()
+    except OSError:
+        return True
+    return paced(["SPY"], "1Day", last)["SPY"][-1][0] > last
 
 
 def assets(status):
@@ -297,7 +310,7 @@ def score_of(P, weights):
     return np.where(ok, out / sum(weights.values()), -np.inf)
 
 
-def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equal", ban=None, drop=None, gate="SPY", log=None, start=IS0, at="open"):
+def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equal", ban=None, drop=None, gate="SPY", log=None, start=IS0, at="open", acct=None):
     """Daily returns of the book: decided on row i-1, traded at the open (or `at` the close) of row i. `rank` = columns best first per row."""
     days, O, L, C = P["days"], P["O"], P["L"], P["C"]
     b = P["bench"][gate][1]
@@ -305,6 +318,13 @@ def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equa
     last_row = np.where(np.isfinite(C).any(0), len(C) - 1 - np.isfinite(C[::-1]).argmax(0), -1)
     cash, eq0, pos, blocked, out = 1.0, 1.0, {}, {}, np.zeros(len(days))
     drop, F = set(drop or ()), O if at == "open" else C
+
+    def sold(i, j, q, px, x):
+        if log is not None:
+            log.append((i, j, q * (x - px)))
+        if acct is not None:
+            acct["costs"] += q * x * cost
+            acct["deals"].append((i, q * x * (1 - cost) - q * px * (1 + cost)))
 
     def session(i):                                      # stops during the day, then marks at the close
         nonlocal cash
@@ -317,8 +337,7 @@ def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equa
                 pos.pop(j)
                 cash += q * x * (1 - cost)
                 blocked[j] = i + 5
-                if log is not None:
-                    log.append((i, j, q * (x - px)))
+                sold(i, j, q, px, x)
             else:
                 pos[j] = (q, px, C[i, j])
     for i in range(int(np.searchsorted(days, start)), len(days)):
@@ -333,14 +352,12 @@ def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equa
                     lc = C[last_row[j], j]
                     v = lc * (0.7 if lc < 0.5 * px or lc < 1 else 1.0)
                     cash += q * v * (1 - cost)
-                    if log is not None:
-                        log.append((i, j, q * (v - px)))
+                    sold(i, j, q, px, v)
                 continue
             if (weak <= 0 and not up[i - 1]) or where.get(j, 10**6) >= keep or (ban is not None and ban[i - 1, j]):
                 q, px, _ = pos.pop(j)
                 cash += q * F[i, j] * (1 - cost)
-                if log is not None:
-                    log.append((i, j, q * (F[i, j] - px)))
+                sold(i, j, q, px, F[i, j])
         size = 1.0 if up[i - 1] else weak
         if size > 0:
             val = cash + sum(q * last for q, _, last in pos.values())
@@ -355,6 +372,8 @@ def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equa
                     break
                 pos[j] = (amt / F[i, j], F[i, j], F[i, j])
                 cash -= amt * (1 + cost)
+                if acct is not None:
+                    acct["costs"] += amt * cost
         if at == "open":
             session(i)
         eq = cash + sum(q * last for q, _, last in pos.values())
@@ -389,7 +408,7 @@ def small():
     r = np.r_[0.0, np.nanmean(np.where(P["hold"], fwd, np.nan), axis=1)[:-1]]
     r[~np.isfinite(r)] = 0
     print(f"BENCH all candidates, equal weight, no costs: 2019-21 {fmt(span(r, days, *A1))} | 2022-23 {fmt(span(r, days, *A2))} | 2024-26 {fmt(span(r, days, *B1))} | {yr(r)}")
-    live = {k: w for k, w in SC.DEFAULT_WEIGHTS.items() if w}
+    live = {k: w for k, w in SC.FIXED_WEIGHTS.items() if w}
     # information coefficients of every KPI with the next 21 sessions, by period
     ks = ("lowvol", "high", "new", "liq", "mom6", "momx", "trend", "rev", "night", "nightday")
     f21 = np.full_like(P["C"], np.nan); f21[:-21] = P["C"][21:] / P["C"][:-21] - 1
@@ -600,7 +619,7 @@ def timing():
     t0 = time.time()
     P = panel(load())
     ny, days, syms = ZoneInfo("America/New_York"), P["days"], P["syms"]
-    live = picks(score_of(P, {k: w for k, w in SC.DEFAULT_WEIGHTS.items() if w}), P["hold"], 60)
+    live = picks(score_of(P, {k: w for k, w in SC.FIXED_WEIGHTS.items() if w}), P["hold"], 60)
     IS = ((2019, 1, 2), (2023, 12, 31))
     for at in ("open", "close"):
         for cost in (0.0, 0.0005, 0.001, 0.002, 0.003, 0.005, 0.008):
@@ -680,7 +699,7 @@ def rolling():
     ics = np.array([[corr(X[i, :, k], i) if good[i] else np.nan for k in range(len(R_KEYS))] for i in range(len(days))])
     dts = [date.fromordinal(int(d)) for d in days]
     ends = [i for i in range(len(days) - 1) if dts[i].month != dts[i + 1].month]                                 # last session of each month
-    live = np.array([SC.DEFAULT_WEIGHTS.get(k, 0.0) for k in R_KEYS])
+    live = np.array([SC.FIXED_WEIGHTS.get(k, 0.0) for k in R_KEYS])
     unit = lambda w: w / np.abs(w).sum()
 
     def train(e, months, how):
