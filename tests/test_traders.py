@@ -214,6 +214,33 @@ def test_daily_bot_buys_the_year_end_and_never_more_than_it_may_hold_overnight()
         assert out["schedule"] == {"buy_open": "2026-12-24", "sell_open": "2027-01-07"}
 
 
+def test_daily_bot_sends_a_market_order_when_the_order_for_the_open_was_not_filled():
+    os.chdir(tempfile.mkdtemp())
+    cal = sessions(date(2025, 6, 2), date(2027, 3, 31))
+    falling = [{**r, "o": 900.0 - i, "h": 901.0 - i, "l": 899.0 - i, "c": 900.0 - i} for i, r in enumerate(daily_rows("SPY", cal))]
+    T = _load("swing_trader")
+
+    def day(before_the_bell, ticks):
+        """Ticks at the given ET times after an order at 08:05 that `before_the_bell` then changes -> its fate, what was sent later."""
+        b = Broker(raw1d={"SPY": [r for r in falling if r["t"][:10] <= "2026-12-24"]}, cal=cal)
+        with patched(b, clock=True):
+            for i, (h, m) in enumerate([(8, 5), *ticks]):
+                b.now = datetime(2026, 12, 24, h, m, tzinfo=S.ET).astimezone(timezone.utc)
+                out = _tick(T, b, "swing_bot.json")
+                assert out["status"] == "trading day", out.get("error")
+                if i == 0:
+                    assert [o["time_in_force"] for o in b.orders] == ["opg"]
+                    before_the_bell(b)
+        return b.orders[0]["status"], [o["time_in_force"] for o in b.orders[1:]]
+    end = lambda status: lambda b: b.orders[0].update(status=status)
+    rounds = [(9, 20), (9, 32), (9, 33), (9, 36), (9, 37), (9, 38), (15, 0)]
+    assert day(lambda b: b.fill_open(date(2026, 12, 24)), rounds) == ("filled", [])
+    for status in ("expired", "canceled", "rejected"):
+        assert day(end(status), rounds[1:]) == (status, ["day"]), status      # one market order right after the bell
+    assert day(lambda b: None, rounds) == ("canceled", ["day"])                 # still waiting at 09:35: replaced
+    assert day(end("expired"), [(16, 5)]) == ("expired", [])                    # nothing is sent once the market has closed
+
+
 def test_swing_trader_runs_two_methods_with_separate_books():
     import picks as PK
     os.chdir(tempfile.mkdtemp())

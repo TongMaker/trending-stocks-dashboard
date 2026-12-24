@@ -3,7 +3,8 @@
 Runs on every scheduled workflow tick but acts at most once per trading day:
   * 08:00–09:27 ET: decide from yesterday's close and submit market-on-open ("opg") orders — the same fills the
     backtest assumes (next day's open).
-  * if the morning window was missed (delayed runs), it submits regular market orders until 15:30 ET instead.
+  * if that window was missed (delayed runs) or the order ended without a fill, it sends regular market orders while
+    the market is open, until 15:30 ET. An order for the open that is still waiting at 09:35 is cancelled first.
 It reads its own history from orders tagged `sw-<method>-` (entries) and `swx-<reason>-` (exits); positions it did
 not open are never touched. Each method uses SWING_ALLOC of account equity; the intraday bot uses INTRADAY_ALLOC.
 
@@ -24,7 +25,7 @@ from datetime import date, time as dtime, timedelta
 import alpaca_api as A
 import strategy as S
 import swing as W
-from common import Actions, bot_enabled, f, now_utc, trade_stats, ts, write_json
+from common import LIVE, Actions, bot_enabled, f, now_utc, trade_stats, ts, write_json
 
 TAG, XTAG = "sw-", "swx-"
 KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "core").lower().split(",") if k.strip() in W.SWING] or ["core"]
@@ -115,10 +116,21 @@ def main():
         held, trips = holdings_and_trips(orders)
         day_of = lambda o: ts(o.get("submitted_at") or o.get("created_at")).astimezone(S.ET).date()
         trading_day = today in sessions
-        window = "opg" if dtime(8, 0) <= t_et <= dtime(9, 27) else ("market" if dtime(9, 31) <= t_et <= dtime(15, 30) else None)
-        todo = [k for k in KEYS if not any(day_of(o) == today and (o["client_order_id"].startswith(f"{TAG}{k}-") or
-                                                                    f"-{k}-" in o["client_order_id"][len(XTAG):])
-                                           for o in orders if o.get("submitted_at") or o.get("created_at"))]
+        is_open = bool(A.trade("GET", "/v2/clock").get("is_open"))         # the calendar's early closes included
+        window = "opg" if dtime(8, 0) <= t_et <= dtime(9, 27) else "market" if is_open and dtime(9, 31) <= t_et <= dtime(15, 30) else None
+        sent = {k: [o for o in orders if (o.get("submitted_at") or o.get("created_at")) and day_of(o) == today and
+                    (o["client_order_id"].startswith(f"{TAG}{k}-") or f"-{k}-" in o["client_order_id"][len(XTAG):])] for k in KEYS}
+        if window == "market" and t_et >= dtime(9, 35):
+            for o in sum(sent.values(), []):
+                if o.get("time_in_force") == "opg" and o["status"] in LIVE and not f(o.get("filled_qty"), 0):
+                    try:
+                        A.trade("DELETE", f"/v2/orders/{o['id']}")
+                        act("cancel", f"{o['symbol']}: the order for the open was not filled; a market order follows", sym=o["symbol"])
+                    except A.AlpacaError as e:                               # filled meanwhile
+                        print("cancel", o["symbol"], str(e)[:120])
+        lost = lambda o: not f(o.get("filled_qty"), 0) and (o["status"] in ("expired", "rejected") or
+                                                            o["status"] == "canceled" and o.get("time_in_force") == "opg")
+        todo = [k for k in KEYS if all(map(lost, sent[k])) and len(sent[k]) < 3]      # nothing sent today, or nothing came of it
         if trading_day and window and todo:
             prev = [d for d in sessions if d < today]
             decision_day = prev[-1] if prev else None
@@ -203,7 +215,7 @@ def main():
                            "holdings": sum(1 for (m, _) in held if m == k)} for k in KEYS]
         out["pending"] = [{"t": o.get("submitted_at"), "sym": o["symbol"], "side": o["side"], "qty": f(o.get("qty")),
                            "tif": o.get("time_in_force"), "status": o["status"]}
-                          for o in orders if o["status"] in ("new", "accepted", "pending_new", "held")]
+                          for o in orders if o["status"] in LIVE]
         out["schedule"] = next_turn(sessions, today) if {"tom", "core"} & set(KEYS) else None
         out["status"] = "disabled" if not enabled else ("trading day" if trading_day else "market closed")
     except Exception as e:
