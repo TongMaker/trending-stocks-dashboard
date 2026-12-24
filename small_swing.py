@@ -3,8 +3,8 @@
 Rule tested in research_smallswing.py: every session take the screen's ranking (small_caps.json, data to yesterday's
 close), hold the TOP names in equal slots, keep a name until it leaves the top KEEP, sell it when it trades STOP below
 its entry (a resting GTC stop at Alpaca), and open new positions at WEAK size while SPY closed below its 200-day average.
-A stopped name is not rebought for a week. Buys 09:31-15:30 ET (the test assumes the open); exits all session. Orders are
-tagged `ss-` / `ssx-<why>-`; symbols held by another bot are never touched.
+A stopped name is not rebought for a week. Buys and list exits wait until 10:35 ET: at 09:31 the gap between bid and ask
+costs about 0.40% a side, at 10:35 0.06% (measured, research_daily.py timing); the stop works all session. Orders are tagged `ss-` / `ssx-<why>-`; symbols held by another bot are never touched.
 Env: SMALL_ALLOC (share of equity, default 0.10), SMALL_WEAK (default 0.5; 0 = cash below the average), BOT_ENABLED.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from common import LIVE, Actions, bot_enabled, read_json, write_json
 
 TAG, XTAG = "ss-", "ssx-"
 TOP, KEEP, STOP, BLOCK_DAYS = 10, 30, 0.15, 7
+FROM, UNTIL = dtime(10, 35), dtime(15, 30)             # ET: when it buys and changes its list
 ALLOC = float(os.environ.get("SMALL_ALLOC") or 0.10)
 WEAK = float(os.environ.get("SMALL_WEAK") or 0.5)      # position size while SPY is below its 200-day average (0 = cash)
 
@@ -131,7 +132,8 @@ def main():
                 if s in busy or s not in positions or h["qty"] <= 0:
                     continue
                 px, line = T.f(positions[s].get("current_price")), h["entry"] * (1 - STOP)
-                why = f"left_top_{KEEP}" if fresh and s not in keep else "market_below_200_day" if trend is False and WEAK == 0 else None
+                why = (None if et.time() < FROM else f"left_top_{KEEP}" if fresh and s not in keep else
+                       "market_below_200_day" if trend is False and WEAK == 0 else None)
                 if why or (px and px <= line and s not in guarded):
                     if s in guarded and not T.cancel_for(s):
                         act("error", f"{s}: could not cancel its stop before selling", sym=s)
@@ -143,7 +145,7 @@ def main():
             stops = [o for o in orders if is_stop(o) and T.f(o.get("filled_qty"), 0) > 0]
             stopped = {o["symbol"] for o in stops if T.ts(o["filled_at"]) > now - timedelta(days=BLOCK_DAYS)}
             size = 1.0 if trend else WEAK if trend is False else 0.0
-            if dtime(9, 31) <= et.time() <= dtime(15, 30) and fresh and size and enabled:
+            if FROM <= et.time() <= UNTIL and fresh and size and enabled:
                 bought = {o["symbol"] for o in orders if o["client_order_id"].startswith(TAG) and day(o)}
                 slots = (TOP - sum(1 for s in held if s not in busy) - sum(1 for s in busy if s not in held)
                          - sum(1 for o in stops if day(o, "filled_at")))       # a slot freed by a stop refills tomorrow

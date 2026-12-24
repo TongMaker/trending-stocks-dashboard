@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import timedelta
 
 DATA = "https://data.alpaca.markets"
 PAPER = "https://paper-api.alpaca.markets"
@@ -72,6 +73,15 @@ def bars(symbols, timeframe: str, start: str, end: str | None = None, feed: str 
         token = j.get("next_page_token")
         if not token:
             return out
+
+
+def price_gap(sym: str, now) -> float | None:
+    """Median gap between the best bid and ask of all exchanges 16 minutes ago, as a share of the price (the free plan has no
+    newer quotes of the full market). None = no quotes."""
+    z = lambda minutes: (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    j = call("GET", DATA + "/v2/stocks/quotes" + _q({"symbols": sym, "start": z(16.5), "end": z(16), "limit": 1000, "feed": "sip"}))
+    g = sorted(q["ap"] / q["bp"] - 1 for q in (j.get("quotes") or {}).get(sym) or [] if q["ap"] >= q["bp"] > 0)
+    return g[len(g) // 2] if g else None
 
 
 def crypto_bars(symbols, timeframe: str, start: str, end: str | None = None) -> dict:

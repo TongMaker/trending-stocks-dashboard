@@ -344,7 +344,7 @@ def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
     assert T.KEEP == 30 and T.WEAK == 0.0
     b = Broker(raw1d=raw, cal=cal)
     b.pos["AC"] = {"qty": 5, "avg": 50.0}                                  # held by someone else
-    def tick(d, rows, hh=9, mm=35):
+    def tick(d, rows, hh=11, mm=0):
         with open("small_caps.json", "w") as fh:
             json.dump({"as_of_day": d.isoformat(), "rows": [{"sym": s} for s in rows]}, fh)
         b.now = datetime(d.year, d.month, d.day, hh, mm, tzinfo=S.ET).astimezone(timezone.utc)
@@ -361,15 +361,16 @@ def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
         assert out["status"] == "active" and out["trend"]["on"], out
         assert set(b.pos) == set(names[:10]) and b.pos["AC"]["qty"] == 5   # 9 bought, the foreign one untouched
         assert all(p["qty"] == 20 for s, p in b.pos.items() if s != "AC")  # $1,000 slots at $50
-        acts = tick(cal[-4], names, 9, 36)["actions"]                      # one resting stop per name, 15% below entry
+        acts = tick(cal[-4], names, 11, 1)["actions"]                      # one resting stop per name, 15% below entry
         assert len(acts) == 9 and all(a["kind"] == "protect" for a in acts), acts
         st = [o for o in b.orders if o["type"] == "stop"]
         assert {o["stop_price"] for o in st} == {"42.50"} and {o["time_in_force"] for o in st} == {"gtc"} and "AC" not in {o["symbol"] for o in st}
-        assert not tick(cal[-4], names, 9, 37)["actions"]                  # nothing twice
+        assert not tick(cal[-4], names, 11, 2)["actions"]                  # nothing twice
         # next day: AA falls to rank 15 (kept), AB leaves the top 30 (sold); replacements only for free slots
         rows = [s for s in names if s not in ("AA", "AB")]
         rows.insert(14, "AA")
         rows.append("AB")
+        assert not tick(cal[-3], rows, 9, 40)["actions"] and "AB" in b.pos  # the first hour is too expensive to trade in
         tick(cal[-3], rows)
         assert "AA" in b.pos and "AB" not in b.pos
         for r in raw["AD"]:
@@ -385,14 +386,14 @@ def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
         assert "AD" not in b.pos                                           # not rebought within a week of a stop
         for r in raw["SPY"][-3:]:
             r["c"] = 100.0
-        out = tick(cal[-1], rows, 9, 40)
+        out = tick(cal[-1], rows, 11, 10)
         assert set(b.pos) == {"AC"} and len([a for a in out["actions"] if a["kind"] == "exit"]) >= 8
         # default: below the average it still trades, at half size, and does not dump what it holds
         T.WEAK, T.BLOCK_DAYS = 0.5, 0
         b.orders.clear()
-        out = tick(cal[-1], rows, 9, 41)
+        out = tick(cal[-1], rows, 11, 11)
         assert out["status"] == "active" and len(b.pos) >= 9 and all(p["qty"] == 10 or p["avg"] != 50 for s, p in b.pos.items() if s != "AC"), b.pos
-        out = tick(cal[-1], rows, 9, 42)
+        out = tick(cal[-1], rows, 11, 12)
         assert not [a for a in out["actions"] if a["kind"] == "exit"]
     os.environ.pop("SMALL_ALLOC", None)
     os.environ.pop("SMALL_WEAK", None)
@@ -476,6 +477,27 @@ def test_one_rejected_order_does_not_stop_the_scan_and_short_targets_stay_positi
     assert [x["symbol"] for x in sent][:2] == ["AAA", "BBB"], (sent, out.get("scanner"), out.get("error"))
     assert all(float(x["take_profit"]["limit_price"]) > 0 for x in sent)
     assert any(a["kind"] == "error" and "not shortable" in a["msg"] for a in out["actions"])
+    os.environ.pop("BOT_STRATEGY", None)
+
+
+def test_no_entry_while_buying_and_selling_prices_are_far_apart():
+    os.chdir(tempfile.mkdtemp())
+    raw = {s: intraday_rows(s, 40, seed=1, vol=0.002) for s in ("AAA", "SPY")}
+    T = _load("trader", BOT_STRATEGY="drive")
+    b, m = Broker(raw5=raw), T.MS["drive"]
+    m.decide = lambda bar, s: "long"
+    m.window_end = lambda: S.dtime(15, 0)
+    T.universe = lambda: (["AAA"], "test")
+    day = S.to_bars(raw["AAA"], 5)[-1]["end"].date()
+    b.now = datetime.combine(day, S.dtime(11, 1), S.ET).astimezone(timezone.utc)
+    b.gap = 0.004
+    with patched(b):
+        out = _tick(T, b, "bot.json")
+        assert not b.orders and "0.40% apart" in out["scanner"][0]["action"], (out["scanner"], out["actions"])
+        b.gap = 0.001
+        out = _tick(T, b, "bot.json")
+        assert [o["symbol"] for o in b.orders] == ["AAA"], out["scanner"]
+    assert T.price_gap("AAA", b.now.astimezone(S.ET).replace(hour=9, minute=40)) is None      # nothing to compare with yet
     os.environ.pop("BOT_STRATEGY", None)
 
 

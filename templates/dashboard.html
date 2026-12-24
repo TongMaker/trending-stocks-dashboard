@@ -1261,14 +1261,15 @@ function cryptoHow(){
     g?`Buys only while Bitcoin is above its ${g.days}-day average. Bitcoin's last daily close was ${money(g.btc)}, ${g.on?"above":"below"} that average of ${money(g.average)}, so the bot ${g.on?"can buy":"stays in cash"} now.`:"",CRYPTO_VERDICT];
 }
 function botHow(k){
-  const W=DATA.swing_bot,sp=smallParts(),R=(sp.w.B||{}).rules||{top:10,keep:30,stop:.15},T=(sp.w.B||{}).trend,sch=W&&W.schedule,G=(DATA.options_bot||{}).gate||{},RR=(DATA.small_caps||{}).research;
+  const W=DATA.swing_bot,sp=smallParts(),R=(sp.w.B||{}).rules||{top:10,keep:30,stop:.15},T=(sp.w.B||{}).trend,sch=W&&W.schedule,G=(DATA.options_bot||{}).gate||{};
   const spy=T&&T.on!=null?` SPY closed at ${money(T.spy)}, ${T.on?"above":"below"} its 200-day average of ${money(T.ma200)}.`:"";
   return {
     all:[],
     intraday:["Buys or shorts today's top 10 trending stocks and closes everything before the market closes.","In tests: no proven edge. The methods lost about 2% in the months they were not tuned on."],
-    small:[`Two parts. Holding: buys the top ${R.top} small companies, keeps each while it ranks in the top ${R.keep}, sells ${Math.round(R.stop*100)}% below the buying price. Fast: at 09:36 ET it picks the ten newer companies with the busiest opening against their own usual, trades them on 5-minute bars, and is flat every evening.`,
+    small:[`Two parts. Holding: buys the top ${R.top} small companies, keeps each while it ranks in the top ${R.keep}, sells ${Math.round(R.stop*100)}% below the buying price. Fast: at 09:36 ET it picks the ten newer companies with the busiest opening against their own usual, trades them on 5-minute bars, and is flat every evening. It skips a stock whose buying and selling prices are more than 0.3% apart.`,
+      "Holding buys and sells from 10:35 AM ET. At 9:31 the gap between buying and selling prices costs about 0.4% per trade, at 10:35 about 0.06%.",
       (R.weak?`Holding buys at ${Math.round(R.weak*100)}% size while SPY is below its 200-day average.`:"Holding stays in cash while SPY is below its 200-day average.")+spy,
-      "Fast part in tests with real spreads: none of 205 setups made money in 2024–2025, so it runs the two that lost least, with few trades.","Holding part in tests: no proven edge over SPY."+(RR&&RR.ex_best_oos!=null?` One stock (${RR.best}) made nearly all of the recent gain.`:"")],
+      "Fast part in tests with real spreads: none of 205 setups made money in 2024–2025, so it runs the two that lost least, with few trades.","Holding part in tests: +78% in 2019–2021, −22% in 2022–2023 and +81% in 2024–2026. SPY: +90%, 0% and +55%. No proven edge over SPY."],
     daily:[`Holds SPY while it closes above its 200-day average, and always around the turn of the month and in the last days of the year.${spy}`,sch?`Next planned trade: buy at the open on ${dayTxt(sch.buy_open)}, sell at the open on ${dayTxt(sch.sell_open)}.`:"","In tests: lower returns than always holding SPY, but smaller drops."],
     options:[`Sells weekly SPY put spreads while SPY is above its 200-day average.${G.trend==null?"":G.trend?" It can open trades now.":" It opens nothing new now, because SPY is below it."}`,"An older put is only being managed until it expires.","In tests on real option prices: earned less than holding SPY."],
     crypto:cryptoHow()}[k].filter(Boolean);
@@ -1279,7 +1280,7 @@ function nextSteps(){                                             // what each b
   const win=((DATA.bot||{}).methods||[]).map(m=>(m.window||"").split("–")[0]).filter(Boolean).sort()[0];
   const wait=(what,avg,last)=>`waits until ${what} closes above ${money(avg)}, its long-term average (last close ${money(last)}).`;
   if(DATA.bot)out.push(["intraday",open?"checks its ten stocks every minute and closes everything before the end of the day.":`starts looking for trades${win?" at "+win.replace(/^0/,"")+" AM ET":""} on the next trading day.`]);
-  if(DATA.small_swing)out.push(["small",(open?"checks its stops and its list every minute.":"picks today's busiest newer companies at 9:36 AM ET.")+(T.on===false&&(DATA.small_swing.rules||{}).weak?` Buys at ${Math.round(DATA.small_swing.rules.weak*100)}% size while SPY is weak.`:"")]);
+  if(DATA.small_swing)out.push(["small",(open?"checks its stops and its list every minute.":"picks today's busiest newer companies at 9:36 AM ET and updates its holdings from 10:35.")+(T.on===false&&(DATA.small_swing.rules||{}).weak?` Buys at ${Math.round(DATA.small_swing.rules.weak*100)}% size while SPY is weak.`:"")]);
   if(o)out.push(["daily",`has an order in: ${o.side} ${o.qty} ${o.sym}${o.tif==="opg"?" at the next open":""}.`]);
   else if(held)out.push(["daily",s?`holds ${held.qty} ${held.sym}; planned sale at the open on ${dayTxt(s.sell_open)} if SPY is below its 200-day average.`:`holds ${held.qty} ${held.sym}.`]);
   else if(s)out.push(["daily",`buys SPY at the open on ${dayTxt(s.buy_open)}, or earlier if SPY closes above its 200-day average.`]);
@@ -1405,7 +1406,7 @@ function renderStrat(){
 /* small companies and crypto: tested once on their full history (data/bt_*.json), shown in the same layout */
 const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.window.start} → ${T.window.end} · daily bars`,
   note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.3% cost on each buy and each sell (All newer companies and SPY: no costs).`,
-  after:"The live rule was chosen on the first period. One stock made nearly all of its later gain: the line without it shows the result without that luck. No proven edge over SPY.",
+  after:"The live rule was chosen on the first period. One stock made nearly all of its later gain: the line without it shows the result without that luck. A longer test that includes companies later taken off the market: +78% in 2019–2021, −22% in 2022–2023 and +81% in 2024–2026. SPY made +90%, 0% and +55%. No proven edge over SPY.",
   info:{hold:"<b>Live rule</b> — buys the 10 best-ranked small companies, keeps each while it stays in the top 30, sells 15% below the buying price. Buys at half size while SPY is below its 200-day average.",
     nobest:"<b>Live rule without its best stock</b> — the same rule, with its biggest later winner taken off the list.",
     cash:"<b>Cash in weak markets</b> — the live rule, but it holds only cash while SPY is below its 200-day average.",
@@ -1416,7 +1417,9 @@ const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.windo
     "<b>Costs</b> — 0.3% of the amount on every buy and every sell.",
     "<b>Universe</b> — newer companies only, re-ranked every day with data known that day.",
     "<b>Limits</b> — most delisted companies are missing from the data, which flatters every rule here except SPY.",
-    "<b>5-minute part of the bot</b> — tested separately on 206 days (Mar – Dec 2026): none of its 20 methods made money in both test periods. The three live ones made +3.4%, +0.1% and −0.6% while being chosen, then −0.8%, −0.3% and −0.2%."]});
+    "<b>Trading time</b> — the bot itself trades from 10:35 AM ET instead of at the open, because the gap between buying and selling prices is about 0.06% then, against 0.4% at 9:31.",
+    "<b>5-minute part of the bot</b> — tested separately on 747 days (Jan 2024 – Dec 2026) with measured price gaps: 93 of 205 setups made money before costs in both periods, none after costs. The bot runs the two that lost least.",
+    "<b>Tested and rejected</b> — buying at the close and selling at the next open: it gained about 0.2% per night before costs, but selling right at the open costs about 0.7%."]});
 const CRYPTO_TXT=T=>({simple:true,win:`${T.window.sessions} days · ${T.window.start} → ${T.window.end} · daily decisions`,
   note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.25% fee plus half of each coin's price gap on every buy and every sell.`,
   after:"Of 1,712 rules, the live one ranked 8th in the first period. The seven above it lost money in the later months, so those months helped to choose it and its later result looks better than it should. Without its two best coins (GRT, UNI) it lost 18% there.",

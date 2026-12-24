@@ -47,6 +47,7 @@ ALLOC = float(os.environ.get("INTRADAY_ALLOC") or 0.10)
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
 UNIVERSE_N = 10
 FLATTEN_LAST = dtime(15, 55)               # nothing is carried into the closing auction
+MAX_GAP = 0.003                            # no entry when buying and selling prices are further apart (measured: research_daily.py timing)
 ACTIONS = act = Actions()
 
 
@@ -192,6 +193,16 @@ def load_series(symbols, now):
     return out
 
 
+def price_gap(sym, now):
+    """Alpaca's gap between bid and ask 16 minutes ago; None if unknown or if that was before the first quiet minute."""
+    if now.astimezone(S.ET).time() < dtime(9, 47):
+        return None
+    try:
+        return A.price_gap(sym, now)
+    except Exception as e:                     # a missing quote must not stop the bot
+        act("error", f"no price gap for {sym}: {str(e)[:120]}", sym=sym)
+
+
 # ---------------------------------------------------------------- the tick
 def manage_positions(positions, open_entries, series, now):
     """Per method: end-of-day flatten, overnight cleanup, time stop and the method's own signal exit."""
@@ -315,6 +326,10 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
                 continue
             if side == "short" and not (stop > price > target) or side == "long" and not (stop < price < target):
                 row["action"] = f"{k}: skipped: levels inverted"
+                continue
+            gap = price_gap(s, now)
+            if gap and gap > MAX_GAP:
+                row["action"] = f"{k}: skipped: buying and selling prices are {gap*100:.2f}% apart"
                 continue
             order = {"symbol": s, "qty": str(qty), "side": "buy" if side == "long" else "sell", "type": kind,
                      "time_in_force": "day", "order_class": "bracket", "client_order_id": f"{TAG}{k}-{s}-{int(time.time())}",

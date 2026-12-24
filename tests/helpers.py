@@ -67,6 +67,7 @@ class Broker:
         self.rest_limits = False          # True: limit entries rest unfilled
         self.opt_contracts, self.opt_snaps = [], {}   # options: contracts list, {OCC symbol: snapshot}
         self.opt_rest = False             # True: option limit orders rest unfilled
+        self.gap = 0.0005                 # bid-ask gap of every stock
 
     # --- prices
     def last5(self, s):
@@ -137,6 +138,8 @@ class Broker:
                 today = self.now.astimezone(S.ET).date().isoformat()
                 return {"bars": {s: [r for r in self.raw1d[s] if r["t"][:10] <= today] for s in syms if s in self.raw1d}}
             return {"bars": {s: [r for r in self.raw5[s] if _t(r) <= self.now] for s in syms if s in self.raw5}}
+        if path.endswith("/v2/stocks/quotes"):
+            return {"quotes": {q["symbols"]: [{"bp": 10.0, "ap": 10.0 * (1 + self.gap)}] * 3}}
         if "/trades/latest" in path:
             return {"trade": {"p": self.price(path.split("/")[-3])}}
         if path.endswith("/v2/account"):
