@@ -23,7 +23,9 @@ index.html + data.json on the Space.
 - **Finished days: always the full market** (`A.bars(..., **A.full_market())`, SIP; the free plan has it 15 minutes late): rankings, training, SPY filter, picks,
   daily tests, comparison, Market tab. **The running session: IEX**, the only feed without a delay (today's price, 5- and 15-minute bars).
 - What the bots rank by and what the training learns from must be the same numbers: `small_caps.screen` = `research_daily.panel` + `score_of`
-  (`tests/test_small_caps.py` compares them; on real data: `research.yml` mode `daily_live`). Change both or neither.
+  (`tests/test_small_caps.py` compares them; on real data: `research.yml` mode `daily_live`, for coins `crypto_live`). Change both or neither.
+- **Complete or an error.** Every long download uses `long=True` (`alpaca_api.patient`: ~140 requests a minute, refused ones asked again, then it fails). Never catch an
+  error inside a data load and go on: a stock or coin that is missing changes every rank, and the bot sells what is not on its list.
 
 ## Data: three places, one name per bot
 Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `small` · `daily` · `options` · `crypto`. "other" = orders no bot placed.
