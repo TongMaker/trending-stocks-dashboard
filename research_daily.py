@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date
 
 import numpy as np
 
@@ -93,5 +93,370 @@ def fetch():
     print(f"saved {X.shape} | last session {date.fromordinal(int(days[-1]))} | {time.time()-t0:.0f}s", flush=True)
 
 
+# ---------------------------------------------------------------- study "legs" (all of this declared before the run)
+# Fast trading of small companies made money before costs and lost it to the bid-ask gap (PROGRESS row 43). The opening and closing
+# auctions have no gap, so: does either half of the day pay enough to trade it once a day?
+#   night  buy at the close, sell at the next open     day  buy at the open, sell at the close     short  the reverse of day
+# Groups (known at each close): "new" = listed under 3 years, price >= $5, >= 21 sessions, $10M+ a day, moving >= 1% a day;
+# "active" = the 150 most traded stocks. Every session the 10 highest and the 10 lowest by each of 19 signals.
+# Signals use data up to the close BEFORE the entry ("night" waits a full day; "night*" enters at the same close, for comparison only).
+# Costs per round trip: new 15 bps (5 at the close, 10 at the open), active 6 bps. Choose on 2019-2023, 2024-2026 can only veto:
+# net positive there too, with costs x1.5, without the five best names and in at least two of its three years.
+IS0, IS1 = date(2019, 1, 2).toordinal(), date(2023, 12, 31).toordinal()
+COST = {"new": 15e-4, "active": 6e-4}
+K = 10
+
+
+def load():
+    z = np.load(CACHE)
+    d = {k: z[k] for k in ("days", "syms", "first", "dead", "etb", "name")}
+    d["X"] = z["X"]
+    return d
+
+
+def roll(x, n, least=None):
+    """Mean of the last n rows, NaN-aware (needs `least` values)."""
+    ok = np.isfinite(x)
+    c = np.cumsum(np.where(ok, x, 0.0), axis=0, dtype=np.float64)
+    k = np.cumsum(ok, axis=0, dtype=np.int32)
+    c[n:], k[n:] = c[n:] - c[:-n], k[n:] - k[:-n]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(k >= (least or max(1, int(n * 0.7))), c / k, np.nan)
+
+
+def lag(x, n=1):
+    y = np.full_like(x, np.nan)
+    y[n:] = x[:-n]
+    return y
+
+
+def back(C, n):
+    """Return over n sessions; since the first price for younger companies."""
+    f = np.where(np.isfinite(C).any(0), np.isfinite(C).argmax(0), 0)
+    base = lag(C, n)
+    first = C[f, np.arange(C.shape[1])]
+    seen = np.arange(len(C))[:, None] >= f
+    return C / np.where(np.isfinite(base), base, np.where(seen, first, np.nan)) - 1
+
+
+def rollmax(C, n):
+    out = np.full_like(C, -np.inf)
+    X = np.where(np.isfinite(C), C, -np.inf)
+    for k in range(n):                                   # n shifts of a running maximum: doubling would do, this is fast enough
+        if k == 0:
+            out = X.copy()
+        else:
+            out[k:] = np.maximum(out[k:], X[:-k])
+    return out
+
+
+def panel(d):
+    """Prices, group masks and signals for the columns that ever qualify."""
+    days, first = d["days"], d["first"]
+    O, H, L, C, V = (d["X"][i].astype(np.float64) for i in range(5))
+    bench = {s: (O[:, j].copy(), C[:, j].copy()) for j, s in enumerate(d["syms"]) if s in EXTRA}
+    stock = np.array([s not in EXTRA for s in d["syms"]])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dv = roll(np.log(np.where(C * V > 0, C * V, np.nan)), 20, 15)
+    n = np.cumsum(np.isfinite(C), axis=0)
+    age = days[:, None] - first[None, :]
+    base = np.isfinite(C) & (C >= 5) & stock & np.isfinite(dv)
+    new = base & (first > date(2016, 2, 15).toordinal()) & (age <= 1096) & (n >= 21) & (dv >= np.log(10e6))
+    hold = np.isfinite(C) & (C >= SC.MIN_PRICE) & stock & (first > date(2016, 2, 15).toordinal()) & (age <= 1096) & (n >= 30) & (dv >= np.log(10e6))
+    order = np.argsort(-np.where(base, dv, -np.inf), axis=1)[:, :150]
+    active = np.zeros_like(base)
+    np.put_along_axis(active, order, True, axis=1)
+    active &= base
+    young = np.isfinite(C) & (C >= 5) & stock & (first >= date(2018, 1, 10).toordinal()) & (age <= 1096) & (C * V >= 5e6)
+    keep = np.flatnonzero((new | active | hold | young).any(0))
+    O, H, L, C, V, dv, age, new, active, hold, young, n = (a[:, keep] for a in (O, H, L, C, V, dv, age, new, active, hold, young, n))
+    P = lag(C)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        on, day, cc = O / P - 1, C / O - 1, C / P - 1
+        tr = (np.fmax(H, P) - np.fmin(L, P)) / C
+    for x in (on, day, cc):                              # a "return" beyond +-60% is a data error or an untradable event
+        x[np.abs(x) > 0.6] = np.nan
+    atr = roll(tr, 14, 10)
+    new &= atr >= 0.01
+    hold &= atr >= SC.MIN_RANGE
+    r20, r126 = back(C, 20), back(C, 126)
+    sig = {"on20": roll(on, 20), "day20": roll(day, 20), "on60": roll(on, 60, 21), "day60": roll(day, 60, 21), "on1": on, "day1": day, "r1": cc,
+           "r5": back(C, 5), "r20": r20, "r60": back(C, 60), "r126": r126, "momx": (1 + r126) / (1 + r20) - 1, "high": C / rollmax(C, 252),
+           "atr": atr, "surge": V / roll(lag(V), 20, 10), "money": dv, "age": age.astype(float)}
+    sig["tug20"], sig["tug60"] = sig["on20"] - sig["day20"], sig["on60"] - sig["day60"]
+    return {"days": days, "syms": d["syms"][keep], "dead": d["dead"][keep], "etb": d["etb"][keep], "name": d["name"][keep], "first": first[keep],
+            "O": O, "H": H, "L": L, "C": C, "V": V, "n": n, "on": on, "day": day, "cc": cc, "group": {"new": new, "active": active}, "sig": sig,
+            "bench": bench, "dv": dv, "atr": atr, "age": age, "hold": hold, "young": young}
+
+
+def picks(score, ok, k=K):
+    """Per session the columns of the k highest scores among `ok` (-1 = none)."""
+    x = np.where(ok & np.isfinite(score), score, -np.inf)
+    top = np.argsort(-x, axis=1, kind="stable")[:, :k]
+    top[~np.isfinite(np.take_along_axis(x, top, axis=1))] = -1
+    return top
+
+
+def leg_returns(P, top, leg):
+    """(sessions, k) returns of the picks made with data up to row t: the day they are earned = t + shift."""
+    x, shift = {"night": (P["on"], 2), "night*": (P["on"], 1), "day": (P["day"], 1), "short": (-P["day"], 1)}[leg]
+    fut = np.full_like(x, np.nan)
+    fut[:-shift] = x[shift:]
+    r = np.take_along_axis(fut, np.maximum(top, 0), axis=1)
+    r[top < 0] = np.nan
+    return r
+
+
+def stats(r, cost, days, a, b):
+    m = (days >= a) & (days <= b)
+    q = r[m]
+    have = np.isfinite(q).sum(1)
+    day = np.where(have >= 3, np.nansum(q - cost, axis=1) / K, 0.0)         # always tenths: unfilled slots stay in cash
+    gross = np.nanmean(q)
+    sd = day.std()
+    eq = np.cumprod(1 + day)
+    dd = (eq / np.maximum.accumulate(eq) - 1).min() if len(eq) else 0
+    return {"gross": gross * 1e4, "net": (gross - cost) * 1e4, "sharpe": day.mean() / sd * 252 ** 0.5 if sd else 0.0, "total": eq[-1] - 1 if len(eq) else 0,
+            "dd": dd, "n": int(np.isfinite(q).sum()), "win": float(np.nanmean(q > 0)) if have.any() else 0}
+
+
+def line(x):
+    return f"gross {x['gross']:+5.1f} net {x['net']:+6.1f} bps S {x['sharpe']:+5.2f} {x['total']*100:+7.1f}% DD {x['dd']*100:4.0f}% win {x['win']:.0%}"
+
+
+def legs():
+    t0 = time.time()
+    P = panel(load())
+    days, last = P["days"], int(P["days"][-1])
+    print(f"{len(days)} sessions, {P['C'].shape[1]} stocks ever eligible, {P['dead'].sum()} of them delisted | {time.time()-t0:.0f}s", flush=True)
+    for g, m in P["group"].items():
+        print(f"group {g}: " + ", ".join(f"{y}: {m[(days >= date(y,1,1).toordinal()) & (days <= date(y,12,31).toordinal())].sum(1).mean():.0f}" for y in range(2018, 2027)) + " a day")
+        for leg in ("night", "day"):
+            x, sh = (P["on"], 1) if leg == "night" else (P["day"], 1)
+            f = np.full_like(x, np.nan); f[:-sh] = x[sh:]; f[~m] = np.nan
+            print(f"  all of {g:6s} {leg:5s} mean bps by year: " + " ".join(f"{y} {np.nanmean(f[(days >= date(y,1,1).toordinal()) & (days <= date(y,12,31).toordinal())])*1e4:+5.1f}" for y in range(2018, 2027)))
+    rows = []
+    for g, ok in P["group"].items():
+        for s, x in P["sig"].items():
+            for sign in (1, -1):
+                top = picks(sign * x, ok)
+                for leg in ("night", "night*", "day", "short"):
+                    r = leg_returns(P, top, leg)
+                    a, b = stats(r, COST[g], days, IS0, IS1), stats(r, COST[g], days, IS1 + 1, last)
+                    rows.append({"g": g, "sig": ("high " if sign > 0 else "low ") + s, "leg": leg, "is": a, "oos": b, "r": r, "top": top})
+    print(f"{len(rows)} rules | {time.time()-t0:.0f}s")
+    for g in COST:
+        for leg in ("night", "night*", "day", "short"):
+            q = [x for x in rows if x["g"] == g and x["leg"] == leg]
+            pos = [x for x in q if x["is"]["net"] > 0]
+            print(f"SUMMARY {g:6s} {leg:6s}: {len(pos)}/{len(q)} net positive in 2019-23, of these {sum(x['oos']['net'] > 0 for x in pos)} also in 2024-26 | "
+                  f"{sum(x['is']['gross'] > 0 for x in q)}/{len(q)} before costs")
+            for x in sorted(q, key=lambda x: -x["is"]["sharpe"])[:6]:
+                print(f"  {x['sig']:11s} IS {line(x['is'])} | OOS {line(x['oos'])}")
+    strict = sorted((x for x in rows if x["leg"] != "night*"), key=lambda x: -x["is"]["sharpe"])
+    print("\nCHECKS of the 12 best in-sample")
+    for x in strict[:12]:
+        c, r, top = COST[x["g"]], x["r"], x["top"]
+        o = days > IS1
+        by = {}
+        for v, j in zip((r[o] - c).ravel(), top[o].ravel()):
+            if np.isfinite(v):
+                by[j] = by.get(j, 0) + v
+        best = sorted(by, key=lambda j: -by[j])[:5]
+        r2 = np.where(np.isin(top, best), np.nan, r)
+        ys = [stats(r, c, days, date(y, 1, 1).toordinal(), date(y, 12, 31).toordinal())["net"] for y in range(2019, 2027)]
+        hard, wo = stats(r, 1.5 * c, days, IS1 + 1, last), stats(r2, c, days, IS1 + 1, last)
+        good = x["oos"]["net"] > 0 and hard["net"] > 0 and wo["net"] > 0 and sum(v > 0 for v in ys[5:]) >= 2
+        print(f"{'PASS' if good else 'fail'} {x['g']} {x['sig']} {x['leg']}: IS {line(x['is'])} | OOS {line(x['oos'])} | costs x1.5 {hard['net']:+.1f} | "
+              f"without {'/'.join(P['syms'][j] for j in best)} {wo['net']:+.1f} | by year " + " ".join(f"{v:+.0f}" for v in ys))
+    print(f"done in {time.time()-t0:.0f}s")
+
+
+# ---------------------------------------------------------------- study "small" (declared before the run)
+# The live multi-day rule (small_swing.py: top 10 by the KPI score, keep while in the top 30, 15% stop, half size while SPY is under its
+# 200-day average, next-open fills, 0.3% per side) on 2019-2026. Its weights were fitted on Nov 2023 - Jun 2025, so 2019 - Oct 2023 is
+# unseen for it. Then ONE change at a time. A change is adopted only if it lifts the worse of the two Sharpe ratios of 2019-21 and
+# 2022-23 by more than 0.05 AND 2024-26 is no worse, both with all names and without that period's three best names.
+SM_COST = 0.003
+
+
+def score_of(P, weights):
+    """Weighted mean of the KPI percentiles among the day's candidates (small_caps.py's score)."""
+    C, ok, sg = P["C"], P["hold"], P["sig"]
+    s50, s200 = roll(C, 50, 50), roll(C, 200, 200)
+    with np.errstate(invalid="ignore"):
+        trend = (C > s50).astype(float) + np.where(np.isfinite(s200), (C > s200).astype(float), 0.5) + (s50 > lag(s50, 10))
+    raw = {"lowvol": -P["atr"], "high": sg["high"], "new": -P["age"].astype(float), "liq": P["dv"], "mom6": sg["r126"], "momx": sg["momx"],
+           "trend": np.where(np.isfinite(s50), trend, 0.0), "rev": -sg["r20"], "night": sg["on60"], "nightday": sg["tug60"]}
+    out = np.zeros_like(C)
+    for k, w in weights.items():
+        x = np.where(ok & np.isfinite(raw[k]), raw[k], np.nan)
+        cnt = np.isfinite(x).sum(1, keepdims=True)
+        r = np.where(np.isfinite(x), x, np.inf).argsort(1, kind="stable").argsort(1) + 0.5
+        out += w * np.where(np.isfinite(x), 100 * r / np.maximum(cnt, 1), 50.0)
+    return np.where(ok, out / sum(weights.values()), -np.inf)
+
+
+def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equal", ban=None, drop=None, gate="SPY", log=None, start=IS0):
+    """Daily returns of the book: decided on row i-1, traded at the open of row i. `rank` = columns best first per row."""
+    days, O, L, C = P["days"], P["O"], P["L"], P["C"]
+    b = P["bench"][gate][1]
+    up = b > roll(b[:, None], 200, 200)[:, 0]
+    last_row = np.where(np.isfinite(C).any(0), len(C) - 1 - np.isfinite(C[::-1]).argmax(0), -1)
+    cash, eq0, pos, blocked, out = 1.0, 1.0, {}, {}, np.zeros(len(days))
+    drop = set(drop or ())
+    for i in range(int(np.searchsorted(days, start)), len(days)):
+        order = [j for j in rank[i - 1] if j >= 0 and j not in drop]
+        where = {j: r for r, j in enumerate(order)}
+        for j in list(pos):
+            if not np.isfinite(O[i, j]):
+                if last_row[j] < i:                                  # gone: last close, 30% less if it had collapsed
+                    q, px, last = pos.pop(j)
+                    lc = C[last_row[j], j]
+                    v = lc * (0.7 if lc < 0.5 * px or lc < 1 else 1.0)
+                    cash += q * v * (1 - cost)
+                    if log is not None:
+                        log.append((i, j, q * (v - px)))
+                continue
+            if (weak <= 0 and not up[i - 1]) or where.get(j, 10**6) >= keep or (ban is not None and ban[i - 1, j]):
+                q, px, _ = pos.pop(j)
+                cash += q * O[i, j] * (1 - cost)
+                if log is not None:
+                    log.append((i, j, q * (O[i, j] - px)))
+        size = 1.0 if up[i - 1] else weak
+        if size > 0:
+            val = cash + sum(q * last for q, _, last in pos.values())
+            for j in order[:n]:
+                if len(pos) >= n:
+                    break
+                if j in pos or not np.isfinite(O[i, j]) or blocked.get(j, -99) > i or (ban is not None and ban[i - 1, j]):
+                    continue
+                k = 1.0 if sizing == "equal" else float(np.clip(0.035 / P["atr"][i - 1, j], 0.4, 1.6))
+                amt = min(cash / (1 + cost), val / n * size * k)
+                if amt <= 0.001 * val:
+                    break
+                pos[j] = (amt / O[i, j], O[i, j], O[i, j])
+                cash -= amt * (1 + cost)
+        for j in list(pos):
+            if not np.isfinite(C[i, j]):
+                continue
+            q, px, _ = pos[j]
+            if stop and L[i, j] <= px * (1 - stop):
+                x = min(px * (1 - stop), O[i, j])
+                pos.pop(j)
+                cash += q * x * (1 - cost)
+                blocked[j] = i + 5
+                if log is not None:
+                    log.append((i, j, q * (x - px)))
+            else:
+                pos[j] = (q, px, C[i, j])
+        eq = cash + sum(q * last for q, _, last in pos.values())
+        out[i], eq0 = eq / eq0 - 1, eq
+    if log is not None:
+        log += [(len(days) - 1, j, q * (last - px)) for j, (q, px, last) in pos.items()]
+    return out
+
+
+def span(r, days, a, b):
+    x = r[(days >= date(*a).toordinal()) & (days <= date(*b).toordinal())]
+    e = np.cumprod(1 + x)
+    return {"total": e[-1] - 1, "sharpe": x.mean() / x.std() * 252 ** 0.5 if x.std() else 0.0, "dd": (e / np.maximum.accumulate(e) - 1).min()}
+
+
+A1, A2, B1 = ((2019, 1, 2), (2021, 12, 31)), ((2022, 1, 1), (2023, 12, 31)), ((2024, 1, 1), (2026, 12, 31))
+fmt = lambda x: f"{x['total']*100:+7.1f}% S {x['sharpe']:+5.2f} DD {x['dd']*100:4.0f}%"
+
+
+def small():
+    t0 = time.time()
+    P = panel(load())
+    days, syms = P["days"], P["syms"]
+    ys = range(2019, 2027)
+    yr = lambda r: " ".join(f"{y} {span(r, days, (y, 1, 1), (y, 12, 31))['total']*100:+.0f}" for y in ys)
+    print(f"{P['C'].shape[1]} stocks | candidates a day: " + ", ".join(f"{y} {P['hold'][(days >= date(y,1,1).toordinal()) & (days <= date(y,12,31).toordinal())].sum(1).mean():.0f}" for y in ys) + f" | {time.time()-t0:.0f}s", flush=True)
+    for s in ("SPY", "IWM"):
+        c = P["bench"][s][1]
+        r = np.r_[0.0, c[1:] / c[:-1] - 1]
+        print(f"BENCH {s}: 2019-21 {fmt(span(r, days, *A1))} | 2022-23 {fmt(span(r, days, *A2))} | 2024-26 {fmt(span(r, days, *B1))} | {yr(r)}")
+    fwd = np.full_like(P["cc"], np.nan); fwd[:-1] = P["cc"][1:]
+    r = np.r_[0.0, np.nanmean(np.where(P["hold"], fwd, np.nan), axis=1)[:-1]]
+    r[~np.isfinite(r)] = 0
+    print(f"BENCH all candidates, equal weight, no costs: 2019-21 {fmt(span(r, days, *A1))} | 2022-23 {fmt(span(r, days, *A2))} | 2024-26 {fmt(span(r, days, *B1))} | {yr(r)}")
+    live = {k: w for k, w in SC.DEFAULT_WEIGHTS.items() if w}
+    # information coefficients of every KPI with the next 21 sessions, by period
+    ks = ("lowvol", "high", "new", "liq", "mom6", "momx", "trend", "rev", "night", "nightday")
+    f21 = np.full_like(P["C"], np.nan); f21[:-21] = P["C"][21:] / P["C"][:-21] - 1
+    ic = {k: [] for k in ks}
+    one = {k: score_of(P, {k: 1.0}) for k in ks}
+    at = range(int(np.searchsorted(days, IS0)), len(days) - 21, 21)
+    for i in at:
+        m = P["hold"][i] & np.isfinite(f21[i])
+        if m.sum() < 20:
+            continue
+        y = f21[i, m].argsort().argsort()
+        for k in ks:
+            ic[k].append((days[i], np.corrcoef(one[k][i, m].argsort().argsort(), y)[0, 1]))
+    fit = {}
+    for k, v in ic.items():
+        g = [np.array([c for d, c in v if date(*a).toordinal() <= d <= date(*b).toordinal()]) for a, b in (A1, A2, B1)]
+        w = np.r_[g[0], g[1]]
+        fit[k] = w.mean()
+        print(f"IC {k:9s} 2019-21 {g[0].mean():+.3f} | 2022-23 {g[1].mean():+.3f} | 2024-26 {g[2].mean():+.3f} | t(2019-23) {w.mean()/w.std(ddof=1)*len(w)**0.5:+.1f}")
+    refit = {k: w for k, w in fit.items() if w > 0.01}
+    order = lambda w: picks(score_of(P, w), P["hold"], 60)
+    base = order(live)
+    lock = (P["age"] >= 150) & (P["age"] <= 190)
+    big = P["C"] >= 5
+    BASE = {}
+    tests = [("LIVE RULE", base, {}), ("top 15, keep 45", base, dict(n=15, keep=45)), ("top 20, keep 50", base, dict(n=20, keep=50)),
+             ("keep 20", base, dict(keep=20)), ("keep 50", base, dict(keep=50)), ("no stop", base, dict(stop=0)), ("stop 10%", base, dict(stop=0.10)), ("stop 25%", base, dict(stop=0.25)),
+             ("cash below the 200-day", base, dict(weak=0.0)), ("full size always", base, dict(weak=1.0)), ("filter on IWM", base, dict(gate="IWM")),
+             ("filter on IWM, cash", base, dict(gate="IWM", weak=0.0)), ("size by calmness", base, dict(sizing="vol")),
+             ("out before the lock-up ends (day 150-190)", base, dict(ban=lock)), ("price >= $5", base, dict(ban=~big)),
+             ("listed >= 60 days", base, dict(ban=P["age"] < 60)), ("listed >= 180 days", base, dict(ban=P["age"] < 180)),
+             ("refit weights 2019-23", order(refit), {}), ("calm + near high only", order({"lowvol": 1, "high": 1}), {}),
+             ("calm + near high + money", order({"lowvol": 1, "high": 1, "liq": 1}), {}), ("without newness", order({k: w for k, w in live.items() if k != "new"}), {}),
+             ("+ strong nights", order({**live, "night": 2.0}), {})]
+    print("refit weights: " + ", ".join(f"{k} {v:.3f}" for k, v in refit.items()))
+    for nm, rk, kw in tests:
+        log = []
+        r = book(P, rk, log=log, **kw)
+        a, b, c = span(r, days, *A1), span(r, days, *A2), span(r, days, *B1)
+        gain = {}
+        for i, j, g in log:
+            if days[i] >= date(2024, 1, 1).toordinal():
+                gain[j] = gain.get(j, 0.0) + g
+        best = sorted(gain, key=lambda j: -gain[j])[:3]
+        w = span(book(P, rk, drop=best, **kw), days, *B1)
+        crit = min(a["sharpe"], b["sharpe"])
+        BASE = BASE or {"crit": crit, "c": c["total"], "w": w["total"]}
+        ok = crit > BASE["crit"] + 0.05 and c["total"] >= BASE["c"] and w["total"] >= BASE["w"]
+        print(f"{'ADOPT' if ok else '     '} {nm:42s} crit {crit:+.2f} | 2019-21 {fmt(a)} | 2022-23 {fmt(b)} | 2024-26 {fmt(c)} | without {'/'.join(syms[j] for j in best)} {fmt(w)} | {len(log)} tr | {yr(r)}", flush=True)
+    lucky = []
+    for seed in range(20):                               # any ten newer companies, held the same way
+        r = book(P, picks(np.broadcast_to(np.random.default_rng(seed).random(P["C"].shape[1]), P["C"].shape), P["hold"], 60))
+        lucky.append([span(r, days, *x)["total"] * 100 for x in (A1, A2, B1)])
+    q = np.sort(np.array(lucky), axis=0)
+    print("RANDOM picks (20 tries), median [worst, best]: " + " | ".join(f"{n} {q[10, k]:+.0f}% [{q[0, k]:+.0f}, {q[-1, k]:+.0f}]" for k, n in enumerate(("2019-21", "2022-23", "2024-26"))))
+    print(f"{time.time()-t0:.0f}s", flush=True)
+    # life of a new listing: average return per session against IWM, by days since the first trade
+    iwm = P["bench"]["IWM"]
+    parts = {"night": P["on"] - np.r_[np.nan, iwm[0][1:] / iwm[1][:-1] - 1][:, None], "day": P["day"] - (iwm[1] / iwm[0] - 1)[:, None]}
+    can = lag(P["young"].astype(float)) == 1
+    for a, b in ((1, 6), (7, 19), (20, 27), (28, 60), (61, 120), (121, 149), (150, 178), (179, 190), (191, 270), (271, 365), (366, 730), (731, 1096)):
+        out = []
+        for lo, hi in ((2018, 2023), (2024, 2026)):
+            m = can & (P["age"] >= a) & (P["age"] <= b) & ((days >= date(lo, 1, 1).toordinal()) & (days <= date(hi, 12, 31).toordinal()))[:, None]
+            q = []
+            for k in ("night", "day"):
+                x = np.clip(np.where(m, parts[k], np.nan), -0.3, 0.3)
+                d = np.nanmean(x, axis=1)
+                d = d[np.isfinite(d)]
+                q.append(f"{k} {np.nanmean(x)*1e4:+6.1f} bps (t {d.mean()/d.std()*len(d)**0.5:+.1f})")
+            out.append(f"{lo}-{hi} {q[0]}, {q[1]}, n {int(m.sum())}")
+        print(f"AGE {a:4d}-{b:<4d} days: " + " | ".join(out))
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 if __name__ == "__main__":
-    {"daily_fetch": fetch}[sys.argv[1]]()
+    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small}[sys.argv[1]]()
