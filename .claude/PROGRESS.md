@@ -1,12 +1,14 @@
 # Progress log
 
-## Current state (2026-12-24, 07:05 ET, before the open; early close today 13:00 ET)
-- **Snapshot 06:54 ET:** equity $100,413.78 (+$11.76 today). Gain since each bot started: options +$404.50 (the open put), small companies +$14.45
-  (ten holdings +$21.16, five closed 5-minute trades −$6.71), trending −$4.68 (18 closed), daily and crypto $0 (no trades yet).
-- **Plan for today, not yet confirmed:** runner restart 07:37 ET on the latest code (one run then covers the session) → 08:00 ET daily bot orders ~67–69 SPY
-  for the open → 10:35 small holdings re-ranked → close 13:00. Both 5-minute bots are paused (row 47). Options and crypto wait for their filters (SPY 734.48 < 736.70; BTC ~47,000 < ~69,800).
-  Checks planned after the restart (08:04 ET), after the first trades (10:20 ET) and after the close (13:12 ET): write the outcome here.
-- **Account (paper, ~$100k):** six bots (daily, intraday, small multi-day, small 5-minute, options, crypto), all stateless (they read back their own tagged orders); trading client is
+## Current state (2026-12-24, 13:20 ET, after the early close; next session Mon Dec 28)
+- **First full day (page of 13:07 ET, recorded in `data/live/`):** equity $100,764.33 (+$362.31 today). Gain since each bot started: options +$547.00 (the open
+  put), daily SPY +$158.26 (68 SPY bought at $737.15), small companies multi-day +$58.89 (three closed trades +$46.80, ten holdings), small 5-minute −$6.71, trending −$4.68,
+  crypto $0 (no trade yet). Both 5-minute bots paused, flat, no trades today. All ten small-company holdings have their 15% stop resting at Alpaca over Christmas.
+- **Watch on Monday:** SPY closed at $740.23 against a 200-day average of $737.04, so the market filter turns ON for the first time: the small-company bot buys at full
+  instead of half size and the daily bot keeps its SPY past Jan 7. **The options bot still opens nothing:** its old put ties up $72,600 until Jan 22, 2027, its limit is
+  ~$25,200 (earlier notes and answers said it would sell spreads as soon as SPY is above its average; wrong). So the open question to the user, pausing new option trades
+  (row 49: about nothing earned over 18 years of modelled prices), only matters from Jan 22 on.
+- **Account (paper, ~$100k):** six bots (`daily`, `trending_5min`, `small`, `small_5min`, `options`, `crypto`), all stateless (they read back their own tagged orders); trading client is
   hard-wired to Alpaca's PAPER endpoint. Repo is **public** (free Actions minutes).
 - **Daily (70%, `SWING_STRATEGY=core`, since Dec 23):** SPY while it closed above its 200-day average, always through
   the month turn (last session's open → open of session 4) and, since Dec 24, the last five sessions of the year. Buys are cut to what
@@ -24,12 +26,12 @@
 - **Small companies (Market tab):** screen of Alpaca listings < 3 y, ranked once a day on completed bars; weights refit on clean
   data (calm price 3, near high 2.55, newness 2.44, liquidity 2.42, mom6 2.19, momx 1.91, trend 0.92); names under 1%
   daily range (buyout targets) are left out.
-- **Small company paper bot, two books; `SMALL_MODE` = both | swing | intraday:**
+- **Small company paper bots, two books:**
   - Multi-day, `small_swing.py` (`ss-`/`ssx-` tags, 10%, `SMALL_ALLOC`): buy the top 10 (10:35–15:30 ET since Dec 24, row 45; before: from 09:31), keep while in
     the top 30, 15% stop resting at Alpaca (GTC), half-size buys while SPY < 200-day (`SMALL_WEAK` 0.5; 0 = cash, and
     sells what it holds). First trades Dec 23 12:18 ET: MBGL HNGE CHYM MMED CON SUNB VYLR TRAX MFP MICC, ~$4,700, all
     ten stops confirmed; held over Christmas (gap risk).
-  - 5-minute, `trader.py` with the `SMALL_BOT` env (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): v3 + orb (row 43)
+  - 5-minute, `trader.py small_5min` (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): v3 + orb (row 43)
     on the ten newer companies with the busiest opening (09:36 ET) that the first book does not hold, flat before the close; both 5-minute
     bots skip a stock whose bid-ask gap 16 minutes ago was above 0.3% (`trader.MAX_GAP`). No tested edge. First trades Dec 23 (old methods, all ldm, 15:31–15:40 ET): 5 closed, 1 won, −$6.71.
   - Evidence after costs, IS / OOS: +72.5% / +133.6% (SPY +46.2% / +18.9%), but +13.8% OOS without SNDK. Longer test with delisted
@@ -43,20 +45,19 @@
   First measured costs per side: small multi-day 4.4 bps (test charges 30), trending 1.3 (3), small 5-minute 6.1, SPY 0.2 (3); few fills yet.
 - **Runner:** `live.py` is one loop, once a minute, around the clock: stock bots every 60 s in the session (5 min pre-open), crypto every
   minute beside them, page every ~2 min (10 min while closed) and the daily lists in the background; hands over every 330 min; cron
-  entries are only a backstop. Back 30–40 s after a restart. Shared helpers in `common.py`; reports are written atomically.
-- **Dashboard (rows 39, 45):** app layout since Dec 24: side rail (bottom bar on phones), search (`/` or Ctrl+K), price strip, candles; three
-  tabs. **Market** (trending | small companies; equal-weight basket, KPI ranking with
-  adjustable weights) · **Trading** (all bots on one layout, bot cards as the filter: rules + test result, 4 numbers,
-  gain chart, gain and stop distance per position, one open and one closed table; option diagrams under Options) ·
-  **Strategies** (one backtest layout for every bot, row 42; option explorer). Detail sits in `<details class="more">`. To add a bot: one `mk(…)`
-  entry in `allBots()` plus `BNAME` and `botHow`, and a curve in `fetch_data.gain_curves`. Before shipping a page change: `tools/check_page.js`
-  on the sample page and on the real published data (`tools/live_page.py`); sample data alone hid a phone layout bug (row 46).
+  entries are only a backstop. Back 30–40 s after a restart. One report shape for every bot (`common.run_bot`, `run/<bot>.json`; layout of all data: CLAUDE.md).
+- **Dashboard (rows 39, 45, 53):** side rail (bottom bar up to 940 px), search (`/` or Ctrl+K), price strip, status bar; three tabs, every one made of the same
+  blocks (`block`, `tiles`, `table` in `templates/js/core.js`). **Market** (trending | small companies: list, market map, chart, equal-weight basket, returns by period, KPI ranking) ·
+  **Trading** (bot cards as the filter; what happens next, day plan, money in use, market filters, gain and stop distance per position, open and closed trades, options drawn) ·
+  **Strategies** (one layout per bot: growth, rules compared, drops, months, later months, live against the test). To add a bot: its name in `common.BOTS` and
+  `BOTS`/`BNAME`/colour in core.js, its rules in `trading.js`, its test in `strategies.js`. Before shipping a page change: `tools/check_page.js`
+  on the sample page and on the real published data (`tools/live_page.py`).
 - **Open items:** earnings-gap test needs exact SEC EDGAR dates — repository variable `SEC_USER_AGENT`
   ("Name contact@email"); paper fills omit regulatory fees/slippage (backtests include them); real-time option data
   needs an OPRA agreement (historical bars only); 1-min SIP data ($99/mo) for a fair intraday test; options and TOM
   together can exceed equity on month-end days (margin); small samples (TOM ~12 trades/yr);
   the page's small-company test lacks most delisted names (the long test in row 45 has them); first real crypto trade still to come;
-  after Christmas check the ten stops. Waiting for the user: `SEC_USER_AGENT`.
+  after Christmas check the ten stops. Waiting for the user: `SEC_USER_AGENT`, new option trades yes or no.
 - **Crypto bot (paper, 24/7), new rule live since Dec 24 (row 44):** 2% of the account (`CRYPTO_ALLOC`; 0 = no new buys). Once a day from
   completed UTC days: buy up to 3 coins that closed above their 20-day high, best KPI score first (calm, no huge jump, volume, near high,
   no recent jump, not stretched), hold 7 days, sell early below the 10-day low (no fixed stop); buys only while Bitcoin is above its
@@ -120,6 +121,7 @@
 | 50 | Dec 24 | **Automatic monthly training of the KPI weights** (user: the app must keep updating with the newest data). `retrain.py` + `.github/workflows/retrain.yml` (05:23 UTC on days 1–3, repeated on Saturdays; stops when the month is done; ~16 min, almost all of it the full download): downloads all bars, trains the small-company weights (since 2018) and the coin weights (since Apr 2021) on completed outcomes, safety check, commits `data/trained.json`, `data/bt_small.json`, `data/bt_crypto.json` (the commit also counts as activity against GitHub's 60-day switch-off of schedules). `live.fresh_weights` pulls `data/` once a day. *Safety check, declared before its first run but after rows 48–49 were known:* trained weights are used unless median Sharpe over 40 draws without a random fifth of the names is > 0.10 lower, or they are behind in ≥ 80% of resampled months, or the worst drop is > 10 points deeper; only months the fixed weights were not tuned on count. (Row 49 asked them to beat the fixed ones; upkeep of the same method only has to be not worse.) **First result (run 51597614337, data to Dec 23): both keep the fixed weights.** Small: +102% vs +39% over 76 unseen months, but Sharpe in the draws 0.48 vs 0.61 (0.12 lower; limit 0.10). Crypto: +22.1% vs +24.7% since 2025, behind in 95% of resamples although the gap is tiny. Not loosened afterwards. Full history small 2019–23 / 2024–26: trained +77 / +81%, fixed +42 / +81%, SPY +90 / +55%; without GEV +156% in the later part, so single stocks decide. SPY daily and options rules are not retrained (row 49: worse). Also unfrozen: end of the later test period in `strategy.SPLIT` / `options.SPLIT` (= today), `research_daily.END`, crypto and small-company test numbers on the page |
 | 51 | Dec 24 | **Trained rankings always live; how much history to learn from** (user: switch right away and for good; newest data predicts best, old data can bias; all history or e.g. 3 years). `research_window.py` (runs 51621554797, 51621558149): 10 memories, age test, choice rule fixed before the run | Small companies, rank correlation with the next month over 95 test months: all history .070, last 12 months .079, 24 .078, **36 .075**, 60 .074, fixed weights .068 (differences 1 se or less). A year of data loses value with age: fresh minus data 1 / 2 / 3 / 4 years old +.012 / +.023 / +.019 / +.023 (se ~.015): weak support for "newest predicts best". Books 2019–26: all +259%, 12 months +71% (**drop −63%**), 24 +187%, **36 +227% (smallest drop, −47%)**, 60 +219%, fixed +153%. Coins (57 months): all .080, 6 months .055, 12 .067, 24 .077, **36 .079**: short memories clearly worse, age makes no difference. *SPY rule picked again each month from the last 1 / 3 / 5 / 10 years* (2000–26): +285 / +306 / +403 / +122%, all history +270%, fixed rule **+693%**; *options* (2009–26, model prices): −51 / −82 / −61 / −55%, all history −10%, fixed −2%: both keep their fixed rules (`research_allhistory.py spy` / `options`). **Decision: 3 years for both, by choice:** the declared rule itself pointed to 12 months (small) and 24 (coins), statistically tied with 36; 12 months had the deepest drop, one length for both is simpler, and the user had named 3 years. First training (data to Dec 23): small calm 3.0, near high 2.55, new .75, trend .44, mom6 .37, liq .24; against the fixed weights on unseen months +85 vs +37%, but behind without random fifths of the names (Sharpe .46 vs .57): still carried by a few stocks. Coins since 2025 +20 vs +25%. Switch at 11:25 ET: sold MFP, TRAX, CHYM (+$46.80), bought WHK, ALH, AII; all ten stops in place |
 | 52 | Dec 24 | **Every live movement stored; live compared with the test** (user: real trades should improve the method and show bias). `journal.py` + `journal.yml` (21:43 and 23:17 UTC) → `data/live/`; `livecheck.py` right after it. A test bot that copies the engine shows a gap of exactly 0 (`tests/test_livecheck.py`), so a gap on the account is real | First record: 124 orders since Dec 22. Practice run for Dec 23: small companies live +0.19%, test +0.06% (without costs +0.21%). Found on the way: the SPY order for the open (`opg`) **expired unfilled** at 09:31 and the backup bought 3–4 minutes later at $737.15 (open $736.62, ~$36 worse) → now a plain market order that waits for the bell; Alpaca writes the account number into fee notes → removed before saving (it was on the side branch for a few minutes, never on main); the GitHub test job had been failing for lack of numpy → fixed; trending and options bots read back 400 days like the others. Paper fills do not move the market, so measured costs are a lower limit and are not fed into the tests by themselves. Options: no comparison (no past option quotes on the free plan) |
+| 53 | Dec 24 | **General review: bugs, clean code, one data layout, new page** (user request). *Bugs, each with a test:* a partly filled closing order of the options bot counted as fully closed; its expiry-day buy-back came too late on half days; collateral of four-leg books; a small company that leaves the account (buyout, new ticker) kept its place; three different SPY averages (now one, on plain closes: the two versions disagree on 200 of 8,335 days since 1994 with nearly the same result); a list arriving between two looks was missed; gain charts lost old trades; closed gain per method counted only the latest 60 trades; the live check did not know early closes; the page was 939 px wide on 861–939 px screens; the page promised option trades there was no room for, and showed yesterday's SPY filter until midnight (now from 20 min after the bell, in the account report) | *Data:* six bots, one name and one report shape everywhere (`run/`, page, record); the day's gain per bot now adds up to the account's change. *Code:* 54 files, 500 lines fewer. *Page:* 1,700-line template → frame, styles and seven scripts. Checked: 122 tests, a rehearsed session with orders identical to the old code, 14 views at 10 widths on sample and real data |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

@@ -5,7 +5,7 @@ import json
 import os
 import re
 import traceback
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import alpaca_api as A
@@ -38,19 +38,31 @@ def bot_enabled() -> bool:
     return os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
 
 
+def closings(a, b):
+    """{day: time the US session closed}; other days count as closed at 16:00."""
+    out = {a + timedelta(days=i): datetime(*(a + timedelta(days=i)).timetuple()[:3], 16, tzinfo=ET) for i in range((b - a).days + 1)}
+    for r in A.trade("GET", "/v2/calendar", start=a.isoformat(), end=b.isoformat()) or []:
+        d, (h, m) = date.fromisoformat(r["date"]), map(int, r["close"].split(":"))
+        out[d] = datetime(d.year, d.month, d.day, h, m, tzinfo=ET)
+    return out
+
+
 def spy_trend(now) -> dict:
-    """The one market filter of the daily, small-company and options bots: SPY's last finished close against the average of its last 200,
-    on plain prices as charts show them (no dividends added back). Read once a day; "on" is None while the history is missing."""
-    today = now.astimezone(ET).date()
+    """The one market filter of the daily, small-company and options bots: SPY's last finished close against the average of its last 200, on plain
+    prices as charts show them (no dividends added back). Today's close counts from 20 minutes after the bell, so nothing changes while the market
+    is open. Kept until the next close is due; "on" is None while the history is missing."""
     t = read_run("spy_trend")
-    if t.get("day") == today.isoformat():
+    if t.get("until") and now < ts(t["until"]):
         return t
+    today = now.astimezone(ET).date()
+    done = closings(today, today)[today] + timedelta(minutes=20)
     rows = A.bars(["SPY"], "1Day", (now - timedelta(days=330)).strftime("%Y-%m-%dT%H:%M:%SZ")).get("SPY") or []
-    c = [float(r["c"]) for r in rows if ts(r["t"]).astimezone(ET).date() < today]
+    c = [(d, float(r["c"])) for r in rows if (d := ts(r["t"]).astimezone(ET).date()) < today or now >= done]
     if len(c) < 200:
-        return {"day": today.isoformat(), "on": None, "spy": c[-1] if c else None, "ma200": None}
-    avg = sum(c[-200:]) / 200
-    t = {"day": today.isoformat(), "on": c[-1] > avg, "spy": c[-1], "ma200": round(avg, 2)}
+        return {"day": None, "on": None, "spy": c[-1][1] if c else None, "ma200": None}
+    avg = sum(x for _, x in c[-200:]) / 200
+    t = {"day": c[-1][0].isoformat(), "on": c[-1][1] > avg, "spy": c[-1][1], "ma200": round(avg, 2),
+         "until": (done if now < done else datetime.combine(today + timedelta(days=1), dtime(0), ET)).isoformat()}
     write_run("spy_trend", t)
     return t
 

@@ -180,6 +180,28 @@ def test_committed_collateral_blocks_a_second_cash_secured_put():
         os.environ.pop(k, None)
 
 
+def test_an_old_put_above_the_limit_leaves_no_room_for_new_spreads():
+    os.chdir(tempfile.mkdtemp())
+    raw = {"SPY": intraday_rows("SPY", 60, seed=9)}
+    b = Broker(raw5=raw)
+    d0 = date.fromisoformat(max(r["t"][:10] for r in raw["SPY"]))
+    T = _load("options_trader", OPT_STRATEGY="csp_atm_30", OPT_ALLOC="0.75")
+    with patched(b):
+        b.now = datetime(d0.year, d0.month, d0.day, 10, 30, tzinfo=S.ET).astimezone(timezone.utc)
+        _chain(b, d0, b.price("SPY"), 30)
+        _chain(b, d0, b.price("SPY"), 7)
+        _tick(T, b)
+        T = _load("options_trader", OPT_STRATEGY="", OPT_ALLOC="")                 # today's setup: spreads only, a quarter of the account
+        T.gate_today = lambda now: {"trend": True, "vix": True}
+        b.now, n = b.now + timedelta(minutes=30), len(b.orders)
+        out = _tick(T, b)
+    book = next(x for x in out["books"] if x["key"] == "bps_20d_7+trend")
+    assert len(b.orders) == n and book["filter_ok"] and book["note"].startswith("no room"), (book, out["actions"])
+    assert not [a for a in out["actions"] if a["kind"] in ("entry", "skip")]        # and it does not log the same refusal every minute
+    for k in ("OPT_STRATEGY", "OPT_ALLOC"):
+        os.environ.pop(k, None)
+
+
 def test_default_book_is_the_spread_only():
     T = _load("options_trader", OPT_STRATEGY="", OPT_ALLOC="")
     assert T.KEYS == ["bps_20d_7+trend"] and T.WEIGHTS["bps_20d_7+trend"] == 0.25

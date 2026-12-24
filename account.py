@@ -1,5 +1,5 @@
 """The paper account for the dashboard -> run/account.json: its value, today's change split by bot, its history, every open position with the bot
-it belongs to, and the market hours. live.py runs it after the bots, and alone every few minutes while the market is closed. It never trades."""
+it belongs to, the market hours and the market filter. live.py runs it after the bots, and alone every few minutes while the market is closed. It never trades."""
 from __future__ import annotations
 
 import traceback
@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import alpaca_api as A
-from common import BOTS, ET, f, now_utc, read_run, ts, write_run
+from common import BOTS, ET, f, now_utc, read_run, spy_trend, ts, write_run
 
 
 def owners(reports) -> dict:
@@ -67,10 +67,15 @@ def report(now, last) -> dict:
     except Exception as e:                                       # then these trades count with their whole gain
         print("no closing prices:", str(e)[:200])
         closes = last.get("closes") or {}
+    try:
+        trend = spy_trend(now)
+    except Exception as e:                                       # the page keeps the last one
+        print("no market filter:", str(e)[:200])
+        trend = last.get("trend")
     day_pl = equity - before if before else None
     return {"equity": equity, "last_equity": before, "cash": f(account["cash"]), "day_pl": day_pl, "day_pct": day_pl / before * 100 if before else None,
             "today": today_by_bot(day_pl, reports, positions or [], now, closes) if before else None, "closes": closes, "history": {"1D": h1, "3M": h3},
-            "clock": {k: clock.get(k) for k in ("is_open", "next_open", "next_close")},
+            "clock": {k: clock.get(k) for k in ("is_open", "next_open", "next_close")}, "trend": trend,
             "positions": [{"sym": p["symbol"], "bot": own.get(p["symbol"], "other"), "side": p.get("side"), "qty": abs(f(p["qty"], 0)), "entry": f(p["avg_entry_price"]), "price": f(p["current_price"]),
                            "value": f(p.get("market_value")), "upl": f(p["unrealized_pl"])} for p in positions or []]}
 

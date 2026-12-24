@@ -94,7 +94,6 @@ def tick(out, now):
     positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
     now_of = lambda s, k: f((positions.get(s) or {}).get(k))
     out["schedule"] = next_turn(sessions, today) if {"tom", "core"} & set(KEYS) else None
-    out["trend"] = spy_trend(now)
     return ([position(s, m, "long", h["qty"], h["entry"], h["t0"], now_of(s, "current_price"), now_of(s, "unrealized_pl")) for (m, s), h in held.items()],
             trips, orders, "active" if is_open else "market closed")
 

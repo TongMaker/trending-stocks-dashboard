@@ -167,8 +167,8 @@ bots = {
                          universe=_names[11:21], source="Newer companies with the busiest first 5 minutes today, against their own usual",
                          scanner=[{"sym": s, "price": 20.0 + i, "day_pct": 1.2 - i / 3, "signal": i == 1, "note": "orb: inside the opening range · v3: price below VWAP", "action": "orb: BUY 3 (market) · stop 137.00 · target 149.00" if i == 1 else ""} for i, s in enumerate(_names[11:21])]),
     "small": report("small", 0.10, "active", _held, [trip("ZAC", "swing", "long", 9, 30.0, 25.5, ago(days=9), ago(days=3), "stop", r=-1.0), trip("ZAD", "swing", "long", 4, 30.0, 39.1, ago(days=15), ago(days=2), "left_top_30", r=2.02)], [("protect", "SELL 5 (stop at 34.00)")],
-                    rules={"top": 10, "keep": 30, "stop": 0.15, "weak": 0.5}, trend=_down, universe=_names[:10]),
-    "daily": report("daily", 0.70, "active", [pos("SPY", "core", "long", 68, 737.15, ago(days=1), 739.6, 166.6)], trend=_down, schedule={"buy_open": "2026-12-24", "sell_open": "2027-01-07"}),
+                    rules={"top": 10, "keep": 30, "stop": 0.15, "weak": 0.5}, universe=_names[:10]),
+    "daily": report("daily", 0.70, "active", [pos("SPY", "core", "long", 68, 737.15, ago(days=1), 739.6, 166.6)], schedule={"buy_open": "2026-12-24", "sell_open": "2027-01-07"}),
     "options": report("options", 0.25, "active", [
         pos("SPY 715/700 puts", "bps_20d_7+trend", "short", 6, 1.35, ago(days=1), 1.2, 90.0, exp="2026-12-31", dte=8, legs=[put("SPY261231P00715000", "sell", "put", 715.0, iv=0.15, delta=-0.2, mid=1.9), put("SPY261231P00700000", "buy", "put", 700.0, iv=0.17, delta=-0.06, mid=0.6)]),
         pos("SPY 726 put", "csp_atm_30", "short", 1, 10.52, ago(days=2), 10.09, 43.0, exp="2027-01-22", dte=31, legs=[put("SPY270122P00726000", "sell", "put", 726.0, iv=0.141, delta=-0.43, mid=10.1)])],
@@ -182,7 +182,7 @@ account = {"as_of": NOW.isoformat(), "equity": 100061.05, "last_equity": 100015.
            "today": {"trending_5min": 0.0, "small_5min": 6.0, "small": -12.4, "daily": 11.1, "options": 41.0, "crypto": 0.0, "other": 0.0, "rest": -0.0},
            "history": {"1D": {"t": _marks, "e": [100015.35 + (45.7 if i == 58 else 66.65 if i > 47 else 2 * (i % 3)) for i in range(59)]},
                        "3M": {"t": [int(NOW.timestamp()) - 86400 * (60 - i) for i in range(61)], "e": [round(100000 + 40 * _g.gauss(0, 1) + 3 * i, 2) for i in range(61)]}},
-           "clock": {"is_open": False, "next_open": _open.isoformat(), "next_close": (_open + timedelta(hours=6, minutes=30)).isoformat()},
+           "clock": {"is_open": False, "next_open": _open.isoformat(), "next_close": (_open + timedelta(hours=6, minutes=30)).isoformat()}, "trend": _down,
            "positions": [{"sym": (l["symbol"] if l else p["sym"].replace("/", "")), "bot": b, "side": p["side"], "qty": p["qty"], "entry": p["entry"], "price": p["price"], "value": (p["price"] or 0) * p["qty"], "upl": p["upl"]}
                          for b, r in bots.items() for p in r["positions"] for l in p.get("legs") or [None]]}
 

@@ -131,7 +131,7 @@ class Broker:
                     "next_open": utc(self.now + timedelta(days=1))}
         if path.endswith("/v2/calendar"):
             a, b = date.fromisoformat(q["start"]), date.fromisoformat(q["end"])
-            return [{"date": d.isoformat()} for d in self.cal if a <= d <= b]
+            return [{"date": d.isoformat(), "open": "09:30", "close": "16:00"} for d in self.cal if a <= d <= b]
         if "most-actives" in path:
             return {"most_actives": [{"symbol": s} for s in self.raw5]}
         if path.endswith("/v2/stocks/bars"):

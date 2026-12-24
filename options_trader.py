@@ -325,6 +325,8 @@ def run_book(spec, alloc, ctx, can_open=True):
             act("exit", f"{key}: closing ({why}) at {lim:.2f}/share", reason=why, method=key)
     elif not can_open:
         rep["note"] = "retired: no new positions"
+    elif (tied := sum(ctx["committed"].values())) >= ctx["limit"]:                         # all books together
+        rep["note"] = f"no room: open trades tie up ${tied:,.0f}, the limit is ${ctx['limit']:,.0f}"
     elif ctx["is_open"] and not pending and dtime(10, 0) <= t_et <= dtime(15, 0) and not ok:
         rep["note"] = why_not
     elif ctx["is_open"] and not pending and dtime(10, 0) <= t_et <= dtime(15, 0):
@@ -352,10 +354,8 @@ def run_book(spec, alloc, ctx, can_open=True):
                         per = max(0.01, O.max_loss([{"kind": kd, "side": 1 if sd == "buy" else -1, "k": k}
                                                     for _, sd, kd, k in legs], -val)) * 100 / spec.risk_pct
                     fam = key.split("+")[0]
-                    used_all = sum(ctx["committed"].values())
-                    room = max(0.0, ctx["equity"] * ALLOC - used_all)                    # all books together
                     mine = max(0.0, eq - ctx["committed"].get(fam, 0.0))                 # this book's family
-                    qty = int(min(mine, room) // per)
+                    qty = int(min(mine, ctx["limit"] - tied) // per)
                     spread = sum((mid(snaps.get(s_))[2] or 0) - (mid(snaps.get(s_))[1] or 0) for s_, *_ in legs) / 2
                     lim = round(val + attempts * 0.25 * spread, 2)
                     if qty <= 0:
@@ -381,7 +381,7 @@ def tick(out, now):
     ctx = {"now": now, "today": today, "t_et": et.time(), "is_open": bool(clock.get("is_open")), "closes": ts(clock.get("next_close")) if clock.get("is_open") else None,
            "orders": my_orders(now), "positions": A.trade("GET", "/v2/positions") or [], "enabled": out["enabled"], "spot": A.latest_trade(UNDER), "used": set(),
            "gate": gate_today(now) if any(SPECS[k].extra.get("filter") for k in KEYS) else {}, "equity": f(A.trade("GET", "/v2/account")["equity"])}
-    ctx["committed"] = committed(ctx["orders"], ctx["positions"], today)
+    ctx["committed"], ctx["limit"] = committed(ctx["orders"], ctx["positions"], today), ctx["equity"] * ALLOC
     books = [run_book(SPECS[k], WEIGHTS[k], ctx) for k in KEYS]
     # books no longer configured but still holding a structure (e.g. after a strategy change): manage only
     known = {o["client_order_id"].split("-")[1].replace(".", "+") for o in ctx["orders"] if o["client_order_id"].startswith(TAG)}

@@ -349,7 +349,7 @@ def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
         return out
     with patched(b):
         out = tick(cal[-4], names)
-        assert out["status"] == "active" and out["trend"]["on"], out
+        assert out["status"] == "active" and common.spy_trend(b.now)["on"], out
         assert set(b.pos) == set(names[:10]) and b.pos["AC"]["qty"] == 5   # 9 bought, the foreign one untouched
         assert all(p["qty"] == 20 for s, p in b.pos.items() if s != "AC")  # $1,000 slots at $50
         acts = tick(cal[-4], names, 11, 1)["actions"]                      # one resting stop per name, 15% below entry
@@ -440,7 +440,10 @@ def test_every_stock_bot_uses_the_same_spy_average():
         t = common.spy_trend(now)
         assert t["on"] is True and t["spy"] == 501.0 and t["ma200"] == round(500 + 1 / 200, 2)         # the running day does not count
         raw["SPY"][-1]["c"] = 400.0
-        assert common.spy_trend(now) == t and common.spy_trend(now + timedelta(days=3))["on"] is False   # once a day
+        assert common.spy_trend(datetime(2026, 12, 11, 21, 19, tzinfo=timezone.utc)) == t                  # not yet: the bell was at 16:00 ET
+        late = common.spy_trend(datetime(2026, 12, 11, 21, 20, tzinfo=timezone.utc))
+        assert late["on"] is False and late["spy"] == 400.0 and late["day"] == "2026-12-11"
+        assert {**common.spy_trend(now + timedelta(days=3)), "until": 0} == {**late, "until": 0}           # the same on Monday morning
         O = _load("options_trader", OPT_STRATEGY="")
         O.O.cboe_vix = lambda: {}
         assert O.gate_today(now + timedelta(days=3))["trend"] is False

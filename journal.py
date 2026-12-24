@@ -25,7 +25,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 import alpaca_api as A
-from common import ET, SPACE, f, now_utc, ts
+from common import ET, SPACE, closings, f, now_utc, ts
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "live")
 FIRST = date(2026, 12, 22)                                          # nothing was traded before
@@ -212,15 +212,6 @@ def equity_rows(now):
 
 
 # ---------------------------------------------------------------- from the published page
-def closings(a, b):
-    """{day: time the US session closed}; other days count as closed at 16:00."""
-    out = {a + timedelta(days=i): datetime(*(a + timedelta(days=i)).timetuple()[:3], 16, tzinfo=ET) for i in range((b - a).days + 1)}
-    for r in A.trade("GET", "/v2/calendar", start=a.isoformat(), end=b.isoformat()) or []:
-        d, (h, m) = date.fromisoformat(r["date"]), map(int, r["close"].split(":"))
-        out[d] = datetime(d.year, d.month, d.day, h, m, tzinfo=ET)
-    return out
-
-
 def commits():
     """(id, time) of every published page, newest first."""
     url, auth = f"https://huggingface.co/api/spaces/{SPACE}/commits/main?limit=100", os.environ.get("HF_TOKEN")

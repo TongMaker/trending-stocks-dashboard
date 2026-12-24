@@ -4,6 +4,7 @@ const openGain=k=>sum(rep(k).positions||[],p=>p.upl), total=k=>(stat(k).net_pnl|
 /* money a position ties up: its value, or the cash set aside for options that were sold */
 function used(p){const L=p.legs||[],s=L.find(l=>l.side==="sell"),b=L.find(l=>l.side==="buy"&&s&&l.kind===s.kind);return s?Math.abs(s.k-(b?b.k:0))*100*p.qty:Math.abs(p.qty)*p.price*(L.length?100:1);}
 const usedBy=k=>sum(rep(k).positions||[],used);
+const noRoom=()=>usedBy("options")>0&&usedBy("options")>=limit("options");                    // its open trades fill its share: nothing new until they end
 function state(k){
   const s=rep(k).status;return !bot(k)?["","Not run yet"]:s==="error"?["err","Error"]:s==="halted"?["warn","Daily loss limit"]:rep(k).enabled===false?["","Paused"]:s==="market closed"?["","Market closed"]:["on",s==="in cash"?"In cash":"Running"];
 }
@@ -27,20 +28,20 @@ function testsOf(k,bench,what){
 }
 const PAUSED=["Paused","It opens no new trades. Its share of the account stays in cash."];
 function rules(k){
-  const R=rep("small").rules||{top:10,keep:30,stop:.15},T=rep("small").trend||{},S=rep("daily").schedule,G=rep("options").gate||{},X=rep("crypto").rule,F=rep("crypto").filter,paused=rep(k).enabled===false?[PAUSED]:[];
+  const R=rep("small").rules||{top:10,keep:30,stop:.15},S=rep("daily").schedule,X=rep("crypto").rule,F=rep("crypto").filter,paused=rep(k).enabled===false?[PAUSED]:[];
   return [...paused,...({
     trending_5min:()=>[["Trades","Today's top 10 trending stocks on 5- and 15-minute bars. It buys, or shorts when prices fall."],["Closes","At its stop or target, and everything before the market closes."],["In tests","No proven edge. The methods lost about 2% in the months they were not tuned on."]],
     small_5min:()=>[["Trades","The ten newer companies with the busiest opening at 9:36 AM ET, on 5-minute bars. It skips a stock whose buying and selling prices are more than 0.3% apart."],["Closes","At its stop or target, and everything before the market closes."],["In tests","None of 205 setups made money after costs."]],
     small:()=>[["Buys",`The top ${R.top} newer companies, in equal parts. It trades from 10:35 AM ET, when the gap between buying and selling prices costs about 0.06%; at 9:31 it is 0.4%.`],["Sells",`When a company falls out of the top ${R.keep}, or ${Math.round(R.stop*100)}% below its buying price.`],
       ["Market filter",R.weak?`It buys at ${Math.round(R.weak*100)}% size while SPY is below its 200-day average.`:"It stays in cash while SPY is below its 200-day average."],["Learns",learnHow("small")],["In tests",testsOf("small","spy","After costs")+" No proven edge over SPY."]],
     daily:()=>[["Holds","SPY while it closes above its 200-day average, and always around the turn of the month and in the last days of the year."],["Dates",S?`Buys at the open on ${dayTxt(S.buy_open)} at the latest, and sells at the open on ${dayTxt(S.sell_open)} if SPY is below its average then.`:""],["In tests","1994–2026, after costs: +8% to +12% a year, against +8% to +14% for always holding SPY. Its worst drop was −33%, against −55%."]],
-    options:()=>[["Sells","Weekly SPY put spreads while SPY is above its 200-day average: it is paid now, and loses if SPY falls below the strikes."],["Old trades","A put from the earlier strategy is managed until it expires."],["In tests","On real option prices since 2024 it earned less than holding SPY; over 18 years of modelled prices it earned about nothing."]],
+    options:()=>[["Sells","Weekly SPY put spreads while SPY is above its 200-day average: it is paid now, and loses if SPY falls below the strikes."],["Old trades","A put from the earlier strategy is managed until it expires."+(noRoom()?" Until then there is no room for new spreads.":"")],["In tests","On real option prices since 2024 it earned less than holding SPY; over 18 years of modelled prices it earned about nothing."]],
     crypto:()=>X&&X.n?[["Buys",`Once a day, at midnight UTC: up to ${X.N} coins that closed above their highest price of the last ${X.n} days, best score first. It never bets on falling prices.`],["Sells",`After ${X.hold} days${X.renew?", later if the coin keeps making new highs":""}, or earlier if the price falls below its ${X.n/2}-day low${X.stop?` or ${Math.round(X.stop*100)}% below the buying price`:""}.`],
       ["Market filter",F?`It buys only while Bitcoin is above its ${F.days}-day average.`:""],["Learns",learnHow("crypto")],["In tests",testsOf("crypto","btc","After fees")+" Promising, not proven: seven rules that ranked above it failed later, and two coins made most of the later gain."]]:[],
   }[k]||(()=>[]))()].filter(r=>r[1]);
 }
 function next(k){                                                   // one sentence per bot, from its last report
-  const B=rep(k),open=mktOpen(),T=rep("small").trend||{},G=rep("options").gate||{},F=rep("crypto").filter,today=etDay(Date.now()),C=acct().clock||{},later=C.next_open&&etDay(C.next_open)===today;
+  const B=rep(k),open=mktOpen(),T=acct().trend||{},F=rep("crypto").filter,today=etDay(Date.now()),C=acct().clock||{},later=C.next_open&&etDay(C.next_open)===today;
   const wait=(what,avg,last)=>`Waits until ${what} closes above ${money(avg)}, its long-term average. Last close: ${money(last)}.`;
   if(!bot(k))return "Has not reported yet.";
   if(B.status==="error")return "Its last check failed. It tries again within minutes.";
@@ -56,7 +57,8 @@ function next(k){                                                   // one sente
     if(h)return `Holds ${h.qty} ${h.sym}.`+(s?T.on===false?` Sells at the open on ${dayTxt(s.sell_open)} unless SPY is above its 200-day average.`:" Keeps it while SPY closes above its 200-day average.":"");
     return !s?"":s.buy_open===today?(open?"Buys SPY today.":"Buys SPY at today's open."):`Buys SPY at the open on ${dayTxt(s.buy_open)}, or earlier if SPY closes above its 200-day average.`;
   }
-  if(k==="options")return G.trend==null?"":G.trend?"Can open a new put spread between 10:00 AM and 3:00 PM ET.":wait("SPY",G.sma200,G.spy);
+  if(k==="options"&&noRoom()){const p=B.positions[0];return `Opens nothing new until its old put ends${p.exp?` on ${dayFull(p.exp)}`:""}: the put ties up ${usd(usedBy(k))}, and the bot's limit is ${usd(limit(k))}.`;}
+  if(k==="options")return T.on==null?"":T.on?"Can open a new put spread between 10:00 AM and 3:00 PM ET.":wait("SPY",T.ma200,T.spy);
   return F?F.on?"Looks for new highs at midnight UTC.":wait("Bitcoin",F.average,F.btc):"";
 }
 
@@ -70,7 +72,7 @@ function botCards(){
     el("span",{class:"v num "+tone(v),text:gain(v)}),spark(line,base),el("small",{class:"num",text:tot}));
   const gains=BOTS.reduce((a,k)=>a+total(k),0);
   return el("div",{class:"bots",role:"group","aria-label":"Choose a bot"},card("all","on","",A.day_pl??null,`${n} open, total ${gain(gains)}`,h1,A.last_equity),
-    ...BOTS.map(k=>{const [dot,s]=state(k),p=(rep(k).positions||[]).length;return card(k,dot,s,todayOf(k),`${s==="Running"&&p?p+" open":s}, total ${gain(total(k))}`,((DATA.curves||{})[k]||[]).map(x=>x[1]),0);}));
+    ...BOTS.map(k=>{const [dot,s]=state(k),p=(rep(k).positions||[]).length;return card(k,dot,s,todayOf(k),`${p&&["Running","Market closed"].includes(s)?p+" open":s==="Market closed"?"None open":s}, total ${gain(total(k))}`,((DATA.curves||{})[k]||[]).map(x=>x[1]),0);}));
 }
 function numbers(k){
   const ks=k==="all"?BOTS:[k],A=acct(),n=sum(ks,x=>stat(x).trades),w=sum(ks,x=>stat(x).wins),pl=sum(ks,x=>stat(x).net_pnl),pos=ks.flatMap(held),up=sum(pos,p=>p.upl),use=sum(ks,usedBy),max=k==="all"?A.equity:limit(k);
@@ -93,9 +95,9 @@ function gainBlock(k){
     [chart(c=>lineChart(c,{lines:[mkLine("Gain",C,"",{xl:(p,l)=>(l?et.short:long_?et.day:et.time)(p.x)})],height:H_,base:0,live:mktOpen(),label:`Total gain of ${BNAME[k]}`,yFmt:v=>v?susd(v,Math.abs(v)<10&&v%1?1:0):"$0",tagFmt:v=>susd(v),rows:p=>[["Gain",susd(p.y),cls(p.y)]]}))]));
 }
 function gauges(ks){
-  const T=[rep("small").trend,rep("daily").trend].find(t=>t&&t.ma200),F=rep("crypto").filter,uses=ks.filter(k=>["daily","options","small"].includes(k)),out=[];
-  const says={daily:"SPY daily holds",options:"Options sells spreads",small:"Small companies buys full size"};
-  if(T&&uses.length)out.push(gauge("SPY",T.spy,T.ma200,"200-day average",`Above it: ${uses.map(k=>says[k]).join(", ")}.`));
+  const T=acct().trend,F=rep("crypto").filter,uses=ks.filter(k=>["daily","options","small"].includes(k)),out=[];
+  const says={daily:"SPY daily holds",options:noRoom()?"Options may sell spreads once its old put has ended":"Options sells spreads",small:"Small companies buys full size"};
+  if(T&&T.ma200&&uses.length)out.push(gauge("SPY",T.spy,T.ma200,"200-day average",`Above it: ${uses.map(k=>says[k]).join(", ")}.`));
   if(F&&F.average&&ks.includes("crypto"))out.push(gauge("Bitcoin",F.btc,F.average,`${F.days}-day average`,"Above it: Crypto may buy."));
   return out;
 }
@@ -105,15 +107,15 @@ function daylines(){
   const C=acct().clock||{},end=Date.parse(C.next_close);if(!end)return null;
   const hm=t=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"numeric",hour12:false}).formatToParts(new Date(t)).map(x=>[x.type,+x.value]));return p.hour%24+p.minute/60;};
   const O=9.5,Z=hm(end),utc0=hm(noon(etDay(end))+432e5),A=8,B=21,X=h=>(Math.max(A,Math.min(B,h))-A)/(B-A)*100,isToday=etDay(end)===etDay(Date.now()),now=isToday?hm(Date.now()):null,win=k=>{const w=(rep(k).methods||[]).map(m=>(m.window||"").match(/(\d+):(\d+)\D+(\d+):(\d+)/)).filter(Boolean).map(m=>[+m[1]+m[2]/60,+m[3]+m[4]/60]);return w.length?[Math.min(...w.map(x=>x[0])),Math.max(...w.map(x=>x[1]))]:[9.6,15.83];};
-  const clip=([a,b])=>[a,Math.min(b,Z-.15)],bar=(k,[a,b],t)=>el("i",{class:rep(k).enabled===false?"off":"",title:t,style:`left:${X(a)}%;width:${X(b)-X(a)}%;background:var(${BCOL[k]})`}),pt=(k,h,t)=>el("i",{class:"pt",title:t,style:`left:${X(h)}%;background:var(${BCOL[k]})`}),L={
+  const clip=([a,b])=>[a,Math.min(b,Z-.15)],bar=(k,[a,b],t)=>el("i",{class:rep(k).enabled===false||k==="options"&&noRoom()?"off":"",title:t,style:`left:${X(a)}%;width:${X(b)-X(a)}%;background:var(${BCOL[k]})`}),pt=(k,h,t)=>el("i",{class:"pt",title:t,style:`left:${X(h)}%;background:var(${BCOL[k]})`}),L={
     trending_5min:()=>bar("trending_5min",clip(win("trending_5min")),"looks for trades"),small_5min:()=>bar("small_5min",clip(win("small_5min")),"looks for trades"),small:()=>bar("small",[10+35/60,Math.min(Z,15.5)],"updates its holdings"),
     daily:()=>pt("daily",O,"trades at the open"),options:()=>bar("options",[10,Math.min(Z-.5,15)],"may open spreads"),crypto:()=>pt("crypto",utc0,"checks for new highs")};
   const tick=h=>`${h%12||12} ${h<12?"AM":"PM"}`,labels=phone()?[9,12,15,18,21]:[8,10,12,14,16,18,20];
-  return block({w:5,title:isToday?"When each bot trades today":`When each bot trades on ${et.day(end)}`,sub:`New York time, the market is open 9:30 AM to ${et.time(end)}`,note:"Stops work outside these times too. A dashed bar is a paused bot."},
+  return block({w:5,title:isToday?"When each bot trades today":`When each bot trades on ${et.day(end)}`,sub:`New York time, the market is open 9:30 AM to ${et.time(end)}`,note:"Stops work outside these times too. A dashed bar means no new trades for now."},
     el("div",{class:"lanes num"},...BOTS.flatMap(k=>[el("div",{class:"n"},key(`var(${BCOL[k]})`),BNAME[k]),el("div",{class:"ln"},el("s",{style:`left:${X(O)}%;width:${X(Z)-X(O)}%`}),L[k](),now!=null&&now>A&&now<B&&el("u",{style:`left:${X(now)}%`}))]),
       el("div"),el("div",{class:"ax"},...labels.filter(h=>now==null||Math.abs(X(h)-X(now))>8).map(h=>el("span",{style:`left:${X(h)}%`,text:tick(h)})),now!=null&&now>A&&now<B&&el("span",{class:"now",style:`left:${X(now)}%`,text:"now"}))));
 }
-const moneyBlock=()=>block({w:4,title:"Money in use",sub:"line = the bot's limit",note:"For sold options it is the cash set aside in case they go wrong."+(usedBy("options")>limit("options")*1.05?" Options is above its limit because a put from the earlier strategy is still open.":"")},el("div",{class:"meters num"},...BOTS.map(k=>{const E=acct().equity||1,u=usedBy(k);
+const moneyBlock=()=>block({w:4,title:"Money in use",sub:"line = the bot's limit",note:"For sold options it is the cash set aside in case they go wrong."+(usedBy("options")>limit("options")*1.05?" Options is above its limit because a put from the earlier strategy is still open; it opens nothing new until then.":"")},el("div",{class:"meters num"},...BOTS.map(k=>{const E=acct().equity||1,u=usedBy(k);
   return el("div",{class:"mrow"},el("div",{class:"h"},el("b",{},key(`var(${BCOL[k]})`),BNAME[k]),el("span",{text:`${usd(u)} of ${usd(limit(k))}`})),meter(u/E,css(BCOL[k]),rep(k).alloc||0));})));
 function positionBlocks(pos){
   if(!pos.length||pos.length===1&&!pos[0].stop)return [];const stops=pos.filter(p=>p.stop),w=stops.length?6:12;

@@ -21,7 +21,11 @@ const mkLine=(name,pts,color,o={})=>({name,pts,color,byKey:new Map(pts.map(p=>[p
 const dayPts=(d,y)=>d.map((k,i)=>({k,x:noon(k),y:y(i)}));
 
 /* line chart with crosshair. One line with a base: green above it, red below. candles, volume, marker {k,label} are optional */
-function lineChart(host,{lines,candles,height=300,yFmt=axPct,tagFmt,rows,base,volume,label,marker,onHover,live}){
+function lineChart(host,o){
+  drawLines(host,o);
+  later(()=>{const free=host.clientHeight-16-(o.height||300);if(free>20){host.replaceChildren();drawLines(host,{...o,height:(o.height||300)+free});}});       // a taller block next to it leaves room: use it
+}
+function drawLines(host,{lines,candles,height=300,yFmt=axPct,tagFmt,rows,base,volume,label,marker,onHover,live}){
   const [svg,W]=svgIn(host,height,label),H=height,one=lines.length===1,L0=lines[0],toned=one&&base!=null,volH=volume?44:0,gap=volume?12:0;
   const keys=[...new Set(lines.flatMap(L=>L.pts.map(p=>p.k)))].sort((a,b)=>a<b?-1:a>b?1:0),ys=lines.flatMap(L=>L.pts.flatMap(p=>candles?[p.h,p.l]:[p.y]));if(base!=null)ys.push(base);
   let lo=Math.min(...ys),hi=Math.max(...ys);const pad=(hi-lo)*.08||Math.abs(hi)*.02||1;lo-=pad;hi+=pad;

@@ -79,7 +79,7 @@ button.tag{cursor:pointer;min-height:28px}button.tag:hover{color:var(--txt)}
 .chips button[aria-pressed=true]{color:var(--txt);background:var(--panel2);border-color:var(--faint)}
 
 /* ---------- blocks: one shape for everything on the page */
-.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-items:stretch}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-items:stretch;align-content:start}
 .b{container-type:inline-size;grid-column:span 12;display:flex;flex-direction:column;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
 .c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}
 .col{display:flex;flex-direction:column;gap:12px;min-width:0}.col>.b:last-child,.col>.grow{flex:1}
@@ -191,7 +191,7 @@ button.tag{cursor:pointer;min-height:28px}button.tag:hover{color:var(--txt)}
 .facts .tk em{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--faint)}
 
 /* ---------- charts */
-.chart{position:relative;padding:10px 10px 6px;min-width:0}
+.chart{position:relative;padding:10px 10px 6px;min-width:0;flex:1 0 auto}
 .chart>svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
 .chart text{fill:var(--mut);font-size:12px}
 .chart text.t{fill:var(--txt)}

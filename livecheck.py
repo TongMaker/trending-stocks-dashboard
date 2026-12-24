@@ -23,7 +23,7 @@ import numpy as np
 
 import alpaca_api as A
 import journal as J
-from common import ET, f, now_utc, read_json, ts, write_json
+from common import ET, closings, f, now_utc, read_json, ts, write_json
 
 START = date(2026, 12, 24)                     # every bot runs its present method since this close
 OUT = os.path.join(J.ROOT, "compare.json")
@@ -36,7 +36,7 @@ def daily(syms, a, now, adjustment="split"):
     """{symbol: {day: (open, high, low, close)}} of the full market, finished sessions only."""
     out, end = {}, (now - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
     today = now.astimezone(ET).date()
-    over = J.closings(today, today)[today] + timedelta(minutes=20) <= now             # also right on a day that closes early
+    over = closings(today, today)[today] + timedelta(minutes=20) <= now               # also right on a day that closes early
     for i in range(0, len(syms), 100):
         for s, rows in A.bars(syms[i:i + 100], "1Day", f"{a}T00:00:00Z", end, feed="sip", adjustment=adjustment).items():
             out[s] = {d: (r["o"], r["h"], r["l"], r["c"]) for r in rows if (d := ts(r["t"]).astimezone(ET).date()) < today or over}

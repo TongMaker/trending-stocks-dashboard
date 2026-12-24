@@ -48,8 +48,7 @@ def tick(out, now):
     sc = read_run("small_caps")                                  # not there yet right after a start: hold, do nothing
     rows = [r["sym"] for r in sc.get("rows") or []]
     fresh = sc.get("as_of_day") == et.date().isoformat() and len(rows) >= KEEP
-    out["universe"], out["trend"] = rows[:TOP], spy_trend(now)
-    trend = out["trend"]["on"]                               # None = unknown: keep, do not buy
+    out["universe"], trend = rows[:TOP], spy_trend(now)["on"]                      # None = unknown: keep, do not buy
     if is_open:
         is_stop = lambda o: o["client_order_id"].startswith(f"{XTAG}stop-")
         busy = {o["symbol"] for o in orders if o["status"] in LIVE and not is_stop(o)}

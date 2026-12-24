@@ -45,7 +45,7 @@ const stdev=a=>{if(a.length<2)return 0;const m=sum(a,x=>x)/a.length;return Math.
 const brief=n=>String(n||"").replace(/[\s,]+(Class [A-Z]\b|Common S(tock|hares)|Ordinary Shares|American Depositary|Series [A-Z]\b).*$/i,"");       // without the share class
 
 /* ---------- blocks: every block on the page is made here, so they all share one shape */
-const Q=[], later=f=>Q.push(f), drawAll=()=>{while(Q.length)Q.shift()();};             // charts are drawn once their block is on the page and has a width
+const Q=[], later=f=>Q.push(f), drawAll=()=>{while(Q.length)Q.shift()();};             // charts are drawn once their block is on the page and has a width; what they add runs last
 const chart=(draw,c="")=>{const h=el("div",{class:"chart "+c});later(()=>draw(h));return h;};
 const empty=text=>el("div",{class:"empty",text}), key=(c,line)=>el("i",{class:"key"+(line?" line":""),style:`background:${c}`});
 function block({w=12,title,sub,tools,note,c=""},...kids){
