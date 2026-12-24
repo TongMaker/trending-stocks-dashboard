@@ -294,7 +294,7 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
                 reason = "bot disabled (BOT_ENABLED=false)"
             elif day_pl <= p.daily_loss_halt:
                 reason = f"daily loss limit hit ({day_pl*100:.1f}%)"
-            elif not (p.entry_start <= b["end"].time() <= Mk.window_end()):
+            elif not (p.entry_start <= b["end"].time() <= entry_end(Mk)):
                 reason = "outside entry window"
             elif t_et >= min(p.flatten_at, FLATTEN_LAST):
                 reason = "too close to the flatten time"
@@ -380,6 +380,13 @@ def last_flatten(clock):
     if clock.get("is_open") and clock.get("next_close"):
         return min(dtime(15, 55), (ts(clock["next_close"]).astimezone(S.ET) - timedelta(minutes=5)).time())
     return dtime(15, 55)
+
+
+def entry_end(Mk):
+    """End of the last bar that may open a trade: on a half day as long before the forced exit as on a normal day, an hour at most."""
+    mins = lambda t: t.hour * 60 + t.minute
+    end, normal, today = mins(Mk.window_end()), mins(min(Mk.p.flatten_at, dtime(15, 55))), mins(min(Mk.p.flatten_at, FLATTEN_LAST))
+    return dtime(*divmod(min(end, today - min(60, normal - end)), 60))
 
 
 def owner(sym, open_entries, orders=()):

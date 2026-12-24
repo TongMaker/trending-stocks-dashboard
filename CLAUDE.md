@@ -28,7 +28,7 @@ while the bots run.
 | picks.py | day/swing/position pick scores (prev close only), list backtest + hit rates | `UNIVERSE`, `PERIODS`, `rank`, `evaluate`, `annotate_ranks`, `allowed_by_day` |
 | fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
 | trader.py (2nd instance) | small-company paper bot: `BOT_TAG=sc`, `BOT_UNIVERSE=smallcaps` (screen top 10), `SMALL_INTRADAY_ALLOC` (0.05), `SMALL_STRATEGY` | run by `live.py` (`SMALL_BOT` env) → small_intraday.json |
-| trader.py / swing_trader.py | live paper ticks; trader runs several methods, long/short, bracket orders, no entry when bid and ask are > 0.3% apart (`MAX_GAP`); swing decides once a day for the open | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
+| trader.py / swing_trader.py | live paper ticks; trader runs several methods, long/short, bracket orders, no entry when bid and ask are > 0.3% apart (`MAX_GAP`), half days end earlier (`last_flatten`, `entry_end`); swing decides once a day for the open, a market order follows if that one is not filled | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
 | options_trader.py | options paper bot: several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |

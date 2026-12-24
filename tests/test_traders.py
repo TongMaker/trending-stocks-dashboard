@@ -532,6 +532,14 @@ def test_half_day_positions_are_closed_before_the_early_close():
     T = _load("trader", BOT_STRATEGY="orb")
     assert T.last_flatten({"is_open": True, "next_close": "2026-12-24T13:00:00-05:00"}) == S.dtime(12, 55)
     assert T.last_flatten({"is_open": True, "next_close": "2026-12-23T16:00:00-05:00"}) == S.dtime(15, 55)
+    t, methods, was = S.dtime, [S.make(k) for k in ("v3", "orb", "bbmr", "gapgo", "ldm")], T.FLATTEN_LAST
+    try:
+        T.FLATTEN_LAST = t(15, 55)
+        assert [T.entry_end(m) for m in methods] == [m.window_end() for m in methods] == [t(15, 0), t(12, 0), t(15, 30), t(9, 35), t(15, 30)]
+        T.FLATTEN_LAST = t(12, 55)                                  # no trade that has to be closed minutes later
+        assert [T.entry_end(m) for m in methods] == [t(12, 5), t(11, 55), t(12, 35), t(9, 35), t(12, 30)]
+    finally:
+        T.FLATTEN_LAST = was
     T.FLATTEN_LAST, sold = S.dtime(12, 55), []
     T.exit_position = lambda pos, k, why: sold.append((pos["symbol"], why))
     e = {"AAA": {"method": "orb", "t0": "2026-12-24T15:30:00Z", "side": "long"}}
