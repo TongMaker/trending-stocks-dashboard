@@ -21,3 +21,4 @@ small_opening.json
 *.tmp
 crypto_hours.npz
 tmp_crypto_cache.npz
+us_daily.npz
