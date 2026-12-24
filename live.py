@@ -7,7 +7,8 @@ entries only restart a broken chain. One loop, once a minute:
   always      crypto_trader.py (crypto never closes)
   stock bots  every BOT_EVERY s while the market is open, every 5 min in the 90 min before the open (the daily bot
               sends its orders for the open then), otherwise only trader.py every NIGHT_DATA s (it reports the account);
-              one full round at the start, one after the close and one when a new small-company list came in
+              one full round at the start, after the close, and when a new small-company list or the first crypto
+              report has come in
   page        fetch_data.py every DATA_EVERY s (open) / 5 min (pre-open) / NIGHT_DATA s (closed), in the background so
               the bots never wait for it
   once a day  picks.py, then small_caps.py and backtest.py in the background: at the start and before each open
@@ -78,8 +79,9 @@ def hand_over(c: dict | None, now, deadline) -> bool:
             or any(b - timedelta(minutes=20) <= now < b and deadline <= b + timedelta(minutes=5) for b in bells))
 
 
-def list_age() -> float:
-    return os.path.getmtime("small_caps.json") if os.path.exists("small_caps.json") else 0.0
+def arrived() -> tuple:
+    """Changes when a new small-company list comes in and when the crypto bot has reported for the first time."""
+    return os.path.exists("small_caps.json") and os.path.getmtime("small_caps.json"), os.path.exists("crypto_bot.json")
 
 
 def dispatch_next() -> None:
@@ -132,7 +134,7 @@ def main(argv: list[str]) -> None:
         run("fetch_data.py")
         return
     prev = last_bots = last_page = None
-    listed = 0.0
+    seen = ()
     due = lambda last, every: last is None or (now - last).total_seconds() >= every - 5
     while True:
         now, c = now_utc(), clock()
@@ -141,8 +143,8 @@ def main(argv: list[str]) -> None:
             crypto()
             if prev == "closed" != phase:
                 daily_lists()                                        # the coming session's lists
-        turned = prev is None or (prev == "open" and phase == "closed") or list_age() != listed    # start, closing bell, new list
-        listed = list_age()
+        turned = prev is None or (prev == "open" and phase == "closed") or arrived() != seen       # start, closing bell, news
+        seen = arrived()
         if turned or due(last_bots, BOTS[phase]):
             last_bots = now
             if phase == "closed" and not turned:

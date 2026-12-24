@@ -127,6 +127,8 @@ details.more .panel{background:var(--bg)}
 .mtbl td:first-child,.mtbl th:first-child{text-align:left}
 .mtbl td.win{font-weight:700}
 .sym{font-weight:620}.nm{display:block;font-size:13px;color:var(--mut);max-width:170px;overflow:hidden;text-overflow:ellipsis;font-weight:400}
+.two{display:inline-flex;flex-direction:column;align-items:flex-end;line-height:1.35;vertical-align:middle}.two.l{align-items:flex-start}
+.two small{font-size:12.5px;color:var(--mut);font-weight:400}.two small.up{color:var(--up)}.two small.down{color:var(--down)}.two.l small{max-width:262px;overflow:hidden;text-overflow:ellipsis}
 .pill{display:inline-block;min-width:74px;text-align:right;padding:3px 9px;border-radius:8px;font-weight:600;font-size:13.5px;background:var(--panel2)}
 .pill.up{background:color-mix(in srgb,var(--up) 15%,transparent)}
 .pill.down{background:color-mix(in srgb,var(--down) 15%,transparent)}
@@ -191,7 +193,7 @@ button.tag{cursor:pointer;min-height:30px}button.tag:hover{color:var(--txt)}
 .heat td.l{text-align:left;font-weight:600;cursor:default;padding-left:4px;white-space:nowrap}
 .heat td.cur{box-shadow:inset 0 0 0 1.5px var(--txt)}
 .heat td:not(.l):hover{box-shadow:inset 0 0 0 1px var(--mut)}
-.mheat td{font-size:12.5px;padding:6px 4px}
+.mheat{border-spacing:2px}.mheat td{font-size:12.5px;padding:6px 2px}.mheat th{padding:4px 1px}
 
 /* trading */
 .hero{display:flex;flex-direction:column}.hero .strip{border-top:1px solid var(--line);margin-top:auto}
@@ -257,8 +259,11 @@ dialog::backdrop{background:rgba(4,5,7,.55);backdrop-filter:blur(3px)}
 footer{margin-top:18px;color:var(--mut);font-size:13px;display:flex;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
 
 @container (max-width:660px){.xcol{display:none}}
-@media (max-width:1240px){.trade{grid-template-columns:minmax(0,1fr) 330px}.chip.age{display:none}}
-@media (max-width:1050px){.main,.row2,.trade,.grid2,.grid2.w{grid-template-columns:minmax(0,1fr)}.trade aside{grid-column:1;grid-row:auto;position:static}.trade .rest{grid-column:1}#trbots{grid-template-columns:repeat(2,minmax(0,1fr))}.how{grid-template-columns:1fr}}
+@container (max-width:500px){#tbl .nm{max-width:138px}}
+@container (max-width:420px){#tbl .rk,#tbl th[data-k=rank]{display:none}#tbl th,#tbl td{padding-left:5px;padding-right:5px}#tbl .nm{max-width:104px}#tbl svg{width:44px}}
+@media (max-width:1180px){.trade{grid-template-columns:minmax(0,1fr)}.trade aside{grid-column:1;grid-row:auto;position:static}#trbots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1240px){.chip.age{display:none}}
+@media (max-width:1050px){.main,.row2,.grid2,.grid2.w{grid-template-columns:minmax(0,1fr)}.how{grid-template-columns:1fr}}
 @media (max-width:860px){
   .app{display:block;padding-bottom:calc(62px + env(safe-area-inset-bottom))}
   .rail{position:fixed;inset:auto 0 0;height:auto;flex-direction:row;justify-content:space-around;gap:0;padding:5px 8px calc(5px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
@@ -274,6 +279,7 @@ footer{margin-top:18px;color:var(--mut);font-size:13px;display:flex;justify-cont
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{padding:12px 14px}.kpi .v{font-size:20px}
   .stats,.fund{grid-template-columns:repeat(2,minmax(0,1fr))}.stats div,.fund div{padding:9px 14px}
   .stats .l,.stats .v,.fund .l,.fund .v{padding:0}
+  .mtbl td:first-child{white-space:normal}.mtbl th{white-space:normal;vertical-align:bottom;line-height:1.25}.mtbl .wide{display:none}
   .ph,.note,.legend,.chips,.dhead,.hh,.cards,.fh,.why{padding-left:14px;padding-right:14px}
   .ph .r{display:none}.how .out{grid-template-columns:1fr}.why .rw{grid-template-columns:118px 1fr 40px}
   .dprice,.big{font-size:34px}#trbots{grid-template-columns:minmax(0,1fr)}.nm{max-width:120px}
@@ -430,10 +436,10 @@ footer{margin-top:18px;color:var(--mut);font-size:13px;display:flex;justify-cont
       <div class="tscroll"><table class="mtbl num" id="btwf"></table></div><div class="note" id="btwfnote"></div>
     </section>
     <details class="more"><summary>Full numbers, monthly returns, costs and rules</summary><div class="in">
-      <section class="grid2 w">
-        <div class="panel"><div class="ph"><h2>Performance after costs</h2><span class="r">bold is best</span></div><div class="tscroll"><table class="mtbl num" id="btm"></table></div><div class="note" id="btnote"></div></div>
-        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="btcost"></div>
-          <div class="ph"><h2>Monthly net returns</h2></div><div class="tscroll"><table class="heat mheat num" id="btmonth"></table></div></div>
+      <section class="panel gap"><div class="ph"><h2>Performance after costs</h2><span class="r">bold is best</span></div><div class="tscroll"><table class="mtbl num" id="btm"></table></div><div class="note" id="btnote"></div></section>
+      <section class="grid2">
+        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="btcost"></div></div>
+        <div class="panel"><div class="ph"><h2>Monthly net returns</h2><span class="r">in %, after costs</span></div><div class="tscroll"><table class="heat mheat num" id="btmonth"></table></div></div>
       </section>
       <section class="grid2">
         <div class="panel"><div class="ph"><h2>Methods</h2></div><ul class="mlist" id="btmlist"></ul></div>
@@ -452,10 +458,10 @@ footer{margin-top:18px;color:var(--mut);font-size:13px;display:flex;justify-cont
       <div class="tscroll"><table class="mtbl num" id="smwf"></table></div><div class="note" id="smwfnote"></div>
     </section>
     <details class="more"><summary>Full numbers, monthly returns, costs and rules</summary><div class="in">
-      <section class="grid2 w">
-        <div class="panel"><div class="ph"><h2>Performance after costs</h2><span class="r">bold is best</span></div><div class="tscroll"><table class="mtbl num" id="smm"></table></div><div class="note" id="smnote"></div></div>
-        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="smcost"></div>
-          <div class="ph"><h2>Monthly net returns</h2></div><div class="tscroll"><table class="heat mheat num" id="smmonth"></table></div></div>
+      <section class="panel gap"><div class="ph"><h2>Performance after costs</h2><span class="r">bold is best</span></div><div class="tscroll"><table class="mtbl num" id="smm"></table></div><div class="note" id="smnote"></div></section>
+      <section class="grid2">
+        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="smcost"></div></div>
+        <div class="panel"><div class="ph"><h2>Monthly net returns</h2><span class="r">in %, after costs</span></div><div class="tscroll"><table class="heat mheat num" id="smmonth"></table></div></div>
       </section>
       <section class="grid2">
         <div class="panel"><div class="ph"><h2>Methods</h2></div><ul class="mlist" id="smmlist"></ul></div>
@@ -474,10 +480,10 @@ footer{margin-top:18px;color:var(--mut);font-size:13px;display:flex;justify-cont
       <div class="tscroll"><table class="mtbl num" id="crwf"></table></div><div class="note" id="crwfnote"></div>
     </section>
     <details class="more"><summary>Full numbers, monthly returns, costs and rules</summary><div class="in">
-      <section class="grid2 w">
-        <div class="panel"><div class="ph"><h2>Performance after costs</h2><span class="r">bold is best</span></div><div class="tscroll"><table class="mtbl num" id="crm"></table></div><div class="note" id="crnote"></div></div>
-        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="crcost"></div>
-          <div class="ph"><h2>Monthly net returns</h2></div><div class="tscroll"><table class="heat mheat num" id="crmonth"></table></div></div>
+      <section class="panel gap"><div class="ph"><h2>Performance after costs</h2><span class="r">bold is best</span></div><div class="tscroll"><table class="mtbl num" id="crm"></table></div><div class="note" id="crnote"></div></section>
+      <section class="grid2">
+        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="crcost"></div></div>
+        <div class="panel"><div class="ph"><h2>Monthly net returns</h2><span class="r">in %, after costs</span></div><div class="tscroll"><table class="heat mheat num" id="crmonth"></table></div></div>
       </section>
       <section class="grid2">
         <div class="panel"><div class="ph"><h2>Methods</h2></div><ul class="mlist" id="crmlist"></ul></div>
@@ -496,10 +502,10 @@ footer{margin-top:18px;color:var(--mut);font-size:13px;display:flex;justify-cont
       <div class="tscroll"><table class="mtbl num" id="swwf"></table></div><div class="note" id="swwfnote"></div>
     </section>
     <details class="more"><summary>Full numbers, monthly returns, costs and rules</summary><div class="in">
-      <section class="grid2 w">
-        <div class="panel"><div class="ph"><h2>Performance after costs</h2><span class="r">bold is best</span></div><div class="tscroll"><table class="mtbl num" id="swm"></table></div><div class="note" id="swnote"></div></div>
-        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="swcost"></div>
-          <div class="ph"><h2>Monthly net returns</h2></div><div class="tscroll"><table class="heat mheat num" id="swmonth"></table></div></div>
+      <section class="panel gap"><div class="ph"><h2>Performance after costs</h2><span class="r">bold is best</span></div><div class="tscroll"><table class="mtbl num" id="swm"></table></div><div class="note" id="swnote"></div></section>
+      <section class="grid2">
+        <div class="panel"><div class="ph"><h2>Cost drag</h2><span class="r">total costs as % of starting capital</span></div><div id="swcost"></div></div>
+        <div class="panel"><div class="ph"><h2>Monthly net returns</h2><span class="r">in %, after costs</span></div><div class="tscroll"><table class="heat mheat num" id="swmonth"></table></div></div>
       </section>
       <section class="grid2">
         <div class="panel"><div class="ph"><h2>Methods</h2></div><ul class="mlist" id="swmlist"></ul></div>
@@ -737,11 +743,11 @@ function renderKpis(R){
     tile("Weakest",worst.sym,"",`${arrow(worst.ret)} ${pct(worst.ret)}`,cls(worst.ret)));
 }
 function spark(S){
-  const w=76,h=26,p=S.pts, svg=sv("svg",{width:w,height:h,viewBox:`0 0 ${w} ${h}`,"aria-hidden":"true"});
+  const w=76,h=26,p=S.pts, svg=sv("svg",{width:w,height:h,viewBox:`0 0 ${w} ${h}`,preserveAspectRatio:"none","aria-hidden":"true"});
   if(p.length<2) return svg;
   const ys=p.map(q=>q.y).concat([S.base]), lo=Math.min(...ys), hi=Math.max(...ys), Y=v=>h-2-(v-lo)/((hi-lo)||1)*(h-4), X=i=>i/(p.length-1)*w;
   svg.append(sv("line",{x1:0,x2:w,y1:Y(S.base),y2:Y(S.base),class:"base"}));
-  svg.append(sv("path",{d:p.map((q,i)=>(i?"L":"M")+X(i).toFixed(1)+","+Y(q.y).toFixed(1)).join(""),fill:"none",stroke:S.ret>=0?css("--up"):css("--down"),"stroke-width":1.6,"stroke-linejoin":"round"}));
+  svg.append(sv("path",{d:p.map((q,i)=>(i?"L":"M")+X(i).toFixed(1)+","+Y(q.y).toFixed(1)).join(""),fill:"none",stroke:S.ret>=0?css("--up"):css("--down"),"stroke-width":1.6,"stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
   return svg;
 }
 function renderTable(R){
@@ -920,7 +926,8 @@ function renderTape(){
   const S=x=>{const s=by.get(x);return s?[s.sym,s.price,s.chg,()=>openStock(s.sym,"trend")]:null;},C=x=>{const r=coins.find(r=>r.sym===x+"/USD");return r&&r.price!=null?[x,r.price,r.day_pct,()=>{st.v="trade";st.b="crypto";update();}]:null;};
   $("tape").replaceChildren(...[S("SPY"),C("BTC"),C("ETH"),...act.filter(x=>x!=="SPY").map(S)].filter(Boolean).map(([k,p,ch,f])=>el("button",{onclick:f,title:`Open ${k}`},el("b",{text:k}),el("span",{"data-px":k,text:money(p).replace("$","")}),ch==null?null:el("span",{class:cls(ch),text:pct(ch)}))));
 }
-function select(sym){st.sel=sym;update();}
+function select(sym){st.sel=sym;update();const d=$("dchart").closest(".panel"),r=d.getBoundingClientRect();
+  if(r.top>innerHeight-160)d.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth",block:"start"});}
 function saveHash(){history.replaceState(null,"",`#v=${st.v}&m=${st.m}&b=${st.b}&r=${st.r}&l=${st.list}&h=${st.h}&s=${st.sel}&c=${st.cmp.join(",")}`);}
 function update(){
   for(const v of ["market","trade","strat"]){$("tab-"+v).setAttribute("aria-selected",String(st.v===v));$("v-"+v).hidden=st.v!==v;}
@@ -1253,7 +1260,7 @@ function allBots(){
     mk("small",[sp.w.B,sp.d.B],((sp.w.B||{}).alloc||0)+((sp.d.B||{}).alloc||0),sp.pos,sp.tr,add(cnt(sp.w.B&&sp.w.B.stats,sp.w.tr),cnt(sp.d.B&&sp.d.B.stats,sp.d.tr)),sum("small_realized","small_open")),
     mk("daily",[W],W?W.alloc:null,((W&&W.holdings)||[]).map(h=>({...h,side:"long"})),dtr,cnt(W&&W.stats,dtr),sum("daily_realized","other_open")),
     mk("options",[O],books.filter(b=>!b.retired).reduce((a,b)=>a+(b.alloc||0),0),books.filter(b=>b.position).map(b=>{const P=b.position;return {sym:optName(P.legs),method:"options",side:P.open<0?"short":"long",qty:P.qty,entry:Math.abs(P.open),price:Math.abs(P.value??P.open),upl:P.upl||0,t0:P.t0,exp:P.exp,contract:true};}),otr.map(t=>({...t,sym:optName((t.legs||[]).map(occLeg)),method:"options",entry:t.open!=null?Math.abs(t.open):null,exit:t.close!=null?Math.abs(t.close):null})),cnt(O&&O.stats,otr),sum("options_realized","options_open")),
-    ...(X?[mk("crypto",[X],X.alloc,X.positions||[],X.trades||[],cnt(X.stats,X.trades||[]),X.today??null)]:[])];
+    mk("crypto",[X],X?X.alloc:null,(X&&X.positions)||[],(X&&X.trades)||[],cnt(X&&X.stats,(X&&X.trades)||[]),X?X.today??null:null)];
 }
 const CRYPTO_VERDICT="After fees: about +590% in 2021–2024, −12% in 2025 and +43% in 2026 (holding Bitcoin: +59%, −6%, −46%). Promising, not proven: seven rules that ranked above it failed, its worst drop was 56%, and without its two best coins it lost money over 2025–2026.";
 function cryptoHow(){
@@ -1295,6 +1302,7 @@ function nextSteps(){                                             // what each b
   return out;
 }
 const phone=()=>innerWidth<=700;
+const two=(a,b,l,c)=>el("span",{class:"two"+(l?" l":"")},typeof a==="string"?el("span",{text:a}):a,el("small",{class:c||"",text:b}));
 function cards(rows,f,empty){                                     // tables become two-line rows on phones
   return rows.length?el("ul",{class:"cards num"},...rows.map(r=>{const c=f(r);return el("li",{},el("div",{},el("b",{text:c[0]}),el("b",{class:c[2],text:c[1]})),el("div",{class:"mut"},el("span",{text:c[3]}),el("span",{text:c[4]})));})):el("div",{class:"empty",text:empty});
 }
@@ -1333,16 +1341,16 @@ function renderTrade(){
   const O=DATA.options_bot;
   $("trbooks").replaceChildren(...(st.b==="options"&&O?(O.books||[]).map(b=>bookCard(b,O.spot||0,(DATA.backtest||{}).options)):[]));
   for(const c of $("trbooks").children)if(c._draw)c._draw();
-  const bc=multi?[{h:"Bot",l:1,f:r=>r.bot}]:[],what=r=>mname(r.method)+(r.side==="short"&&!r.contract?", short":""),who=r=>multi&&what(r)!==r.bot?r.bot+", "+what(r):what(r),qty=r=>Math.abs(r.qty).toLocaleString("en-US",{maximumFractionDigits:4});
+  const nameCell={h:"Position",l:1,f:r=>two(el("span",{class:"sym",text:r.sym}),who(r),1)},what=r=>mname(r.method)+(r.side==="short"&&!r.contract?", short":""),who=r=>multi&&what(r)!==r.bot?r.bot+", "+what(r):what(r),qty=r=>Math.abs(r.qty).toLocaleString("en-US",{maximumFractionDigits:4});
   const gain=r=>susd(r.upl||0,2)+(r.price?` (${pct((r.side==="short"?-1:1)*(r.price/r.entry-1)*100,1)})`:""),why=r=>String(r.reason||"").replace(/_/g," ").replace(/^eod$/,"end of day");
   $("trposn").textContent=pos.length?String(pos.length):"";
   $("trpos").replaceChildren(phone()?cards(pos,r=>[r.sym,gain(r),cls(r.upl||0),who(r),`${qty(r)} × ${money(r.entry)} → ${r.price!=null?money(r.price):"—"}`],"Nothing open right now."):
-    table([{h:"Position",l:1,f:r=>el("span",{class:"sym",text:r.sym})},...bc,{h:"Method",l:1,f:what},{h:"Quantity",f:qty},{h:"Opened at",f:r=>money(r.entry)},{h:"Now",f:r=>r.price!=null?money(r.price):"—"},
-    {h:"Stop",f:r=>r.stop?money(r.stop):"—"},{h:"Since",f:r=>tET(r.t0)},{h:"Gain",f:r=>el("span",{class:"pill "+cls(r.upl||0),text:gain(r)})}],pos,"Nothing open right now."));
+    table([nameCell,{h:"Quantity",f:qty},{h:"Opened",f:r=>r.t0?two(money(r.entry),tET(r.t0)):money(r.entry)},{h:"Now",f:r=>r.price!=null?money(r.price):"—"},
+    {h:"Stop",f:r=>r.stop?money(r.stop):"—"},{h:"Gain",f:r=>el("span",{class:"pill "+cls(r.upl||0),text:gain(r)})}],pos,"Nothing open right now."));
   renderWatch(sel);
   $("trtrn").textContent=tr.length?`last ${Math.min(tr.length,20)} of ${S.n}`:"";
   $("trtr").replaceChildren(phone()?cards(tr.slice(0,20),r=>[r.sym,susd(r.pnl,2),cls(r.pnl),who(r),`${tET(r.t1)}, ${why(r)}`],"No closed trades yet."):
-    table([{h:"Position",l:1,f:r=>el("span",{class:"sym",text:r.sym})},...bc,{h:"Method",l:1,f:what},{h:"Closed",l:1,f:r=>tET(r.t1)},{h:"Why",l:1,f:r=>el("span",{class:"tag",text:why(r)})},{h:"Opened at",f:r=>r.entry!=null?money(r.entry):"—"},{h:"Closed at",f:r=>r.exit!=null?money(r.exit):"—"},
+    table([nameCell,{h:"Why it closed",l:1,f:r=>el("span",{class:"tag",text:why(r)})},{h:"Opened",f:r=>r.entry!=null?two(money(r.entry),tET(r.t0)):"—"},{h:"Closed",f:r=>r.exit!=null?two(money(r.exit),tET(r.t1)):tET(r.t1)},
     {h:"Gain",f:r=>el("span",{class:"pill "+cls(r.pnl),text:susd(r.pnl,2)})}],tr.slice(0,20),"No closed trades yet."));
   $("tracts").replaceChildren(...list.flatMap(b=>b.reps.flatMap(r=>(r.actions||[]).map(a=>el("li",{},el("b",{class:a.kind==="entry"?"up":a.kind==="error"?"down":"",text:(multi?b.name+", ":"")+a.kind+": "}),document.createTextNode(a.msg))))));
 }
@@ -1393,9 +1401,8 @@ function renderCoins(host,X){
   $("trscant").textContent=`${rows.length} of ${all.length} coins · checked ${agoTxt(X.as_of)}`;
   const cell=v=>el("span",{class:"kc",style:v==null?"":`background:color-mix(in srgb,${css(v>=50?"--up":"--down")} ${Math.round(Math.abs(v-50)*.7)}%,transparent)`,text:v==null?"—":String(Math.round(v))});
   const none="The ranking appears after the bot's first check.",coin=r=>r.sym.split("/")[0];
-  host.replaceChildren(phone()?cards(rows,r=>[`${r.rank}. ${coin(r)}`,`Score ${r.score==null?"—":r.score.toFixed(0)}`,"",r.note,`${r.price!=null?money(r.price):"—"}${r.day_pct!=null?", "+pct(r.day_pct,1)+" in 24 h":""}`],none):table([{h:"#",f:r=>String(r.rank)},{h:"Coin",l:1,f:r=>el("span",{class:"sym",text:coin(r)})},{h:"Score",f:r=>el("b",{text:r.score==null?"—":r.score.toFixed(0)})},
-    {h:"What it is doing",l:1,f:r=>r.note},{h:"To a new high",f:r=>r.to_high==null?"—":r.to_high>=0?"reached":pct(-r.to_high,1)},{h:"24 hours",f:r=>r.day_pct!=null?pct(r.day_pct,1):"—",cls:r=>r.day_pct!=null?cls(r.day_pct):""},
-    {h:"Price",f:r=>r.price!=null?money(r.price):"—"},...W.map(([k])=>({h:COIN_KPI[k]||k,f:r=>cell((r.parts||{})[k])}))],rows,none));
+  host.replaceChildren(phone()?cards(rows,r=>[`${r.rank}. ${coin(r)}`,`Score ${r.score==null?"—":r.score.toFixed(0)}`,"",r.note,`${r.price!=null?money(r.price):"—"}${r.day_pct!=null?", "+pct(r.day_pct,1)+" in 24 h":""}`],none):table([{h:"#",f:r=>String(r.rank)},{h:"Coin",l:1,f:r=>two(el("span",{class:"sym",text:coin(r)}),r.note,1)},{h:"Score",f:r=>el("b",{text:r.score==null?"—":r.score.toFixed(0)})},
+    {h:"Price, 24 hours",f:r=>r.price==null?"—":r.day_pct!=null?two(money(r.price),pct(r.day_pct,1),0,cls(r.day_pct)):money(r.price)},{h:"To a new high",f:r=>r.to_high==null?"—":r.to_high>=0?"reached":pct(-r.to_high,1)},...W.map(([k])=>({h:COIN_KPI[k]||k,f:r=>cell((r.parts||{})[k])}))],rows,none));
   $("trscann").textContent="Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${COIN_KPI[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+". The weights come from how well each KPI ranked the next week's returns in 2021–2024.";
 }
 /* ---- Strategies tab */
@@ -1445,11 +1452,11 @@ const withTexts=(T,f)=>T&&T.strategies?{...T,universe:T.universe||[],texts:f(T)}
 function renderPeriods(T,P,S){
   const sp=T.split,m=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
   $(P+"wfwin").textContent=`chosen on ${m(sp.is[0])} – ${m(sp.is[1])} · tested on ${m(sp.oos[0])} – ${m(sp.oos[1])}`;
-  const B=S[S.length-1],bench=B.split.oos.base.total_return,c=(v,b)=>el("td",{class:(v==null?"":cls(v))+(b?" win":""),text:v==null?"—":pct(v*100)});
-  $(P+"wf").replaceChildren(el("thead",{},el("tr",{},...["Rule","While choosing","Worst drop","Later months","Worst drop","Later trades"].map(h=>el("th",{text:h})))),
+  const B=S[S.length-1],bench=B.split.oos.base.total_return,c=(v,b,w)=>el("td",{class:(v==null?"":cls(v))+(b?" win":"")+(w?" wide":""),text:v==null?"—":pct(v*100)});
+  $(P+"wf").replaceChildren(el("thead",{},el("tr",{},...["Rule","While choosing","Worst drop","Later months","Worst drop","Later trades"].map((h,i)=>el("th",{class:[2,4,5].includes(i)?"wide":"",text:h})))),
     el("tbody",{},...S.map(s=>{const a=s.split.is.base,b=s.split.oos.base,i=T.strategies.indexOf(s),name=el("td",{},el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:${seriesColor(i,s.key)}`}),document.createTextNode(s.name));
       if(s.live)name.append(el("span",{class:"live",text:"LIVE"}));
-      return el("tr",{},name,c(a.total_return),c(a.max_drawdown),c(b.total_return,b.total_return>bench),c(b.max_drawdown),el("td",{text:b.trades?String(b.trades):"—"}));})));
+      return el("tr",{},name,c(a.total_return),c(a.max_drawdown,0,1),c(b.total_return,b.total_return>bench),c(b.max_drawdown,0,1),el("td",{class:"wide",text:b.trades?String(b.trades):"—"}));})));
   $(P+"wfnote").textContent=`Bold = did better than ${B.name} in the later months. ${T.texts.after}`;
 }
 function seg(id,items,on,set){$(id).replaceChildren(...items.map(([k,l])=>el("button",{"aria-pressed":String(k===on),text:l,onclick:()=>{set(k);update();}})));}
@@ -1458,6 +1465,11 @@ function renderTradeBadge(){
   document.title=(A.day_pl!=null?susd(A.day_pl,2)+" today · ":"")+"Market Pulse";b.className="pill num "+gcls(A.day_pl);b.textContent=A.day_pl!=null?susd(A.day_pl,Math.abs(A.day_pl)<100?2:0)+" today":"—";
 }
 const METHOD_INFO={
+  bbmr:"<b>Bollinger reversion</b> — buys after a close below the lower Bollinger band (20 bars, 2 deviations) with RSI(14) under 30, shorts after a close above the upper band with RSI over 70, never against the daily trend. Closes when the price is back at the middle band; stop 1.5 ATR away.",
+  gapgo:"<b>Gap and go</b> — when a stock opens at least 2% away from yesterday's close and its first 5-minute candle goes on in that direction on 1.5 times the usual opening volume, trades with the gap. Stop behind that candle, held until the end of the day.",
+  st:"<b>Supertrend flip</b> — buys when the Supertrend line (3 ATR) turns up with the price above VWAP, shorts when it turns down with the price below VWAP. Closes at the opposite turn; stop 3 ATR away.",
+  ema:"<b>EMA 9/21 cross</b> — buys when the 9-bar average crosses above the 21-bar average with the price above VWAP, shorts on the mirror image. Closes at the opposite cross; stop 1.5 ATR away.",
+  core:"<b>SPY trend, month turn and year end</b> — holds SPY while it closes above its 200-day average. Below that average it holds SPY only from the last trading day of a month to the 4th of the next, and in the last five sessions of the year.",
   v3:"<b>VWAP trend pullback</b> — SPY & stock above VWAP, EMA9 > EMA21, dip to EMA21/VWAP then a strong close; stop under the dip, 2R target, 60-min time stop.",
   orb:"<b>Opening-range breakout</b> — first 30 min set the range; buy the first close above it 10:00–12:00 on 1.2× volume; stop at range midpoint, 2R target, 120-min time stop.",
   mr:"<b>RSI(2) mean reversion</b> — in an uptrend (above EMA50 and yesterday's close) buy RSI(2) < 10; exit when price closes back above EMA5, 1.5-ATR stop/target, 45-min time stop.",
@@ -1518,7 +1530,8 @@ function renderBT(T,P){
     return el("tr",{},el("td",{class:"l",text:s.short||s.key.toUpperCase()}),...months.map(m=>{const v=by[m];if(v==null)return el("td",{style:"cursor:default",text:""});
       const a=Math.round(8+Math.min(1,Math.abs(v)/mx)*40);
       return el("td",{style:`cursor:default;background:color-mix(in srgb,var(${v>=0?"--up":"--down"}) ${a}%,transparent)`,title:`${s.short||s.key.toUpperCase()} ${m}: ${pct(v*100)}`,text:(v>=0?"+":"−")+Math.abs(v*100).toFixed(1)});}));});
-  $(P+"month").replaceChildren(el("thead",{},mth),el("tbody",{},...mrows));
+  if(months.length>13)$(P+"month").replaceChildren(...calendar(S.filter(s=>s.live).concat(S.filter(s=>isBench(s.key)))));
+  else $(P+"month").replaceChildren(el("thead",{},mth),el("tbody",{},...mrows));
   // method list (static, trusted descriptions)
   $(P+"mlist").replaceChildren(...S.map((s,i)=>{const li=el("li",{});li.append(el("span",{class:"k",style:`background:${seriesColor(i,s.key)}`}));
     const d=el("span",{});d.innerHTML=(X.info||METHOD_INFO)[s.key]||"";li.append(d);if(s.live)li.append(el("span",{class:"live",text:"LIVE"}));
@@ -1534,22 +1547,32 @@ function renderBT(T,P){
     `<b>Limits</b> — IEX volume is a fraction of the market; spreads and slippage vary by stock and time of day; no partial fills or market impact.`];
   $(P+"costlist").replaceChildren(...items.map(h=>{const li=el("li",{});li.innerHTML=h;return li;}));
 }
+function calendar(S){                                              // one row per year: the live rule first, then the yardstick
+  const shade=(v,mx)=>`cursor:default;background:color-mix(in srgb,var(${v>=0?"--up":"--down"}) ${Math.round(8+Math.min(1,Math.abs(v)/mx)*40)}%,transparent)`,txt=v=>v===0?"0":(v>=0?"+":"−")+Math.abs(v*100).toFixed(Math.abs(v)<.0995?1:0);
+  const mx=Math.min(.25,Math.max(...S.flatMap(s=>(s.monthly||[]).map(m=>Math.abs(m.r))),1e-9)),M=[...Array(12)].map((_,i)=>String(i+1).padStart(2,"0"));
+  return [el("thead",{},el("tr",{},el("th",{}),...M.map(m=>el("th",{text:new Date(`2024-${m}-15T12:00:00Z`).toLocaleDateString("en-US",{month:"short",timeZone:"UTC"})})),el("th",{text:"Year"}))),
+    ...S.map(s=>{const by=Object.fromEntries((s.monthly||[]).map(m=>[m.m,m.r])),years=[...new Set(Object.keys(by).map(k=>k.slice(0,4)))].sort();
+      return el("tbody",{},el("tr",{},el("td",{class:"l",colspan:"14",text:s.name.split(" · ").pop()})),...years.map(y=>{const all=M.map(m=>by[y+"-"+m]),tot=all.reduce((a,v)=>a*(1+(v||0)),1)-1;
+        return el("tr",{},el("td",{class:"l mut",text:y}),...all.map((v,i)=>v==null?el("td",{style:"cursor:default"}):el("td",{style:shade(v,mx),title:`${y}-${M[i]}: ${pct(v*100)}`,text:txt(v)})),el("td",{class:cls(tot),style:"cursor:default;font-weight:650",text:pct(tot*100,0)}));}));})];
+}
 function renderWalkForward(T,P){
   const sp=T.split||{}, S=T.strategies.filter(s=>s.split);
   if(!sp.is||!S.length){$(P+"wf").replaceChildren();$(P+"wfnote").textContent="";return;}
   if(T.texts&&T.texts.simple)return renderPeriods(T,P,S);
-  $(P+"wfwin").textContent=`chosen on ${sp.is[0]} → ${sp.is[1]} · tested on ${sp.oos[0]} → ${sp.oos[1]}`;
-  const head=el("tr",{},...["Method","In-sample: original","→ improved","Out-of-sample: original","→ improved","OOS trades","OOS profit factor"].map(h=>el("th",{text:h})));
+  const mon=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+  $(P+"wfwin").textContent=`tuned on ${mon(sp.is[0])} to ${mon(sp.is[1])}, checked on ${mon(sp.oos[0])} to ${mon(sp.oos[1])}`;
+  const head=el("tr",{},...(phone()?["Method","Tuning months","Later months"]:["Method","Tuning months: original","improved","Later months: original","improved","Later trades","Profit factor"]).map(h=>el("th",{text:h})));
   const cell=(v,bold)=>el("td",{class:(v==null?"":cls(v))+(bold?" win":""),text:v==null?"—":pct(v*100)});
   const rows=S.map((s,i)=>{const a=s.split.is,b=s.split.oos,col=seriesColor(T.strategies.indexOf(s),s.key);
     const name=el("td",{},el("span",{style:`display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:${col}`}),document.createTextNode(s.key==="spy"?"SPY buy & hold":s.name.split(" · ")[1].replace(" (improved)","")));
     if(s.live)name.append(el("span",{class:"live",text:"LIVE"}));
+    if(phone())return el("tr",{},name,cell((a.improved||a.base).total_return),cell((b.improved||b.base).total_return));
     if(!a.improved) return el("tr",{},name,cell(a.base.total_return),el("td",{text:""}),cell(b.base.total_return),el("td",{text:""}),el("td",{text:String(b.base.trades)}),el("td",{text:"—"}));
     return el("tr",{},name,cell(a.base.total_return),cell(a.improved.total_return,a.improved.total_return>a.base.total_return),
       cell(b.base.total_return),cell(b.improved.total_return,b.improved.total_return>b.base.total_return),
       el("td",{text:String(b.improved.trades)}),el("td",{text:b.improved.profit_factor==null?"—":b.improved.profit_factor.toFixed(2)}));});
   $(P+"wf").replaceChildren(el("thead",{},head),el("tbody",{},...rows));
-  $(P+"wfnote").textContent=`Each improvement was picked from a small, pre-declared set of variants using only the in-sample months (best Sharpe after costs, ≥${T.min_trades||30} trades), then run unchanged on the later out-of-sample months it never saw. Bold = improved beat the original rules. Same costs everywhere; each cell starts from $100K.`;
+  $(P+"wfnote").textContent=`Each improvement was chosen from a short list using only the tuning months, then run unchanged on the later months. Only the later months count as a fair test. Bold: the improved version beat the original. Profit factor: dollars won per dollar lost, in the later months. After costs, starting from $100K.`;
 }
 for(const v of ["market","trade","strat"])$("tab-"+v).onclick=()=>{st.v=v;update();scrollTo(0,0);};
 $("acct").onclick=()=>{st.v="trade";st.b="all";update();scrollTo(0,0);};
