@@ -1,15 +1,16 @@
 """Keeps every bot and the dashboard running around the clock from one GitHub Actions run.
 
 GitHub drops most cron events, so a run stays alive for --budget minutes and then dispatches its successor (queued
-behind it by the workflow's concurrency group); the cron entries only restart a broken chain. One loop, once a minute:
+behind it by the workflow's concurrency group), never in the minutes around the opening or closing bell; the cron
+entries only restart a broken chain. One loop, once a minute:
 
   always      crypto_trader.py (crypto never closes)
   stock bots  every BOT_EVERY s while the market is open, every 5 min in the 90 min before the open (the daily bot
               sends its orders for the open then), otherwise only trader.py every NIGHT_DATA s (it reports the account);
-              one full round at the start and one after the close
+              one full round at the start, one after the close and one when a new small-company list came in
   page        fetch_data.py every DATA_EVERY s (open) / 5 min (pre-open) / NIGHT_DATA s (closed), in the background so
               the bots never wait for it
-  once a day  picks.py, then backtest.py and small_caps.py in the background: at the start and before each open
+  once a day  picks.py, then small_caps.py and backtest.py in the background: at the start and before each open
 
 Each step is its own process: a failing step never stops the others. LIVE_LOOP=off runs one round and exits.
 """
@@ -70,6 +71,17 @@ def phase_of(c: dict, now) -> str:
     return "open" if c.get("is_open") else "pre" if ts(c["next_open"]) - now <= timedelta(minutes=PRE_OPEN_MIN) else "closed"
 
 
+def hand_over(c: dict | None, now, deadline) -> bool:
+    """At the deadline, or shortly before a bell the deadline would fall on: positions are closed right before the close."""
+    bells = [ts(c[k]) for k in ("next_open", "next_close")] if c else []
+    return (now + timedelta(seconds=BOT_EVERY) >= deadline
+            or any(b - timedelta(minutes=20) <= now < b and deadline <= b + timedelta(minutes=5) for b in bells))
+
+
+def list_age() -> float:
+    return os.path.getmtime("small_caps.json") if os.path.exists("small_caps.json") else 0.0
+
+
 def dispatch_next() -> None:
     repo, ref = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_REF_NAME") or "main"
     if not (repo and os.environ.get("GH_TOKEN")):
@@ -86,8 +98,8 @@ def daily_lists() -> None:
     run("picks.py")                                                # quick, and the bots trade its list: not in the background
 
     def slow():
+        run("small_caps.py", "--if-stale", timeout=900)            # first: two bots trade from it
         run("backtest.py", "--if-stale", timeout=900)
-        run("small_caps.py", "--if-stale", timeout=900)
     background("lists", slow)
 
 
@@ -120,6 +132,7 @@ def main(argv: list[str]) -> None:
         run("fetch_data.py")
         return
     prev = last_bots = last_page = None
+    listed = 0.0
     due = lambda last, every: last is None or (now - last).total_seconds() >= every - 5
     while True:
         now, c = now_utc(), clock()
@@ -128,19 +141,20 @@ def main(argv: list[str]) -> None:
             crypto()
             if prev == "closed" != phase:
                 daily_lists()                                        # the coming session's lists
-        turned = prev is None or (prev == "open" and phase == "closed")            # start, or the bell just rang
+        turned = prev is None or (prev == "open" and phase == "closed") or list_age() != listed    # start, closing bell, new list
+        listed = list_age()
         if turned or due(last_bots, BOTS[phase]):
             last_bots = now
             if phase == "closed" and not turned:
                 run("trader.py")
             else:
                 stock_bots()
-        ready = os.path.exists("small_caps.json") or not busy("lists")            # a fresh run has no test results yet
+        ready = os.path.exists("backtest.json") or not busy("lists")              # a fresh run has no test results yet
         if (turned or due(last_page, PAGE[phase])) and ready and not busy("page"):
             last_page = now
             background("page", lambda: run("fetch_data.py"))
         prev = phase
-        if now_utc() + timedelta(seconds=BOT_EVERY) >= deadline:
+        if hand_over(c, now_utc(), deadline):
             break
         sleep(max(1.0, BOT_EVERY - (now_utc() - now).total_seconds()))
     for t in _jobs.values():

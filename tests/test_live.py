@@ -1,5 +1,6 @@
 """live.py: one loop on a fake clock: bots, page and crypto keep their rhythm in every phase; hands over at its budget."""
 import os
+import tempfile
 from datetime import datetime, timedelta, timezone
 
 import helpers  # noqa: F401  (puts the repo on sys.path)
@@ -49,7 +50,7 @@ def test_session_rhythm_from_pre_open_to_the_closing_snapshot():
     calls, dispatched = _fake(open_at - timedelta(minutes=60), open_at, close_at)
     L.main(["--budget", "600"])
     at = lambda s, a, b: [t for t, x in calls if x == s and a <= t < b]
-    assert [s for _, s in calls[:4]] == ["crypto_trader.py", "picks.py", "backtest.py", "small_caps.py"]
+    assert [s for _, s in calls[:4]] == ["crypto_trader.py", "picks.py", "small_caps.py", "backtest.py"]
     pre = at("swing_trader.py", open_at - timedelta(minutes=60), open_at)
     assert 11 <= len(pre) <= 14                                           # every 5 minutes: orders for the open
     bots = at("options_trader.py", open_at, close_at)
@@ -77,7 +78,7 @@ def test_loop_off_runs_one_round():
         L.main([])
     finally:
         os.environ.pop("LIVE_LOOP")
-    assert [s for _, s in calls] == ["crypto_trader.py", "picks.py", "backtest.py", "small_caps.py", "trader.py", "small_swing.py", "trader.py",
+    assert [s for _, s in calls] == ["crypto_trader.py", "picks.py", "small_caps.py", "backtest.py", "trader.py", "small_swing.py", "trader.py",
                                      "swing_trader.py", "options_trader.py", "fetch_data.py"] and not dispatched
 
 
@@ -120,3 +121,45 @@ def test_a_missing_clock_answer_keeps_the_session_going_and_a_slow_page_is_not_s
         L.busy = keep
     assert _gap([t for t, s in calls if s == "options_trader.py"]) <= 90
     assert 10 <= sum(s == "fetch_data.py" for _, s in calls) <= 31
+
+
+def test_never_hands_over_around_a_bell():
+    open_at, close_at = _day()
+    m = lambda n: timedelta(minutes=n)
+    for bell in (open_at, close_at):
+        for spare, early in ((-10, True), (4, True), (15, False)):       # minutes from the bell to the deadline
+            calls, dispatched = _fake(bell - m(200), open_at, close_at)
+            L.main(["--budget", str(200 + spare)])
+            left = (bell - dispatched[0]).total_seconds() / 60
+            assert (17 <= left <= 20) if early else abs(left + spare) <= 2, (bell, spare, left)
+
+
+def test_bots_run_again_when_the_days_list_comes_in():
+    os.chdir(tempfile.mkdtemp())
+    open_at, close_at = _day()
+    calls, _ = _fake(open_at - timedelta(hours=5), open_at, close_at)
+    plain = L.run
+
+    def run(script, *args, **kw):
+        if script == "small_caps.py":                                     # written while the first round is running
+            with open("small_caps.json", "w") as f:
+                f.write("{}")
+        return plain(script, *args, **kw)
+    L.run = run
+    L.main(["--budget", "30"])
+    rounds = [t for t, x in calls if x == "small_swing.py"]
+    assert len(rounds) == 1                                               # the list was there before the first round
+    os.remove("small_caps.json")
+    calls, _ = _fake(open_at - timedelta(hours=5), open_at, close_at)
+    plain2, seen = L.run, []
+
+    def late(script, *args, **kw):
+        if script == "small_swing.py" and not seen:                       # the list arrives after the bots looked for it
+            seen.append(1)
+            with open("small_caps.json", "w") as f:
+                f.write("{}")
+        return plain2(script, *args, **kw)
+    L.run = late
+    L.main(["--budget", "30"])
+    rounds = [t for t, x in calls if x == "small_swing.py"]
+    assert len(rounds) == 2 and (rounds[1] - rounds[0]).total_seconds() <= 90, rounds
