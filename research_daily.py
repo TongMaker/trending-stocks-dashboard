@@ -525,5 +525,62 @@ def check():
         print(f"next {g} {s}: " + ", ".join(f"{P['syms'][j]} ${C[-1, j]:.0f}" for j in t if j >= 0))
 
 
+# ---------------------------------------------------------------- study "quotes": what the night rules would pay on the paper account
+# Paper fills "opg"/"cls" orders at the quote, not at the auction price. So: buy at the ask just before the close, sell at the bid right
+# after the open (and 30, 60, 300 seconds later), against the official prices the study used. Go live only if gross minus this is positive.
+def quotes():
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+    P = panel(load())
+    ny, days = ZoneInfo("America/New_York"), P["days"]
+    pace = [time.time()]
+
+    def q(sym, a, b, n, sort):
+        pace[0] = max(pace[0] + 0.5, time.time())                       # two requests a second: the live bots share the limit
+        time.sleep(max(0, pace[0] - time.time()))
+        f = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            j = A.call("GET", A.DATA + "/v2/stocks/quotes" + A._q(dict(symbols=sym, start=f(a), end=f(b), limit=n, feed="sip", sort=sort)), retries=6)
+        except Exception as e:
+            print("quotes", sym, str(e)[:90])
+            return []
+        return [(x["bp"], x["ap"]) for x in (j.get("quotes") or {}).get(sym) or [] if x["ap"] > x["bp"] > 0 and x["ap"] / x["bp"] < 1.2]
+
+    def one(job):
+        nm, i, j = job
+        sym, d0, d1 = P["syms"][j], date.fromordinal(int(days[i])), date.fromordinal(int(days[i + 1]))
+        c = datetime(d0.year, d0.month, d0.day, 16, 0, tzinfo=ny)
+        o = datetime(d1.year, d1.month, d1.day, 9, 30, tzinfo=ny)
+        end = q(sym, c - timedelta(seconds=60), c, 10, "desc")
+        out = {"nm": nm, "i": i, "gross": P["on"][i + 1, j], "sym": sym}
+        if end:
+            out["buy"] = np.median([a for _, a in end]) / P["C"][i, j] - 1
+            out["cs"] = np.median([a / b - 1 for b, a in end]) / 2
+        for k, sec in (("0s", 0), ("30s", 30), ("60s", 60), ("300s", 300)):
+            x = q(sym, o + timedelta(seconds=sec), o + timedelta(seconds=sec + 20), 10, "asc")
+            if x:
+                out[k] = 1 - np.median([b for b, _ in x]) / P["O"][i + 1, j]
+                out["s" + k] = np.median([a / b - 1 for b, a in x]) / 2
+        return out
+
+    jobs, T = [], len(days)
+    for nm, g, s, sign, n in (("new high tug20", "new", "tug20", 1, 14), ("active low day20", "active", "day20", -1, 6)):
+        top = picks(sign * P["sig"][s], P["group"][g])
+        rows = [i for i in range(T - 2 - n, T - 1) if date.fromordinal(int(days[i])) != date(2026, 11, 27)]     # half day
+        jobs += [(nm, i, j) for i in rows for j in top[i - 1] if j >= 0]                 # ranked with yesterday's data, as the study does
+    with ThreadPoolExecutor(4) as ex:
+        res = list(ex.map(one, jobs))
+    for nm in ("new high tug20", "active low day20"):
+        r = [x for x in res if x["nm"] == nm]
+        m = lambda k: (np.nanmean([x[k] for x in r if k in x]) * 1e4, np.nanmedian([x[k] for x in r if k in x]) * 1e4)
+        print(f"QUOTES {nm}: {len(r)} picks | gross night {m('gross')[0]:+.1f} bps | buy at the ask vs official close: mean {m('buy')[0]:+.1f}, median {m('buy')[1]:+.1f} (half-spread {m('cs')[1]:.1f})")
+        for k in ("0s", "30s", "60s", "300s"):
+            print(f"  sell at the bid {k:>4s} after the open vs official open: mean {m(k)[0]:+.1f}, median {m(k)[1]:+.1f} (half-spread mean {m('s' + k)[0]:.1f}, median {m('s' + k)[1]:.1f})")
+        by = {}
+        for x in r:
+            by.setdefault(x["sym"], []).append(x.get("buy", np.nan) + x.get("0s", np.nan))
+        print("  cost by name: " + ", ".join(f"{k} {np.nanmean(v)*1e4:+.0f} ({len(v)})" for k, v in sorted(by.items(), key=lambda kv: -np.nanmean(kv[1]))))
+
+
 if __name__ == "__main__":
-    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check}[sys.argv[1]]()
+    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes}[sys.argv[1]]()
