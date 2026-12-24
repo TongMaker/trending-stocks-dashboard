@@ -699,9 +699,9 @@ def rolling():
             return np.linalg.solve(A_.T @ A_ + 0.02 * len(b) * np.eye(A_.shape[1]), A_.T @ b)
         return HistGradientBoostingRegressor(max_iter=60, learning_rate=0.05, max_depth=3, min_samples_leaf=200, random_state=0).fit(A_, b)
 
-    def scores(months, how, pace=1, mix=0.0):
+    def scores(months, how, pace=1, mix=0.0, phase=None):
         S, hist = X @ unit(np.ones(len(R_KEYS))), {}
-        fits, last = [e for k, e in enumerate(ends) if k % pace == pace - 1], len(days)
+        fits, last = [e for k, e in enumerate(ends) if (k % pace == pace - 1 if phase is None else k == 11 or k > 11 and k % pace == phase)], len(days)
         for e, nxt in zip(fits, fits[1:] + [last]):      # used from the evening of the training day until the next training
             w = train(e, months, how)
             if w is None:
@@ -716,6 +716,8 @@ def rolling():
     variants = [("LIVE weights (fixed)", None, {}), ("MAIN 13 months, monthly", (13, "ic"), {}), ("equal weights (no training)", "eq", {}),
                 ("13 months, ridge", (13, "ridge"), {}), ("13 months, boosted trees", (13, "trees"), {}), ("6 months", (6, "ic"), {}), ("25 months", (25, "ic"), {}),
                 ("all data so far", (0, "ic"), {}), ("13 months, quarterly", (13, "ic"), {"pace": 3}), ("13 months, half-way to live", (13, "ic"), {"mix": 0.5})]
+    # follow-up question: two years. Trained on 25 months and kept for 12 or 24 months; the start month must not matter, so several are shown
+    variants += [(f"25 months, kept {n}, start {k}", (25, "ic"), {"pace": n, "phase": k}) for n, ks in ((12, (2, 5, 8, 11)), (24, (2, 8, 14, 20))) for k in ks]
     yr = lambda r: " ".join(f"{q} {span(r, days, (q, 1, 1), (q, 12, 31))['total']*100:+.0f}" for q in range(2019, 2027))
     print(f"{C.shape[1]} stocks, {len(ends)} month ends, first training {dts[next(e for e in ends if train(e, 13, 'ic') is not None)]} | {time.time()-t0:.0f}s", flush=True)
     spy = P["bench"]["SPY"][1]
