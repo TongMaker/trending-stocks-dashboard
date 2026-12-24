@@ -154,7 +154,7 @@ def collect():
     stocks = build(allsyms, daily, intra, nm, limit=None)
     for st in stocks:
         st["lists"] = [k for k, v in lists.items() if st["sym"] in v]
-    payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    payload = {"code": (os.environ.get("GITHUB_SHA") or "")[:7], "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · {FEED.upper()} feed",
                "feed": FEED.upper(), "stocks": stocks, "lists": lists}
     if picks:
