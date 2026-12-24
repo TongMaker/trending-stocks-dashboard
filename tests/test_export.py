@@ -26,7 +26,7 @@ def test_committed_histories_match_the_page():
     html = open(os.path.join(ROOT, "templates", "dashboard.html")).read()
     for name, bench in (("small", "spy"), ("crypto", "btc")):
         T = json.load(open(os.path.join(ROOT, "data", f"bt_{name}.json")))
-        assert T["strategies"][-1]["key"] == bench and sum(s["live"] for s in T["strategies"]) <= 1
+        assert T["strategies"][-1]["key"] == bench and sum(s["live"] for s in T["strategies"]) == 1
         block = html[html.index(f"const {name.upper()}_TXT"):]
         info = block[block.index("info:{"):block.index("items:[")]
         for i, s in enumerate(T["strategies"]):

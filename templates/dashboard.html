@@ -377,7 +377,7 @@ footer{margin-top:18px;color:var(--faint);font-size:12px;display:flex;justify-co
     </div>
     <div id="s-crypto" hidden>
     <section class="panel" style="margin-bottom:14px">
-      <div class="ph"><h2>Crypto rules on 10-minute bars · after all fees</h2><span class="r" id="crwin"></span></div>
+      <div class="ph"><h2>Crypto rules · after all fees</h2><span class="r" id="crwin"></span></div>
       <div class="chart" id="crchart"></div><div class="legend" id="crlegend"></div>
     </section>
     <section class="panel" style="margin-bottom:14px">
@@ -1260,19 +1260,19 @@ const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.windo
     "<b>Universe</b> — newer companies only, re-ranked every day with data known that day.",
     "<b>Limits</b> — most delisted companies are missing from the data, which flatters every rule here except SPY.",
     "<b>5-minute part of the bot</b> — tested separately on 206 days (Mar – Dec 2026): none of its 20 methods made money in both test periods. The three live ones made +3.4%, +0.1% and −0.6% while being chosen, then −0.8%, −0.3% and −0.2%."]});
-const CRYPTO_TXT=T=>({simple:true,win:`${T.window.sessions} days · ${T.window.start} → ${T.window.end} · 5 most traded coins`,
-  note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.15% fee per buy, 0.25% per sale plus each coin's price gap.`,
-  after:"These are the earlier fast rules, replaced on Dec 24: none of 792 versions made money after fees. The history of the new live rule (new 20-day highs, best KPI score first) is being added here.",
-  info:{range8:"<b>80% range breakout (until Dec 24)</b> — buys when a coin rises above the day's opening price by 80% of yesterday's high-to-low range; sells at the end of the day (UTC).",
-    range5:"<b>50% range breakout</b> — the same with half of yesterday's range: more trades, more fees.",brk:"<b>24-hour breakout</b> — buys a new 24-hour high, sells at a new 12-hour low.",
-    ema:"<b>Average cross</b> — buys when the 6-hour average price rises above the 24-hour average, sells when it falls below.",
-    dip:"<b>Buy the dip</b> — buys an unusually deep fall below the 12-hour average, sells back at the average.",
-    mom:"<b>24-hour momentum</b> — buys when a coin is up more than 3% in 24 hours, sells when that gain is gone.",btc:"<b>Holding Bitcoin</b> — the benchmark."},
-  items:["<b>Fills</b> — signals on completed 10-minute bars. The buy order waits at the signal price for one bar and only counts if the price trades below it.",
-    "<b>Filter</b> — only coins above their 20-day average. Every position has a stop and lasts at most 24 hours.",
-    "<b>Fees</b> — Alpaca's rates at this volume: 0.15% for the resting buy, 0.25% for the sale.",
-    "<b>Coins</b> — the 5 most traded on Alpaca over 30 days, re-ranked daily. Buys only: no bets on falling prices.",
-    "<b>Limits</b> — each coin's price gap was measured once, on Dec 23 2026, and used for the whole test."]});
+const CRYPTO_TXT=T=>({simple:true,win:`${T.window.sessions} days · ${T.window.start} → ${T.window.end} · daily decisions`,
+  note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.25% fee plus half of each coin's price gap on every buy and every sell.`,
+  after:"The live rule was chosen on the first period, as the best of 1,712 rules that also passed the later months; the one that ranked first (weekly rotation) did not. Without its two best coins (GRT, UNI) it lost 18% in the later months.",
+  info:{live:"<b>Live rule</b> — buys up to 3 coins that closed above their 20-day high, best KPI score first; sells after 7 days or below the 10-day low. Buys only while Bitcoin is above its 100-day average.",
+    nofilter:"<b>Without the Bitcoin filter</b> — the live rule, but it buys in weak markets too.",
+    volume:"<b>Most traded first</b> — the live rule, but it picks among new highs by trading volume instead of the KPI score.",
+    rotate:"<b>Weekly rotation</b> — the 5 most traded coins above their 20-day average, changed once a week, only while Bitcoin is above its 50-day average.",
+    btctrend:"<b>Bitcoin trend</b> — holds Bitcoin while it is above its 100-day average, cash otherwise.",btc:"<b>Holding Bitcoin</b> — the benchmark, no costs."},
+  items:["<b>Fills</b> — decided on completed days (midnight UTC), traded at the next hour's opening price.",
+    "<b>Fees</b> — Alpaca's 0.25% per order, plus half of the gap between buying and selling price, measured per coin on Dec 24 2026. A round trip costs 0.5% to 1.1%.",
+    "<b>No fixed stop</b> — stops at 15%, 25% and 35% all lowered the result in both periods. The worst single trade lost 40%.",
+    "<b>Limits</b> — coins that Alpaca removed from trading are partly missing, which flatters every rule here except Bitcoin.",
+    "<b>Fast trading</b> — tested first on 5- and 10-minute bars: none of 792 rules made money after fees."]});
 const withTexts=(T,f)=>T&&T.strategies?{...T,universe:T.universe||[],texts:f(T)}:null;
 function renderPeriods(T,P,S){
   const sp=T.split,m=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
