@@ -218,6 +218,7 @@ def stocks(now, equity):
     out["small"] = entry(days, live_line(fills["small"], close, days, scale), r, r0, cap, months_of("small"), 21, costs("small", 30))
     cap = equity * SW.ALLOC * len(SW.KEYS)
     ind = W.add_daily_indicators(W.daily_bars(A.bars(["SPY"], "1Day", "2016-01-01T00:00:00Z", adjustment="all")["SPY"]))
+    W.mark_plain(ind, A.bars(["SPY"], "1Day", "2016-01-01T00:00:00Z")["SPY"])
     SW.apply_calendar(ind, SW.calendar(date(2016, 1, 1), now.date() + timedelta(days=40)))
     r, r0 = (daily_test(ind, spy, days, spy_held, cap, c) for c in (0.0003, 0.0))
     out["daily"] = entry(days, live_line(fills["daily"], close, days, scale), r, r0, cap, core_months(ind), 21, costs("daily", 3))

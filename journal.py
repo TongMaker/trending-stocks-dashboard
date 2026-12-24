@@ -30,7 +30,7 @@ from strategy import ET
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "live")
 SPACE = "Tongmaker/trending-stocks-dashboard"
-FIRST = date(2026, 12, 21)                                          # nothing was traded before
+FIRST = date(2026, 12, 22)                                          # nothing was traded before
 BOTS = {"mp": "trending_5min", "sc": "small_5min", "ss": "small", "sw": "daily", "op": "options", "cr": "crypto"}
 FIELDS = {
     "orders": ("id", "bot", "symbol", "side", "type", "tif", "qty", "limit", "stop", "submitted", "filled", "ended", "status", "filled_qty", "price", "parent", "replaces", "tag"),

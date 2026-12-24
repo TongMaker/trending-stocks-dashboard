@@ -21,7 +21,7 @@ import multiprocessing as mp
 import statistics as stt
 import time
 from bisect import bisect_left
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import numpy as np
 

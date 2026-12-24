@@ -212,3 +212,56 @@ def test_unknown_market_trend_blocks_new_positions():
     spec = next(iter(T.SPECS.values()))
     assert T.allowed(spec, {"trend": True})[0]
     assert not T.allowed(spec, {"trend": False})[0] and not T.allowed(spec, {"trend": None})[0] and not T.allowed(spec, {})[0]
+
+
+def _fill(sym_legs, tag, qty, net, t):
+    return {"client_order_id": tag, "order_class": "mleg", "filled_qty": str(qty), "filled_avg_price": str(net), "filled_at": t, "symbol": "", "side": "buy", "status": "filled",
+            "legs": [{"symbol": s, "side": sd, "ratio_qty": "1"} for s, sd in sym_legs]}
+
+
+def test_a_partly_filled_closing_order_leaves_the_rest_managed():
+    T = _load("options_trader", OPT_STRATEGY="")
+    legs = [("SPY270108P00700000", "sell"), ("SPY270108P00680000", "buy")]
+    back = [(s, "buy" if sd == "sell" else "sell") for s, sd in legs]
+    pos = [{"symbol": legs[0][0], "qty": "-2"}, {"symbol": legs[1][0], "qty": "2"}]
+    orders = [_fill(legs, "op-bps_20d_7.trend-1", 3, -1.5, "2026-12-28T15:00:00Z"), _fill(back, "opx-expiry_day-bps_20d_7.trend-2", 1, 0.5, "2026-12-30T20:40:00Z")]
+    cur, trips = T.structures(orders, pos)
+    assert cur["qty"] == 2 and [(t["qty"], round(t["pnl"], 2)) for t in trips] == [(1, 100.0)]
+    cur, trips = T.structures(orders + [_fill(back, "opx-expiry_day-bps_20d_7.trend-3", 2, 0.4, "2026-12-30T20:55:00Z")], [])
+    assert cur is None and round(sum(t["pnl"] for t in trips), 2) == 320.0
+
+
+def test_expiry_day_on_a_half_day_is_closed_before_the_early_bell():
+    os.chdir(tempfile.mkdtemp())
+    raw = {"SPY": intraday_rows("SPY", 60, seed=8)}
+    b = Broker(raw5=raw)
+    d0 = date.fromisoformat(max(r["t"][:10] for r in raw["SPY"]))
+    T = _load("options_trader", OPT_STRATEGY="csp_atm_30", OPT_ALLOC="0.75")
+    clock = {"is_open": True, "next_close": None}
+    with patched(b):
+        b.now = datetime(d0.year, d0.month, d0.day, 10, 30, tzinfo=S.ET).astimezone(timezone.utc)
+        _chain(b, d0, b.price("SPY"), 30)
+        _tick(T, b, "options_bot.json")
+        sym = next(s for s in b.pos if s.startswith("SPY2"))
+        exp = T.parse(sym)["exp"]
+        close = datetime(exp.year, exp.month, exp.day, 13, 0, tzinfo=S.ET)
+        real = T.A.trade
+        T.A.trade = lambda m, p, *a, **k: {**clock, "next_close": close.isoformat()} if p == "/v2/clock" else real(m, p, *a, **k)
+        try:
+            b.now = (close - timedelta(minutes=45)).astimezone(timezone.utc)
+            assert not [a for a in _tick(T, b, "options_bot.json")["actions"] if a["kind"] == "exit"]
+            b.now = (close - timedelta(minutes=29)).astimezone(timezone.utc)
+            assert [a["reason"] for a in _tick(T, b, "options_bot.json")["actions"] if a["kind"] == "exit"] == ["expiry day"]
+        finally:
+            T.A.trade = real
+    for k in ("OPT_STRATEGY", "OPT_ALLOC"):
+        os.environ.pop(k, None)
+
+
+def test_collateral_counts_the_wider_side_of_a_four_leg_book():
+    T = _load("options_trader", OPT_STRATEGY="")
+    legs = [("SPY270108P00700000", "sell"), ("SPY270108P00690000", "buy"), ("SPY270108C00760000", "sell"), ("SPY270108C00780000", "buy")]
+    pos = [{"symbol": s, "qty": "-2" if sd == "sell" else "2"} for s, sd in legs]
+    assert T.committed([_fill(legs, "op-ic_16d_30-1", 2, -3.0, "2026-12-28T15:00:00Z")], pos) == {"ic_16d_30": 4000.0}
+    put = {"client_order_id": "op-csp_atm_30-1", "filled_qty": "1", "filled_avg_price": "9", "filled_at": "2026-12-28T15:00:00Z", "symbol": "SPY270108P00700000", "side": "sell", "status": "filled"}
+    assert T.committed([put], [{"symbol": put["symbol"], "qty": "-1"}]) == {"csp_atm_30": 70000.0}

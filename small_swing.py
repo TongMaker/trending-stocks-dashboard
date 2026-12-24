@@ -17,7 +17,7 @@ from datetime import time as dtime, timedelta
 import alpaca_api as A
 import strategy as S
 import trader as T            # shared helpers only: now_utc, ts, f, cancel_for
-from common import LIVE, Actions, bot_enabled, read_json, write_json
+from common import LIVE, Actions, bot_enabled, read_json, spy_trend, write_json
 
 TAG, XTAG = "ss-", "ssx-"
 TOP, KEEP, STOP, BLOCK_DAYS = 10, 30, 0.15, 7
@@ -95,22 +95,26 @@ def main():
         is_open = bool(A.trade("GET", "/v2/clock").get("is_open"))
         after = (now - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        def mine():
-            return [o for o in A.all_orders(after) if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
-        orders = mine()
-        held, trips = orders_and_trips(orders)
-        positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
+        def state():
+            """Its own orders, open holdings and closed trades, and every position of the account."""
+            orders = [o for o in A.all_orders(after) if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
+            held, trips = orders_and_trips(orders)
+            positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
+            gone = [s for s, h in held.items() if s not in positions and now - T.ts(h["t0"]) > timedelta(days=1)
+                    and not any(o["symbol"] == s and o["status"] in LIVE for o in orders)]
+            if positions and len(gone) <= 2:             # bought out, renamed or sold by hand: the place is free again (more at once = a bad answer)
+                out["gone"] = {s: held.pop(s) for s in gone}
+            for s, h in held.items():                    # Alpaca's own numbers: they follow splits, fills do not
+                if s in positions:
+                    h["qty"], h["entry"] = T.f(positions[s]["qty"]), T.f(positions[s]["avg_entry_price"], h["entry"])
+            return orders, held, trips, positions
+        orders, held, trips, positions = state()
         sc = read_json("small_caps.json")                        # not there yet right after a start: hold, do nothing
         rows = [r["sym"] for r in sc.get("rows") or []]
         fresh = sc.get("as_of_day") == et.date().isoformat() and len(rows) >= KEEP
         out["universe"] = rows[:TOP]
-        spy = A.bars(["SPY"], "1Day", (now - timedelta(days=330)).strftime("%Y-%m-%dT%H:%M:%SZ")).get("SPY") or []
-        c = [b["c"] for b in spy if S.datetime.fromisoformat(b["t"].replace("Z", "+00:00")).astimezone(S.ET).date() < et.date()]
-        trend = c[-1] > sum(c[-200:]) / 200 if len(c) >= 200 else None        # None = unknown: keep, do not buy
-        out["trend"] = {"on": trend, "spy": c[-1] if c else None, "ma200": round(sum(c[-200:]) / 200, 2) if len(c) >= 200 else None}
-        for s, h in held.items():                            # Alpaca's own numbers: they follow splits, fills do not
-            if s in positions:
-                h["qty"], h["entry"] = T.f(positions[s]["qty"]), T.f(positions[s]["avg_entry_price"], h["entry"])
+        out["trend"] = spy_trend(now)
+        trend = out["trend"]["on"]                           # None = unknown: keep, do not buy
         if is_open:
             is_stop = lambda o: o["client_order_id"].startswith(f"{XTAG}stop-")
             busy = {o["symbol"] for o in orders if o["status"] in LIVE and not is_stop(o)}
@@ -160,9 +164,7 @@ def main():
                     if qty > 0:
                         send("buy", s, qty, f"rank_{rows.index(s) + 1}")
             if acts:
-                orders = mine()
-                held, trips = orders_and_trips(orders)
-                positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
+                orders, held, trips, positions = state()
         out["positions"] = [{"sym": s, "managed": True, "method": "swing", "side": "long", "qty": h["qty"], "entry": h["entry"],
                              "price": T.f(positions.get(s, {}).get("current_price")), "t0": h["t0"], "stop": round(h["entry"] * (1 - STOP), 2),
                              "upl": T.f(positions.get(s, {}).get("unrealized_pl"))} for s, h in held.items()]

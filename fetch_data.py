@@ -14,8 +14,9 @@ from zoneinfo import ZoneInfo
 
 import alpaca_api as A
 import fundamentals
+import journal
 import small_swing
-from common import TRAINED, read_json, write_json
+from common import TRAINED, read_json, ts, write_json
 from render import render_html
 
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
@@ -179,20 +180,40 @@ def collect():
     return payload
 
 
+def recorded(*bots):
+    """[[time, $], ...]: total gain after every close, from the permanent record (data/live)."""
+    by = {}
+    for r in journal.load("days"):
+        if r["bot"] in bots and r["gain"]:
+            by.setdefault(r["day"], []).append((r["page"], float(r["gain"])))
+    return [[max(t for t, _ in v), round(sum(g for _, g in v), 2)] for _, v in sorted(by.items())]
+
+
 def gain_curves(p):
-    """Gain over time of each stock bot for the Trading tab. Left out when the report no longer holds all of its trades."""
+    """Gain over time of every bot for the Trading tab: rebuilt from price bars while the report still holds all of its trades and they are
+    recent, from the permanent record (one point a day) after that. The last point is always live."""
     now, out = datetime.now(timezone.utc).replace(microsecond=0), {}
-    W = p.get("swing_bot") or {}
+    W, O = p.get("swing_bot") or {}, p.get("options_bot") or {}
     long = lambda rows: [{"side": "long", "managed": True, **r} for r in rows or []]
-    books = {"small": [p.get("small_swing") or {}, p.get("small_intraday") or {}], "intraday": [p.get("bot") or {}],
-             "daily": [{"positions": long(W.get("holdings")), "trades": long(W.get("trades")), "stats": W.get("stats")}]}
-    for key, bs in books.items():
+    books = {"small": (("small", "small_5min"), [p.get("small_swing") or {}, p.get("small_intraday") or {}]), "intraday": (("trending_5min",), [p.get("bot") or {}]),
+             "daily": (("daily",), [{"positions": long(W.get("holdings")), "trades": long(W.get("trades")), "stats": W.get("stats")}])}
+    for key, (names, bs) in books.items():
         try:
-            if any((b.get("stats") or {}).get("trades", 0) > len(b.get("trades") or []) for b in bs):
-                continue
-            out[key] = small_swing.gain_curve(bs, now)
+            trades, held = [t for b in bs for t in b.get("trades") or []], [x for b in bs for x in b.get("positions") or [] if x.get("managed") and x.get("t0")]
+            whole = all((b.get("stats") or {}).get("trades", 0) <= len(b.get("trades") or []) for b in bs)
+            first = min((ts(x["t0"]) for x in trades + held), default=now)
+            if whole and now - first < timedelta(days=45):
+                out[key] = small_swing.gain_curve(bs, now)
+            else:
+                closed = sum((b.get("stats") or {}).get("net_pnl") or 0 for b in bs)
+                out[key] = recorded(*names) + [[now.isoformat(), round(closed + sum(x.get("upl") or 0 for x in held), 2)]]
         except Exception as e:                       # a chart must never stop the page update
             print(f"gain curve {key} failed:", str(e)[:200])
+    try:                                             # options have no price bars worth rebuilding from
+        up = sum((b.get("position") or {}).get("upl") or 0 for b in O.get("books") or [])
+        out["options"] = recorded("options") + [[now.isoformat(), round(((O.get("stats") or {}).get("net_pnl") or 0) + up, 2)]] if O.get("books") else []
+    except Exception as e:
+        print("gain curve options failed:", str(e)[:200])
     if (p.get("crypto_bot") or {}).get("curve"):
         out["crypto"] = p["crypto_bot"].pop("curve")
     return out

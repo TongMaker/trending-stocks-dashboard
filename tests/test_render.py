@@ -30,18 +30,27 @@ def test_every_element_the_script_uses_exists():
     assert html.count("<section") == html.count("</section>") and html.count("<div") == html.count("</div>")
 
 
-def test_gain_curves_cover_each_stock_bot_and_skip_incomplete_reports():
+def test_gain_curves_cover_every_bot_and_use_the_record_when_a_report_is_too_short():
+    from datetime import datetime, timedelta, timezone
     import fetch_data as FD
     import small_swing as SW
-    seen, old = [], SW.gain_curve
+    seen, old, load = [], SW.gain_curve, FD.journal.load
     SW.gain_curve = lambda books, now: seen.append(books) or [["t", 1.0]]
+    day = lambda d, bot, gain: {"day": f"2026-12-{d}", "page": f"2026-12-{d}T21:10:00Z", "bot": bot, "gain": gain}
+    FD.journal.load = lambda name: [day(22, "trending_5min", "4.5"), day(23, "trending_5min", "-1"), day(22, "account", ""), day(23, "options", "100"), day(23, "small", "7"), day(23, "small_5min", "-2")]
+    now = datetime.now(timezone.utc)
+    t = lambda days: (now - timedelta(days=days)).isoformat()
     try:
-        out = FD.gain_curves({"bot": {"trades": [{}], "stats": {"trades": 90}}, "small_swing": {"trades": []},
-                              "swing_bot": {"holdings": [{"sym": "SPY", "qty": 1}], "trades": []}})
+        p = {"bot": {"trades": [{"t0": t(1)}], "stats": {"trades": 90, "net_pnl": -3.0}, "positions": [{"managed": True, "t0": t(0), "upl": 1.0}]}, "small_swing": {"trades": []},
+             "swing_bot": {"holdings": [{"sym": "SPY", "qty": 1, "t0": t(2)}], "trades": []}, "options_bot": {"stats": {"net_pnl": 10.0}, "books": [{"position": {"upl": 95.5}}, {}]}}
+        out = FD.gain_curves(p)
+        assert set(out) == {"small", "daily", "intraday", "options"} and [s[0]["positions"] for s in seen[1:]] == [[{"side": "long", "managed": True, "sym": "SPY", "qty": 1, "t0": p["swing_bot"]["holdings"][0]["t0"]}]]
+        assert [y for _, y in out["intraday"]] == [4.5, -1.0, -2.0]     # its report holds 1 of 90 trades: one point a day, then the live value
+        assert [y for _, y in out["options"]] == [100.0, 105.5]
+        p["small_swing"]["positions"] = [{"managed": True, "t0": t(60), "upl": 3.0}]                 # older than price bars are worth
+        assert [y for _, y in FD.gain_curves(p)["small"]] == [5.0, 3.0]
     finally:
-        SW.gain_curve = old
-    assert set(out) == {"small", "daily"}                       # the intraday report holds 1 of 90 trades
-    assert seen[1][0]["positions"] == [{"side": "long", "managed": True, "sym": "SPY", "qty": 1}]
+        SW.gain_curve, FD.journal.load = old, load
 
 
 def test_every_method_the_page_can_list_is_described():

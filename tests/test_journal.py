@@ -4,7 +4,7 @@ import io
 import json
 import os
 import tempfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import helpers  # noqa: F401  (puts the repo on sys.path)
 import alpaca_api as A
@@ -117,7 +117,7 @@ def test_days_come_from_the_page_after_the_close_and_are_caught_up():
     with broker([], pages=pages):
         out = run()
         d = {(r["day"], r["bot"]): r for r in J.load("days")}
-        assert "no page after the close of 2026-12-21" in out and sorted({k[0] for k in d}) == ["2026-12-22", "2026-12-23", "2026-12-24"]
+        assert "no page after the close" not in out and sorted({k[0] for k in d}) == ["2026-12-22", "2026-12-23", "2026-12-24"]
         assert d["2026-12-23", "small"]["page"] == "2026-12-23T21:30:00Z" and d["2026-12-23", "small"]["gain"] == "8"        # the last one before 18:30 ET: 3 closed + 5 open
         assert d["2026-12-24", "daily"]["gain"] == "204" and d["2026-12-24", "options"]["gain"] == "570" and d["2026-12-24", "account"]["equity"] == "100800"
         assert d["2026-12-24", "trending_5min"]["positions"] == "0"                     # another bot's stock is not counted twice

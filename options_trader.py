@@ -1,18 +1,16 @@
-"""Options bot on the Alpaca PAPER account: one SPY option structure at a time (options.SPECS) -> options_bot.json.
+"""Options bot on the Alpaca PAPER account: one SPY option structure per book (options.SPECS) -> options_bot.json.
 
-Default strategy: a cash-secured, at-the-money SPY put, about 30 days to expiry, held to expiry — the put-call-parity
-twin of the at-the-money covered call that ranked first by research_options.py (chosen by the worse of its in-sample
-Sharpe under the uncalibrated and the quote-calibrated pricing model). Selling the put instead of holding shares and
-selling a call keeps SPY shares free for the turn-of-the-month bot.
+Default book: weekly SPY bull put spreads (short put at 20 delta), opened only while SPY is above its 200-day average, with at
+most a quarter of the account as collateral. A book that is no longer configured is managed until its last position is gone.
 
 Each tick (live.py, ~60 s):
-  * manage: on expiry day from 15:30 ET, buy back anything still worth more than $0.05 (no assignment); managed
+  * manage: in the last half hour of expiry day, buy back anything still worth more than $0.05 (no assignment); managed
     specs also close at 50% of the credit, 21 days left or a loss of 2x the credit.
   * open (10:00–15:00 ET, when flat): expiry = listed date nearest the target days; strikes by delta from Alpaca's
     option snapshots (greeks); a limit order at the mid, re-priced toward the market every ~10 minutes (up to 4 times).
 Orders are tagged `op-<spec>-<ts>` (open) and `opx-<reason>-<spec>-<ts>` (close); stateless between runs.
-Env: OPT_STRATEGY (options.SPECS key, default csp_atm_30), OPT_ALLOC (share of account equity used as collateral /
-risk budget, default 0.75 — one SPY contract on a $100k account), BOT_ENABLED.
+Env: OPT_STRATEGY (comma-separated options.SPECS keys, each with its share of the account: "key:0.25"), OPT_ALLOC (multiplies
+those shares, default 1), BOT_ENABLED.
 """
 from __future__ import annotations
 
@@ -25,7 +23,7 @@ from datetime import date, datetime, time as dtime, timedelta
 import alpaca_api as A
 import options as O
 import strategy as S
-from common import LIVE, Actions, bot_enabled, f, now_utc, read_json, trade_stats, ts, write_json
+from common import LIVE, Actions, bot_enabled, f, now_utc, read_json, spy_trend, trade_stats, ts, write_json
 
 TAG, XTAG = "op-", "opx-"
 # Books (research_options.py --v2, Dec 22 2026): the best strategies by robust in-sample Sharpe (2018–2023) that need
@@ -95,8 +93,11 @@ def structures(orders, positions):
         elif cid.startswith(XTAG) and cur:
             if o.get("order_class") != "mleg":
                 net = net if o["side"] == "buy" else -net  # buying back = paying = positive
-            trips.append(_trip(cur, net, o["filled_at"], cid.split("-")[1]))
-            cur = None
+            q = min(qty, cur["qty"])                           # a closing order can fill in part: the rest stays open and managed
+            trips.append(_trip({**cur, "qty": q}, net, o["filled_at"], cid.split("-")[1]))
+            cur["qty"] -= q
+            if cur["qty"] <= 0:
+                cur = None
     if cur and not any(abs(held.get(s, 0)) > 0 for s, _, _ in cur["legs"]):
         if now_utc().astimezone(S.ET).date() >= cur["exp"]:
             trips.append(_trip(cur, 0.0, cur["exp"].isoformat() + "T21:00:00Z", "expired"))
@@ -192,11 +193,8 @@ def gate_today():
         return g
     g = {"day": today, "trend": None, "vix": None}
     try:
-        raw = A.bars([UNDER], "1Day", (now_utc() - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="split")
-        closes = [float(r["c"]) for r in raw.get(UNDER, []) if r["t"][:10] < today]
-        if len(closes) >= 200:
-            g["trend"] = closes[-1] > sum(closes[-200:]) / 200
-            g["spy"], g["sma200"] = closes[-1], sum(closes[-200:]) / 200
+        t = spy_trend(now_utc())
+        g["trend"], g["spy"], g["sma200"] = t["on"], t["spy"], t["ma200"]
         try:
             v = O.cboe_vix()
         except Exception:
@@ -242,8 +240,7 @@ def committed(orders, positions):
         legs = [(parse(s) or {}) | {"side": sd} for s, sd, _ in cur["legs"]]
         puts = sorted((l for l in legs if l.get("kind") == "put"), key=lambda l: l["k"])
         calls = sorted((l for l in legs if l.get("kind") == "call"), key=lambda l: l["k"])
-        width = max([puts[1]["k"] - puts[0]["k"]] if len(puts) == 2 else [] +
-                    ([calls[1]["k"] - calls[0]["k"]] if len(calls) == 2 else []) or [0.0])
+        width = max((side[1]["k"] - side[0]["k"] for side in (puts, calls) if len(side) == 2), default=0.0)
         fam = k.split("+")[0]
         if width:
             total[fam] = total.get(fam, 0.0) + width * 100 * cur["qty"]
@@ -293,7 +290,7 @@ def run_book(spec, alloc, ctx, can_open=True):
         val = structure_value(cur["legs"], snaps)
         credit = -cur["open"]
         why = None
-        if today >= cur["exp"] and t_et >= dtime(15, 30):
+        if today >= cur["exp"] and (t_et >= dtime(15, 30) or ctx["closes"] and ctx["closes"] - now <= timedelta(minutes=30)):      # half days too
             if val is None or abs(val) > 0.05:
                 why = "expiry day"
         elif spec.manage and val is not None and credit > 0:
@@ -387,7 +384,7 @@ def main():
         et = now.astimezone(S.ET)
         clock = A.trade("GET", "/v2/clock")
         ctx = {"now": now, "today": et.date(), "t_et": et.time(), "is_open": bool(clock.get("is_open")),
-               "orders": my_orders(), "positions": A.trade("GET", "/v2/positions") or [], "enabled": enabled,
+               "closes": ts(clock.get("next_close")) if clock.get("is_open") else None, "orders": my_orders(), "positions": A.trade("GET", "/v2/positions") or [], "enabled": enabled,
                "spot": A.latest_trade(UNDER), "used": set(),
                "gate": gate_today() if any(SPECS[k].extra.get("filter") for k in KEYS) else {}}
         ctx["equity"] = f(A.trade("GET", "/v2/account")["equity"])

@@ -19,7 +19,6 @@ Writes data/trained.json (read by common.trained) and the test histories data/bt
 from __future__ import annotations
 
 import json
-import math
 import os
 import sys
 import time

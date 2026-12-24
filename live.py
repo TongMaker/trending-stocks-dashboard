@@ -162,8 +162,9 @@ def main(argv: list[str]) -> None:
             crypto()
             if prev == "closed" != phase:
                 daily_lists()                                        # the coming session's lists
-        turned = prev is None or (prev == "open" and phase == "closed") or arrived() != seen       # start, closing bell, news
-        seen = arrived()
+        news = arrived()                                             # looked at once: a list coming in right now is not missed
+        turned = prev is None or (prev == "open" and phase == "closed") or news != seen       # start, closing bell, news
+        seen = news
         if turned or due(last_bots, BOTS[phase]):
             last_bots = now
             if phase == "closed" and not turned:

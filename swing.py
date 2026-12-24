@@ -35,6 +35,16 @@ def daily_bars(rows):
     return out
 
 
+def mark_plain(bars, rows):
+    """Is each day's close above the 200-day average, on plain prices (`rows`: bars without dividends added back)? The rule every live bot uses."""
+    plain = daily_bars(rows)
+    c, avg = [b["c"] for b in plain], sma([b["c"] for b in plain], 200)
+    above = {b["d"]: c[i] > avg[i] for i, b in enumerate(plain) if avg[i] is not None}
+    for b in bars:
+        b["above200"] = above.get(b["d"])
+    return bars
+
+
 def add_daily_indicators(bars):
     c = [b["c"] for b in bars]
     s5, s50, s100, s200, r2 = sma(c, 5), sma(c, 50), sma(c, 100), sma(c, 200), rsi(c, 2)
@@ -252,6 +262,8 @@ class TurnOfMonth(Swing):
 class Core(TurnOfMonth):
     """TOM plus the idle time: hold SPY while it closed above its 200-day average, always through the turn of the month
     (last session's open -> open of session 4), and always from the open of the year's fifth-last session.
+    The average is taken of plain closing prices, like the other bots' (b["above200"], mark_plain); with dividends added back it
+    disagrees on 1 day in 40 and did slightly worse in every period below (+7.6% / +10.0% / +12.0% a year against +8.0 / +10.1 / +12.4).
     SPY 1994-2026, 3 bps per switch, CAGR / Sharpe / max drawdown ("no Dec" = without the year-end days):
         1994-2009  TOM +2.8% 0.36 -24% | no Dec +7.2% 0.56 -35% | core +7.6%  0.59 -33% | SPY +7.5%  0.46 -55%
         2010-2019  TOM +0.7% 0.14 -16% | no Dec +9.5% 0.83 -21% | core +10.0% 0.86 -21% | SPY +13.5% 0.93 -19%
@@ -259,10 +271,12 @@ class Core(TurnOfMonth):
     key, name = "core", "CORE · SPY trend + turn of the month and year"
 
     def _want(self, b):
-        end = b.get("tdm_end")
+        end, above = b.get("tdm_end"), b.get("above200")
+        if above is None:
+            above = b["sma200"] is not None and b["c"] > b["sma200"]
         turn = end in (-2, -1) or b["tdm"] <= 2                        # the next session is a turn-of-month session
         year_end = end is not None and -6 <= end <= -2 and b["d"].month == 12      # ... or one of the year's last five
-        return turn or year_end or (b["sma200"] is not None and b["c"] > b["sma200"])
+        return turn or year_end or above
 
     def signal(self, b, spy):
         return ("long", 1.0) if self._want(b) else None

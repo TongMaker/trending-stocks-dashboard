@@ -132,6 +132,7 @@ def run_swing(live_key=None):
     import picks as P
     raw = A.bars(sorted(set(W.UNIVERSE) | set(P.UNIVERSE)), "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
     series = {s: W.add_daily_indicators(W.daily_bars(r)) for s, r in raw.items()}
+    W.mark_plain(series["SPY"], A.bars(["SPY"], "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"))["SPY"])
     W.add_ranks(series)
     P.annotate_ranks(series, "swing")
     full = (full[0], max(b["d"] for b in series["SPY"]))   # extend through the latest close

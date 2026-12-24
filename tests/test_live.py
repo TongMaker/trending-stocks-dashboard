@@ -177,3 +177,20 @@ def test_the_evening_record_reaches_the_page_without_a_restart():
     night = [t for t in PULLS if t >= close_at]
     assert len([t for t in PULLS if t < close_at]) == 1, "while the market is open only the start fetches it"
     assert len(night) >= 10 and _gap(night) <= L.NIGHT_DATA + 60 and all(any(p == t for p in pages) for t in night)
+
+
+def test_a_list_that_arrives_between_two_looks_is_not_missed():
+    os.chdir(tempfile.mkdtemp())
+    open_at, close_at = _day()
+    calls, _ = _fake(open_at - timedelta(hours=5), open_at, close_at)
+    looks, real = [], L.arrived
+
+    def look():
+        looks.append(1)
+        return (len(looks) > 1, False)                                    # comes in right after the first look
+    L.arrived = look
+    try:
+        L.main(["--budget", "12"])
+    finally:
+        L.arrived = real
+    assert len([x for _, x in calls if x == "small_swing.py"]) == 2 and len(looks) <= 13, (len(looks), calls)

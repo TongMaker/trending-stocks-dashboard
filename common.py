@@ -1,11 +1,15 @@
-"""Small helpers shared by every bot: clock, parsing, action log, trade statistics and report files."""
+"""Small helpers shared by every bot: clock, parsing, market filter, action log, trade statistics and report files."""
 from __future__ import annotations
 
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
+import alpaca_api as A
+
+ET = ZoneInfo("America/New_York")
 LIVE = ("new", "accepted", "pending_new", "partially_filled", "held", "accepted_for_bidding", "pending_cancel")   # order still working
 
 
@@ -28,6 +32,23 @@ def f(x, d=None):
 def bot_enabled() -> bool:
     """BOT_ENABLED=false pauses new entries everywhere; exits keep running."""
     return os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
+
+
+def spy_trend(now) -> dict:
+    """The one market filter of the daily, small-company and options bots: SPY's last finished close against the average of its last 200,
+    on plain prices as charts show them (no dividends added back). Read once a day; "on" is None while the history is missing."""
+    today = now.astimezone(ET).date()
+    t = read_json("spy_trend.json")
+    if t.get("day") == today.isoformat():
+        return t
+    rows = A.bars(["SPY"], "1Day", (now - timedelta(days=330)).strftime("%Y-%m-%dT%H:%M:%SZ")).get("SPY") or []
+    c = [float(r["c"]) for r in rows if ts(r["t"]).astimezone(ET).date() < today]
+    if len(c) < 200:
+        return {"day": today.isoformat(), "on": None, "spy": c[-1] if c else None, "ma200": None}
+    avg = sum(c[-200:]) / 200
+    t = {"day": today.isoformat(), "on": c[-1] > avg, "spy": c[-1], "ma200": round(avg, 2)}
+    write_json("spy_trend.json", t)
+    return t
 
 
 class Actions(list):

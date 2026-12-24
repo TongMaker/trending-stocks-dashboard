@@ -26,7 +26,7 @@ from datetime import date, time as dtime, timedelta
 import alpaca_api as A
 import strategy as S
 import swing as W
-from common import LIVE, Actions, bot_enabled, f, now_utc, trade_stats, ts, write_json
+from common import LIVE, Actions, bot_enabled, f, now_utc, spy_trend, trade_stats, ts, write_json
 
 TAG, XTAG = "sw-", "swx-"
 KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "core").lower().split(",") if k.strip() in W.SWING] or ["core"]
@@ -140,6 +140,8 @@ def main():
                 PK.annotate_ranks(series, MS["picks"].cfg["period"], [s for s in PK.UNIVERSE if s in series],
                                   dates=[decision_day])
             spy = series.get("SPY", [None])[-1]
+            if spy and spy["d"] == decision_day:
+                spy["above200"] = spy_trend(now)["on"]           # the same answer the small-company and options bots act on
             positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
             account = A.trade("GET", "/v2/account")
             room = f(account.get("regt_buying_power"), 1e12) * 0.97        # what may be held overnight (option collateral uses some)

@@ -414,6 +414,7 @@ def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
         assert "AD" not in b.pos                                           # not rebought within a week of a stop
         for r in raw["SPY"][-3:]:
             r["c"] = 100.0
+        os.remove("spy_trend.json")                                        # read once a day
         out = tick(cal[-1], rows, 11, 10)
         assert set(b.pos) == {"AC"} and len([a for a in out["actions"] if a["kind"] == "exit"]) >= 8
         # default: below the average it still trades, at half size, and does not dump what it holds
@@ -425,6 +426,70 @@ def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
         assert not [a for a in out["actions"] if a["kind"] == "exit"]
     os.environ.pop("SMALL_ALLOC", None)
     os.environ.pop("SMALL_WEAK", None)
+
+
+def test_small_swing_bot_frees_the_place_of_a_stock_that_left_the_account():
+    """A bought-out or renamed company disappears from the account without a sale: its place must not stay blocked."""
+    os.chdir(tempfile.mkdtemp())
+    cal = sessions(date(2025, 6, 2), date(2026, 12, 11))
+    names = [a + b for a in "ABCD" for b in "ABCDEFGHIJ"]
+    raw = {s: [{"t": f"{d}T05:00:00Z", "o": 50.0, "h": 50.0, "l": 50.0, "c": 50.0, "v": 1e6} for d in cal] for s in names}
+    raw["SPY"] = [{**r, "c": 500 + i} for i, r in enumerate(raw["AA"])]
+    T = _load("small_swing", SMALL_ALLOC="0.10")
+    b = Broker(raw1d=raw, cal=cal)
+
+    def tick(d, hh, mm=0, without=()):
+        with open("small_caps.json", "w") as fh:
+            json.dump({"as_of_day": d.isoformat(), "rows": [{"sym": s} for s in names if s not in without]}, fh)
+        b.now = datetime(d.year, d.month, d.day, hh, mm, tzinfo=S.ET).astimezone(timezone.utc)
+        T.T.now_utc = lambda: b.now
+        T.main()
+        for o in b.orders:
+            if o["status"] == "new" and o["type"] == "market":
+                b.fill(o, b.price(o["symbol"]))
+        return json.load(open("small_swing.json"))
+    with patched(b):
+        tick(cal[-3], 11)
+        tick(cal[-3], 11, 1)                                               # ten stocks with their stops
+        assert set(b.pos) == set(names[:10])
+        del b.pos["AC"]                                                    # the company is gone, and Alpaca cancels its stop
+        for o in b.orders:
+            if o["symbol"] == "AC" and o["type"] == "stop":
+                o["status"] = "canceled"
+        out = tick(cal[-2], 11, 5, ["AC"])
+        assert list(out["gone"]) == ["AC"] and "AC" not in {p["sym"] for p in out["positions"]}
+        assert len(b.pos) == 10 and names[10] in b.pos                     # the next one in the ranking takes its place
+        b.pos = {"XX": {"qty": 1, "avg": 50.0}}               # an answer that misses everything is not believed
+        n = len(b.orders)
+        for o in b.orders:
+            o["status"] = "canceled" if o["status"] == "new" else o["status"]
+        out = tick(cal[-1], 11, 0, ["AC"])
+        assert not out.get("gone") and not [o for o in b.orders[n:] if o["side"] == "buy"]
+    os.environ.pop("SMALL_ALLOC", None)
+
+
+def test_every_stock_bot_uses_the_same_spy_average():
+    os.chdir(tempfile.mkdtemp())
+    import common
+    import swing as W
+    cal = sessions(date(2025, 6, 2), date(2026, 12, 11))
+    raw = {"SPY": [{"t": f"{d}T05:00:00Z", "o": 500.0, "h": 500.0, "l": 500.0, "c": 500.0 + (i == len(cal) - 2), "v": 1e6} for i, d in enumerate(cal)]}
+    b = Broker(raw1d=raw, cal=cal)
+    now = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)
+    with patched(b):
+        t = common.spy_trend(now)
+        assert t["on"] is True and t["spy"] == 501.0 and t["ma200"] == round(500 + 1 / 200, 2)         # the running day does not count
+        raw["SPY"][-1]["c"] = 400.0
+        assert common.spy_trend(now) == t and common.spy_trend(now + timedelta(days=3))["on"] is False   # once a day
+        O = _load("options_trader", OPT_STRATEGY="")
+        O.O.cboe_vix = lambda: {}
+        O.now_utc = lambda: now + timedelta(days=3)
+        assert O.gate_today()["trend"] is False
+    core, bar = W.make("core"), {"tdm": 9, "tdm_end": -9, "d": date(2026, 9, 14), "c": 100.0, "sma200": 101.0}
+    assert not core._want(bar) and core._want({**bar, "above200": True}) and not core._want({**bar, "c": 102.0, "above200": False})
+    rows = [{"t": f"{d}T05:00:00Z", "o": 1, "h": 1, "l": 1, "c": 1 + (i % 2), "v": 1} for i, d in enumerate(cal[:202])]
+    marked = W.mark_plain([{"d": d} for d in cal[:203]], rows)
+    assert [x["above200"] for x in marked[197:]] == [None, None, True, False, True, None]
 
 
 def test_small_intraday_bot_skips_names_the_multi_day_bot_holds():
