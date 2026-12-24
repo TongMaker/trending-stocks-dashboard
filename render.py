@@ -1,13 +1,15 @@
-"""Render the dashboard: injects data into templates/dashboard.html and returns a self-contained index.html."""
-import json, pathlib
+"""Render the dashboard: injects data and the font into templates/dashboard.html and returns a self-contained index.html."""
+import base64, json, pathlib
 
 TEMPLATE = pathlib.Path(__file__).parent / "templates" / "dashboard.html"
+FONT = TEMPLATE.parent / "fonts" / "geist-latin.woff2"
 
 
 def render_html(payload: dict) -> str:
     # escape "</" so the JSON can never close the <script> tag
     data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    return TEMPLATE.read_text(encoding="utf-8").replace("__DATA__", data)
+    page = TEMPLATE.read_text(encoding="utf-8").replace("__FONT__", base64.b64encode(FONT.read_bytes()).decode())
+    return page.replace("__DATA__", data)
 
 
 if __name__ == "__main__":  # python render.py data.json out.html

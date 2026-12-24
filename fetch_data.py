@@ -80,7 +80,7 @@ def build(symbols, daily, intra, nm, limit=TOP, min_price=MIN_PRICE):
             "lo": min(r["l"] for r in yr), "hi": max(r["h"] for r in yr), "vol": int(rows[-1]["v"]),
             "asof": rows[-1]["t"],
             "daily": {"d": [r["t"][:10] for r in rows], "c": [round(r["c"], 4) for r in rows],
-                      "h": [round(r["h"], 4) for r in rows], "l": [round(r["l"], 4) for r in rows],
+                      "o": [round(r["o"], 4) for r in rows], "h": [round(r["h"], 4) for r in rows], "l": [round(r["l"], 4) for r in rows],
                       "v": [int(r["v"]) for r in rows]},
             "intra": intra.get(s) or {"t": [], "c": [], "v": []},
         })
