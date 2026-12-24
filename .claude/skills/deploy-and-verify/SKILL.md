@@ -25,16 +25,19 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
    `options bot: trading day|market closed | books: N`, `options backtest: 44 strategies, real replays N`,
    `fundamentals: key set | 31 symbols | …`, `uploaded N stocks`. `halted` = daily loss limit;
    `key MISSING` = repository secret `FINNHUB_API_KEY` not visible; errors: `--grep 'Error|Traceback'`.
-4. Space spot-check (HF MCP): `hf_fs stat …/data.json` (~970 KB), then `cat --offset N --max-bytes 1500`.
-   Rough layout: stocks (0–~400 KB) → lists/picks → fundamentals (~430 KB) → bot (~455 KB) → backtest
-   (intraday, picks, swing, options with real replays) → swing_bot → options_bot → small_caps →
-   small_swing → small_intraday (~868 KB) → crypto_bot (~878 KB) → bt_small → bt_crypto → curves (the end). Bot positions of the Trading tab come from `bot` (~450 KB);
+4. Space spot-check (HF MCP): `hf_fs stat …/data.json` (~1.42 MB), then `cat --offset N --max-bytes 1500`.
+   Rough layout in KB: stocks 0 → lists/picks → small_market 460 → fundamentals 830 → bot 858 → backtest 877
+   (intraday, picks, swing, options with real replays) → swing_bot 1,148 → options_bot → small_caps 1,150 →
+   small_swing 1,294 → small_intraday 1,296 → crypto_bot 1,302 → bt_small → bt_crypto → curves (the end). Bot positions of the Trading tab come from `bot`;
    `small_intraday.positions` is that bot's own view (labels others "other", bracket stops show as null).
    Never cat the whole file.
    To ship code mid-session, cancel the in-progress `update.yml` run (not a queued one) and dispatch a new one — the
    bots are stateless, so a restart is safe. A dispatched run in market hours stays up (loop) until the close or its 330-min budget, then dispatches the next:
    read it while it runs with `gh api repos/TongMaker/trending-stocks-dashboard/actions/runs/<id>/jobs` (logs come
    only when it ends) or just check the Space's `updated` time. `[live] …` lines summarise each step.
+   A run lasts 330 minutes. On a half day (close 13:00 ET) one run covers the whole session if it starts between 07:36 and 07:58 ET: it must
+   end more than 5 minutes after the close (`live.hand_over`), and the daily bot sends its orders from 08:00 ET. On a normal day (6.5 h) one
+   hand-over during the session cannot be avoided.
 5. Repository variables that change live behaviour without code: `BOT_ENABLED`, `BOT_STRATEGY`,
    `BOT_UNIVERSE`, `SWING_STRATEGY`, `INTRADAY_ALLOC`, `SWING_ALLOC`, `LIVE_LOOP` (off = one cycle per run),
    `OPT_STRATEGY`, `OPT_ALLOC` (options bot), `CRYPTO_ALLOC` (default 0.02; 0 = no new buys), `NIGHT_DATA` (s, default 600; needs adding to `update.yml` first), `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120), `LIVE_CHAIN` (off = no overnight chain; cron only).
@@ -44,6 +47,6 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
 Research and export runs share Alpaca's request limit with the live bots: one at a time, stock market closed. If the page's
 `updated` time stalls, look for HTTP 429 in the log.
 
-Timing notes: bumping `small_caps.VERSION` makes the next run rebuild the screen first, so bots and page pause ~7 minutes
-(positions keep their stops at Alpaca); change `RESEARCH` text without a bump. Run `tools/preview.py` alone, not beside the
+Timing notes: bumping `small_caps.VERSION` makes the next run rebuild the screen (~5 minutes, in the background): the two small-company
+bots have no list until it arrives, everything else keeps running (positions keep their stops at Alpaca); change `RESEARCH` text without a bump. Run `tools/preview.py` alone, not beside the
 tests, and check that it printed "wrote" before trusting a screenshot.
