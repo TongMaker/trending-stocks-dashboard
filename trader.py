@@ -9,6 +9,7 @@ Universe: the dashboard's trending stocks — the Day-trade picks list (picks.py
 same list the benchmark used), falling back to Alpaca's most-active screener.
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY,
      BOT_ENABLED   ("false" pauses new entries; exits still run),
+     INTRADAY_LIVE ("on" lets the two 5-minute bots open trades; paused since Dec 24 2026 at the user's request, exits still run),
      BOT_STRATEGY  comma-separated intraday methods (strategy.METHODS keys; default: the benchmark's top 5),
      INTRADAY_ALLOC share of account equity for the intraday bot (default 0.10), split evenly across the methods,
      BOT_UNIVERSE  "picks" (default) or "active".
@@ -47,6 +48,7 @@ ALLOC = float(os.environ.get("INTRADAY_ALLOC") or 0.10)
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
 UNIVERSE_N = 10
 FLATTEN_LAST = dtime(15, 55)               # nothing is carried into the closing auction
+LIVE_ENTRIES = (os.environ.get("INTRADAY_LIVE") or "off").strip().lower() == "on"      # paused: no tested edge; the share stays in cash
 MAX_GAP = 0.003                            # no entry when buying and selling prices are further apart (measured: research_daily.py timing)
 ACTIONS = act = Actions()
 
@@ -291,7 +293,7 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
             if not clock.get("is_open"):
                 reason = "market closed"
             elif not enabled:
-                reason = "bot disabled (BOT_ENABLED=false)"
+                reason = "paused"
             elif day_pl <= p.daily_loss_halt:
                 reason = f"daily loss limit hit ({day_pl*100:.1f}%)"
             elif not (p.entry_start <= b["end"].time() <= entry_end(Mk)):
@@ -433,7 +435,7 @@ def history(period, timeframe, **kw):
 
 def main():
     global FLATTEN_LAST
-    enabled = bot_enabled()
+    enabled = bot_enabled() and LIVE_ENTRIES
     names = [MS[k].name.split(" · ")[0] for k in KEYS]
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": " + ".join(names),
            "method": ",".join(KEYS), "settings": {k: MS[k].describe() for k in KEYS}, "alloc": ALLOC,

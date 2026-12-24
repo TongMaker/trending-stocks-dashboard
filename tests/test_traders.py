@@ -549,3 +549,13 @@ def test_half_day_positions_are_closed_before_the_early_close():
     T.manage_positions([{"symbol": "AAA"}], e, {5: {}}, at(12, 56))
     assert sold == [("AAA", "eod")]
     os.environ.pop("BOT_STRATEGY", None)
+
+
+def test_five_minute_bots_are_paused_unless_switched_on():
+    import subprocess
+    import sys
+    code = "import trader; print(trader.LIVE_ENTRIES)"
+    for value, want in ((None, "False"), ("", "False"), ("off", "False"), ("on", "True")):
+        env = {k: v for k, v in os.environ.items() if k != "INTRADAY_LIVE"} | ({} if value is None else {"INTRADAY_LIVE": value})
+        r = subprocess.run([sys.executable, "-c", code], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), env=env, capture_output=True, text=True)
+        assert r.stdout.strip() == want, (value, r.stdout, r.stderr[-300:])

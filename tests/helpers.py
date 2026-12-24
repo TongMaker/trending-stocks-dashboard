@@ -1,9 +1,11 @@
 """Offline fixtures: synthetic bars and an in-memory Alpaca paper broker. No network, no keys."""
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("INTRADAY_LIVE", "on")            # the tests drive the 5-minute bots; live they are paused
 import itertools
 import math
-import os
 import random
 import sys
 from datetime import date, datetime, timedelta, timezone

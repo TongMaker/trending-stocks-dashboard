@@ -6,7 +6,7 @@ Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, fed by o
 | bot | share (repository variable) | file |
 |---|---|---|
 | daily: SPY above its 200-day average + month turn + year end (`core`) | 70% (`SWING_ALLOC`; default = what the others leave) | swing_trader.py |
-| trending stocks, 5 intraday methods | 10% (`INTRADAY_ALLOC`, `BOT_STRATEGY`) | trader.py |
+| trending stocks, 5 intraday methods — **paused since Dec 24, like the small 5-minute bot** (`INTRADAY_LIVE=on` resumes both) | 10%, in cash (`INTRADAY_ALLOC`, `BOT_STRATEGY`) | trader.py |
 | small companies: held for days / 5-minute | 10% (`SMALL_ALLOC`) / 5% (`SMALL_INTRADAY_ALLOC`), `SMALL_MODE` | small_swing.py / trader.py |
 | options: weekly SPY put spread | 25% of equity as maximum collateral (`OPT_STRATEGY`) | options_trader.py |
 | crypto, around the clock | 2% (`CRYPTO_ALLOC`) | crypto_trader.py |

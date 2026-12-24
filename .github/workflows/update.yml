@@ -24,6 +24,7 @@ jobs:
       FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
       GH_TOKEN: ${{ github.token }}
       BOT_ENABLED: ${{ vars.BOT_ENABLED }}
+      INTRADAY_LIVE: ${{ vars.INTRADAY_LIVE }}         # "on" resumes the two 5-minute bots
       BOT_STRATEGY: ${{ vars.BOT_STRATEGY }}
       SWING_STRATEGY: ${{ vars.SWING_STRATEGY }}
       BOT_UNIVERSE: ${{ vars.BOT_UNIVERSE }}
