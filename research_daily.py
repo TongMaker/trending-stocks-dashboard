@@ -297,46 +297,17 @@ def score_of(P, weights):
     return np.where(ok, out / sum(weights.values()), -np.inf)
 
 
-def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equal", ban=None, drop=None, gate="SPY", log=None, start=IS0):
-    """Daily returns of the book: decided on row i-1, traded at the open of row i. `rank` = columns best first per row."""
+def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equal", ban=None, drop=None, gate="SPY", log=None, start=IS0, at="open"):
+    """Daily returns of the book: decided on row i-1, traded at the open (or `at` the close) of row i. `rank` = columns best first per row."""
     days, O, L, C = P["days"], P["O"], P["L"], P["C"]
     b = P["bench"][gate][1]
     up = b > roll(b[:, None], 200, 200)[:, 0]
     last_row = np.where(np.isfinite(C).any(0), len(C) - 1 - np.isfinite(C[::-1]).argmax(0), -1)
     cash, eq0, pos, blocked, out = 1.0, 1.0, {}, {}, np.zeros(len(days))
-    drop = set(drop or ())
-    for i in range(int(np.searchsorted(days, start)), len(days)):
-        order = [j for j in rank[i - 1] if j >= 0 and j not in drop]
-        where = {j: r for r, j in enumerate(order)}
-        for j in list(pos):
-            if not np.isfinite(O[i, j]):
-                if last_row[j] < i:                                  # gone: last close, 30% less if it had collapsed
-                    q, px, last = pos.pop(j)
-                    lc = C[last_row[j], j]
-                    v = lc * (0.7 if lc < 0.5 * px or lc < 1 else 1.0)
-                    cash += q * v * (1 - cost)
-                    if log is not None:
-                        log.append((i, j, q * (v - px)))
-                continue
-            if (weak <= 0 and not up[i - 1]) or where.get(j, 10**6) >= keep or (ban is not None and ban[i - 1, j]):
-                q, px, _ = pos.pop(j)
-                cash += q * O[i, j] * (1 - cost)
-                if log is not None:
-                    log.append((i, j, q * (O[i, j] - px)))
-        size = 1.0 if up[i - 1] else weak
-        if size > 0:
-            val = cash + sum(q * last for q, _, last in pos.values())
-            for j in order[:n]:
-                if len(pos) >= n:
-                    break
-                if j in pos or not np.isfinite(O[i, j]) or blocked.get(j, -99) > i or (ban is not None and ban[i - 1, j]):
-                    continue
-                k = 1.0 if sizing == "equal" else float(np.clip(0.035 / P["atr"][i - 1, j], 0.4, 1.6))
-                amt = min(cash / (1 + cost), val / n * size * k)
-                if amt <= 0.001 * val:
-                    break
-                pos[j] = (amt / O[i, j], O[i, j], O[i, j])
-                cash -= amt * (1 + cost)
+    drop, F = set(drop or ()), O if at == "open" else C
+
+    def session(i):                                      # stops during the day, then marks at the close
+        nonlocal cash
         for j in list(pos):
             if not np.isfinite(C[i, j]):
                 continue
@@ -350,6 +321,42 @@ def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equa
                     log.append((i, j, q * (x - px)))
             else:
                 pos[j] = (q, px, C[i, j])
+    for i in range(int(np.searchsorted(days, start)), len(days)):
+        if at == "close":
+            session(i)
+        order = [j for j in rank[i - 1] if j >= 0 and j not in drop]
+        where = {j: r for r, j in enumerate(order)}
+        for j in list(pos):
+            if not np.isfinite(F[i, j]):
+                if last_row[j] < i:                                  # gone: last close, 30% less if it had collapsed
+                    q, px, last = pos.pop(j)
+                    lc = C[last_row[j], j]
+                    v = lc * (0.7 if lc < 0.5 * px or lc < 1 else 1.0)
+                    cash += q * v * (1 - cost)
+                    if log is not None:
+                        log.append((i, j, q * (v - px)))
+                continue
+            if (weak <= 0 and not up[i - 1]) or where.get(j, 10**6) >= keep or (ban is not None and ban[i - 1, j]):
+                q, px, _ = pos.pop(j)
+                cash += q * F[i, j] * (1 - cost)
+                if log is not None:
+                    log.append((i, j, q * (F[i, j] - px)))
+        size = 1.0 if up[i - 1] else weak
+        if size > 0:
+            val = cash + sum(q * last for q, _, last in pos.values())
+            for j in order[:n]:
+                if len(pos) >= n:
+                    break
+                if j in pos or not np.isfinite(F[i, j]) or blocked.get(j, -99) > i or (ban is not None and ban[i - 1, j]):
+                    continue
+                k = 1.0 if sizing == "equal" else float(np.clip(0.035 / P["atr"][i - 1, j], 0.4, 1.6))
+                amt = min(cash / (1 + cost), val / n * size * k)
+                if amt <= 0.001 * val:
+                    break
+                pos[j] = (amt / F[i, j], F[i, j], F[i, j])
+                cash -= amt * (1 + cost)
+        if at == "open":
+            session(i)
         eq = cash + sum(q * last for q, _, last in pos.values())
         out[i], eq0 = eq / eq0 - 1, eq
     if log is not None:
@@ -582,5 +589,63 @@ def quotes():
         print("  cost by name: " + ", ".join(f"{k} {np.nanmean(v)*1e4:+.0f} ({len(v)})" for k, v in sorted(by.items(), key=lambda kv: -np.nanmean(kv[1]))))
 
 
+# ---------------------------------------------------------------- study "timing" (declared before the run)
+# At what time of day should the multi-day small-company bot trade? Same live rule and decisions (data to yesterday's close), filled at the
+# open or at the close of the next session, each with the measured half-spread of that time as its cost. Trade near the close if its net
+# Sharpe is higher in 2019-23 and in 2024-26; otherwise stay in the morning, at the first time whose spread is close to the day's normal.
+# The same table for the names the 5-minute bot trades shows what its entries really cost.
+def timing():
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+    t0 = time.time()
+    P = panel(load())
+    ny, days, syms = ZoneInfo("America/New_York"), P["days"], P["syms"]
+    live = picks(score_of(P, {k: w for k, w in SC.DEFAULT_WEIGHTS.items() if w}), P["hold"], 60)
+    IS = ((2019, 1, 2), (2023, 12, 31))
+    for at in ("open", "close"):
+        for cost in (0.0, 0.0005, 0.001, 0.002, 0.003, 0.005, 0.008):
+            log = []
+            r = book(P, live, at=at, cost=cost, log=log)
+            print(f"FILL at the {at:5s} cost {cost*1e4:3.0f} bps a side: 2019-23 {fmt(span(r, days, *IS))} | 2024-26 {fmt(span(r, days, *B1))} | {len(log)} trades", flush=True)
+    pct = lambda x: np.where(P["group"]["new"] & np.isfinite(x), x, -np.inf).argsort(1).argsort(1)
+    blend = pct(P["C"] * P["V"]) + pct(P["atr"]) + pct(P["sig"]["surge"]) + pct(np.abs(P["cc"]))
+    lists = {"multi-day bot, top 10": live[:, :10], "5-minute bot, day list": picks(blend.astype(float), P["group"]["new"], 10)}
+    clock = [(9, 30, 5), (9, 31, 0), (9, 35, 0), (9, 45, 0), (10, 0, 0), (10, 35, 0), (12, 0, 0), (14, 0, 0), (15, 30, 0), (15, 50, 0), (15, 58, 0)]
+    pace = [time.time()]
+
+    def one(job):
+        nm, i, k = job
+        names = [syms[j] for j in lists[nm][i - 1] if j >= 0]
+        d = date.fromordinal(int(days[i]))
+        a = datetime(d.year, d.month, d.day, *clock[k], tzinfo=ny).astimezone(timezone.utc)
+        pace[0] = max(pace[0] + 0.4, time.time())
+        time.sleep(max(0, pace[0] - time.time()))
+        z = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            j = A.call("GET", A.DATA + "/v2/stocks/quotes" + A._q(dict(symbols=",".join(names), start=z(a), end=z(a + timedelta(seconds=4)), limit=10000, feed="sip")), retries=6)
+        except Exception as e:
+            print("quotes", str(e)[:90])
+            return nm, k, {}
+        got = {s: [x["ap"] / x["bp"] - 1 for x in v if x["ap"] >= x["bp"] > 0] for s, v in (j.get("quotes") or {}).items()}
+        return nm, k, {s: float(np.median(v)) / 2 for s, v in got.items() if v}
+    T = len(days)
+    rows = [i for i in range(T - 13, T) if date.fromordinal(int(days[i])) != date(2026, 11, 27)]
+    with ThreadPoolExecutor(4) as ex:
+        res = list(ex.map(one, [(nm, i, k) for nm in lists for i in rows for k in range(len(clock))]))
+    for nm in lists:
+        print(f"SPREAD {nm} ({len(rows)} sessions), half the gap between bid and ask in bps:")
+        for k, c in enumerate(clock):
+            v = np.array([x for n, q, g in res if n == nm and q == k for x in g.values()]) * 1e4
+            if len(v):
+                print(f"  {c[0]:02d}:{c[1]:02d}:{c[2]:02d} ET  mean {v.mean():6.1f} | median {np.median(v):6.1f} | 80% below {np.percentile(v, 80):6.1f} | n {len(v)}")
+        by = {}
+        for n, q, g in res:
+            if n == nm and clock[q][0] in (10, 12, 14):
+                for s, x in g.items():
+                    by.setdefault(s, []).append(x)
+        print("  by name, 10:00-14:00: " + ", ".join(f"{s} {np.median(v)*1e4:.0f}" for s, v in sorted(by.items(), key=lambda kv: -np.median(kv[1]))))
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 if __name__ == "__main__":
-    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes}[sys.argv[1]]()
+    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes, "daily_timing": timing}[sys.argv[1]]()
