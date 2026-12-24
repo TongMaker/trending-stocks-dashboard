@@ -251,11 +251,11 @@ def equal_weight(series: dict, prep: dict, span: tuple, capital=100_000.0, costs
 
 def main():
     """Live lists for the dashboard and the bots -> picks.json (as of the latest completed session)."""
-    import json
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, time as dtime, timedelta, timezone
 
     import alpaca_api as A
     import swing as W
+    from common import write_json
     from strategy import ET
 
     now = datetime.now(timezone.utc)
@@ -263,7 +263,7 @@ def main():
     raw = A.bars(UNIVERSE + ["SPY"], "1Day", (now - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"),
                  adjustment="all")
     # today's daily bar is still forming until the close: use it only after 16:15 ET
-    keep = lambda d: d < et.date() or (d == et.date() and et.time() >= __import__("datetime").time(16, 15))
+    keep = lambda d: d < et.date() or (d == et.date() and et.time() >= dtime(16, 15))
     series = {s: W.add_daily_indicators([b for b in W.daily_bars(r) if keep(b["d"])]) for s, r in raw.items()}
     prep = prepare(series, UNIVERSE)
     asof = max(b["d"] for b in series["SPY"])
@@ -277,8 +277,7 @@ def main():
         out["periods"][p] = {"label": cfg["label"], "weights": cfg["weights"], "top": ranked}
         print(f"{p}: " + ", ".join(f"{r['sym']} {r['score']:+.2f}" for r in ranked[:10]))
     out["feature_label"] = FEATURE_LABEL
-    with open("picks.json", "w") as fh:
-        json.dump(out, fh, separators=(",", ":"))
+    write_json("picks.json", out)
 
 
 if __name__ == "__main__":

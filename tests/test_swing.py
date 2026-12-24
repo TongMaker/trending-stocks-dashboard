@@ -2,7 +2,7 @@
 from datetime import date
 
 import swing as W
-from helpers import S, daily_rows, sessions
+from helpers import daily_rows, sessions
 
 CAL = sessions(date(2025, 1, 2), date(2026, 12, 18))
 

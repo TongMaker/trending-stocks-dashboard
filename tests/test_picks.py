@@ -1,6 +1,6 @@
 """Top picks: no look-ahead, ranking, cost accounting, and the per-day symbol filters in both engines."""
 import copy
-from datetime import date, datetime
+from datetime import date
 
 import picks as P
 import swing as W

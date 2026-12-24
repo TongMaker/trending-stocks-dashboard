@@ -183,3 +183,32 @@ def test_committed_collateral_blocks_a_second_cash_secured_put():
 def test_default_book_is_the_spread_only():
     T = _load("options_trader", OPT_STRATEGY="", OPT_ALLOC="")
     assert T.KEYS == ["bps_20d_7+trend"] and T.WEIGHTS["bps_20d_7+trend"] == 0.25
+
+
+def test_one_opening_order_at_a_time_and_a_stale_one_is_replaced():
+    """An unfilled limit order must rest alone: a second one next to it could fill too and double the position."""
+    spot, start = 500.0, date(2026, 12, 22)
+    rows = intraday_rows("SPY", 1, start=start)
+    b = Broker(raw5={"SPY": rows}, cal=sessions(start, date(2027, 2, 28)))
+    _chain(b, start, spot)
+    b.price, b.opt_rest = (lambda s: b.pos.get(s, {}).get("avg", spot)), True
+    b.now = datetime(2026, 12, 22, 15, 30, tzinfo=timezone.utc)
+    with patched(b):
+        os.chdir(tempfile.mkdtemp())
+        T = _load("options_trader", OPT_STRATEGY="csp_atm_30")
+        for _ in range(9):                                               # nine one-minute ticks
+            _tick(T, b, "options_bot.json")
+            b.now += timedelta(minutes=1)
+        live = lambda: [o for o in b.orders if o["status"] == "new"]
+        assert len(b.orders) == 1 == len(live())
+        for _ in range(4):                                               # past ten minutes: cancelled, then one new order
+            _tick(T, b, "options_bot.json")
+            b.now += timedelta(minutes=1)
+        assert len(b.orders) == 2 and len(live()) == 1
+
+
+def test_unknown_market_trend_blocks_new_positions():
+    T = _load("options_trader", OPT_STRATEGY="")
+    spec = next(iter(T.SPECS.values()))
+    assert T.allowed(spec, {"trend": True})[0]
+    assert not T.allowed(spec, {"trend": False})[0] and not T.allowed(spec, {"trend": None})[0] and not T.allowed(spec, {})[0]

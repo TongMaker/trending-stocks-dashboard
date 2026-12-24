@@ -1,6 +1,6 @@
 """Indicators and the intraday engine: correctness, cost accounting, rule invariants, no look-ahead."""
 import copy
-from datetime import datetime, time as dtime, timedelta
+from datetime import datetime, time as dtime
 
 from helpers import S, intraday_rows
 
@@ -84,7 +84,8 @@ def test_shorts_and_stop_entries_reconcile_and_follow_rules():
             assert a.date() == b.date() or t["reason"] == "end of test", (name, t)
             # gross P&L sign matches the side
             mv = t["exit"] - t["entry"]
-            assert (t["gross"] - t["cost"] - t["pnl"]) < 1e-6, (name, t)
+            assert abs(t["gross"] - t["cost"] - t["pnl"]) < 1e-6, (name, t)
+            assert (mv if t["side"] == "long" else -mv) * t["gross"] > -1e-6, (name, t)
         sides = {t["side"] for t in tr}
         if name == "sip long-only":
             assert sides == {"long"}
@@ -99,7 +100,6 @@ def test_shorts_and_stop_entries_reconcile_and_follow_rules():
 
 
 def test_stop_entry_fills_at_trigger_or_worse():
-    from datetime import date as _d
     st = S.StocksInPlayORB()
     rows = intraday_rows("ZZZ", 30, seed=3, drift=0.0003)
     ser = {"ZZZ": S.add_indicators(S.to_bars(rows, 5))}

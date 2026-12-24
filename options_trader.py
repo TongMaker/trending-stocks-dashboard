@@ -16,17 +16,16 @@ risk budget, default 0.75 — one SPY contract on a $100k account), BOT_ENABLED.
 """
 from __future__ import annotations
 
-import json
-import math
 import os
 import re
 import time
 import traceback
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timedelta
 
 import alpaca_api as A
 import options as O
 import strategy as S
+from common import LIVE, Actions, bot_enabled, f, now_utc, read_json, trade_stats, ts, write_json
 
 TAG, XTAG = "op-", "opx-"
 # Books (research_options.py --v2, Dec 22 2026): the best strategies by robust in-sample Sharpe (2018–2023) that need
@@ -41,33 +40,11 @@ _parsed = [(x.split(":")[0], float(x.split(":")[1]) if ":" in x else None) for x
 _parsed = [(k, w) for k, w in _parsed if k in O.SPECS] or [("bps_20d_7+trend", 0.25)]
 KEYS = [k for k, _ in _parsed]
 SPECS = {k: O.SPECS[k] for k in KEYS}
-SPEC = SPECS[KEYS[0]]
-KEY = KEYS[0]
 ALLOC = float(os.environ.get("OPT_ALLOC") or 1.0)        # multiplies the book weights (share of account equity)
 WEIGHTS = {k: (w if w is not None else 1 / len(KEYS)) for k, w in _parsed}
 UNDER = "SPY"
-ACTIONS: list[dict] = []
+ACTIONS = act = Actions()
 OCC = re.compile(r"^([A-Z]{1,6})(\d{6})([CP])(\d{8})$")
-
-
-def now_utc():
-    return datetime.now(timezone.utc)
-
-
-def act(kind, msg, **kw):
-    print(f"[{kind}] {msg}")
-    ACTIONS.append({"t": now_utc().isoformat(timespec="seconds"), "kind": kind, "msg": msg, **kw})
-
-
-def f(x, d=None):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
-        return d
-
-
-def ts(s):
-    return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", s.replace("Z", "+00:00"))) if s else None
 
 
 def parse(sym):
@@ -90,8 +67,7 @@ def mid(snap):
 # ---------------------------------------------------------------- orders and history
 def my_orders(days=120):
     after = (now_utc() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    out = A.trade("GET", "/v2/orders", status="all", nested="true", limit=500, after=after, direction="desc") or []
-    return [o for o in out if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
+    return [o for o in A.all_orders(after, nested=True) if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
 
 
 def legs_of(o):
@@ -211,13 +187,9 @@ def gate_today():
     """(SPY above its 200-day average, VIX at or above its 1-year median) as of the previous close; cached per day."""
     path = "options_gate.json"
     today = now_utc().astimezone(S.ET).date().isoformat()
-    try:
-        with open(path) as fh:
-            g = json.load(fh)
-        if g.get("day") == today:
-            return g
-    except Exception:
-        pass
+    g = read_json(path)
+    if g.get("day") == today:
+        return g
     g = {"day": today, "trend": None, "vix": None}
     try:
         raw = A.bars([UNDER], "1Day", (now_utc() - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="split")
@@ -235,8 +207,9 @@ def gate_today():
             g["vix"], g["vix_now"], g["vix_median"] = vs[-1] >= med, vs[-1], med
     except Exception as e:
         g["error"] = str(e)[:120]
-    with open(path, "w") as fh:
-        json.dump(g, fh)
+    needs_vix = any(SPECS[k].extra.get("filter") in ("vix", "both") for k in KEYS)
+    if g["trend"] is not None and (g["vix"] is not None or not needs_vix):      # a failed download is tried again next tick
+        write_json(path, g)
     return g
 
 
@@ -244,10 +217,10 @@ def allowed(spec, gate):
     flt = spec.extra.get("filter")
     if not flt:
         return True, ""
-    if flt in ("trend", "both") and gate.get("trend") is False:
-        return False, "trend filter: SPY below its 200-day average"
-    if flt in ("vix", "both") and gate.get("vix") is False:
-        return False, "VIX filter: VIX below its 1-year median"
+    if flt in ("trend", "both") and not gate.get("trend"):
+        return False, "trend filter: " + ("SPY below its 200-day average" if gate.get("trend") is False else "SPY history unavailable")
+    if flt in ("vix", "both") and not gate.get("vix"):
+        return False, "VIX filter: " + ("VIX below its 1-year median" if gate.get("vix") is False else "VIX history unavailable")
     return True, ""
 
 
@@ -295,27 +268,24 @@ def book_orders(orders, key):
 
 
 # ---------------------------------------------------------------- the tick
-PENDING = ("new", "accepted", "pending_new", "partially_filled", "held")
-
 
 def run_book(spec, alloc, ctx, can_open=True):
     """Manage or open one strategy's structure. Returns its report for options_bot.json."""
     key, today, t_et, now = spec.key, ctx["today"], ctx["t_et"], ctx["now"]
     orders = book_orders(ctx["orders"], key)
     cur, trips = structures(orders, ctx["positions"])
-    pending = [o for o in orders if o.get("status") in PENDING]
+    pending = [o for o in orders if o.get("status") in LIVE]
     rep = {"key": key, "name": spec.name, "alloc": alloc, "dte": spec.dte, "managed": spec.manage,
            "filter": spec.extra.get("filter")}
     ok, why_not = allowed(spec, ctx["gate"])
     rep["filter_ok"], rep["filter_note"] = ok, why_not
     snaps = {}
-    if ctx["is_open"] and pending:                         # cancel stale limit orders (re-priced on the next tick)
+    if ctx["is_open"]:                                      # one order at a time: a stale one is cancelled now, replaced next tick
         for o in pending:
             age = now - ts(o.get("submitted_at") or o.get("created_at"))
-            if age > timedelta(minutes=10):
+            if age > timedelta(minutes=10) and o["status"] != "pending_cancel":
                 A.trade("DELETE", f"/v2/orders/{o['id']}")
                 act("cancel", f"{key}: cancelled unfilled order after {age.seconds//60} min", method=key)
-        pending = []
     if cur:
         for s_, _, _ in cur["legs"]:
             ctx["used"].add(s_)
@@ -404,15 +374,14 @@ def run_book(spec, alloc, ctx, can_open=True):
                             f"({'credit' if lim < 0 else 'debit'}; SPY {ctx['spot']:.2f})", method=key)
                 else:
                     act("info", f"{key}: no quotes for the {exp} chain yet", method=key)
-    rep["_trips"] = trips
     return rep
 
 
 def main():
-    enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
+    enabled = bot_enabled()
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": ",".join(KEYS),
            "name": " + ".join(SPECS[k].name.split(",")[0] for k in KEYS), "alloc": ALLOC, "underlying": UNDER,
-           "dte": SPEC.dte, "managed": SPEC.manage}
+           "dte": SPECS[KEYS[0]].dte, "managed": SPECS[KEYS[0]].manage}
     try:
         now = now_utc()
         et = now.astimezone(S.ET)
@@ -441,32 +410,22 @@ def main():
             cur, trips = structures(orders, ctx["positions"])
             if not cur:
                 b.pop("position", None)
-            b.pop("_trips", None)
             b["trades"] = trips[:30]
-            w = [t for t in trips if t["pnl"] > 0]
-            b["stats"] = {"trades": len(trips), "wins": len(w), "net_pnl": sum(t["pnl"] for t in trips),
-                          "win_rate": len(w) / len(trips) if trips else None}
+            b["stats"] = trade_stats(trips)
             b["pending"] = [{"t": o.get("submitted_at"), "limit": f(o.get("limit_price")), "status": o["status"]}
-                            for o in orders if o.get("status") in PENDING]
+                            for o in orders if o.get("status") in LIVE]
             trips_all += [{**t, "book": b["key"]} for t in trips]
         out["books"] = books
         out["gate"] = ctx["gate"]
         trips_all.sort(key=lambda t: t["t1"], reverse=True)
-        w = [t for t in trips_all if t["pnl"] > 0]
-        out["trades"] = trips_all[:40]
-        out["stats"] = {"trades": len(trips_all), "wins": len(w), "net_pnl": sum(t["pnl"] for t in trips_all),
-                        "win_rate": len(w) / len(trips_all) if trips_all else None}
-        first = next((b for b in books if b.get("position")), None)
-        if first:
-            out["position"] = first["position"]               # backwards compatible (first open book)
+        out["trades"], out["stats"] = trips_all[:40], trade_stats(trips_all)
         out["spot"] = ctx["spot"]
         out["status"] = "disabled" if not enabled else ("trading day" if ctx["is_open"] else "market closed")
     except Exception as e:
         traceback.print_exc()
         out["status"], out["error"] = "error", str(e)[:300]
     out["actions"] = ACTIONS
-    with open("options_bot.json", "w") as fh:
-        json.dump(out, fh, separators=(",", ":"), default=str)
+    write_json("options_bot.json", out)
     print("options bot:", out.get("status"), "| books:", len(KEYS), "| actions:", len(ACTIONS))
 
 

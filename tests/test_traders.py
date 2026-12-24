@@ -242,6 +242,16 @@ def test_day_breakdown_adds_up_to_the_account_change():
     bd = T.day_breakdown(50.0, trips, positions, {"AMZN": {}, "GOOGL": {}})
     assert bd["intraday_realized"] == 5.75 and bd["intraday_open"] == -1.03 and bd["options_open"] == 41.0
     assert bd["other_open"] == 3.0 and abs(sum(bd.values()) - 50.0) < 1e-6
+    here = os.getcwd()
+    os.chdir(tempfile.mkdtemp())
+    try:                                                   # trades the other bots closed today count for them, not as "rest"
+        T.write_json("swing_bot.json", {"trades": [{"t1": "2026-12-22T14:30:00Z", "pnl": 12.0}, {"t1": "2026-12-20T14:30:00Z", "pnl": 7.0}]})
+        T.write_json("options_bot.json", {"trades": [{"t1": "2026-12-22T15:00:00Z", "pnl": -4.0}]})
+        bd = T.day_breakdown(50.0, trips, positions, {"AMZN": {}, "GOOGL": {}})
+        assert bd["daily_realized"] == 12.0 and bd["options_realized"] == -4.0 and abs(sum(bd.values()) - 50.0) < 1e-6
+        assert not os.path.exists("swing_bot.json.tmp")
+    finally:
+        os.chdir(here)
     assert T.owner("SPY270122P00726000", {}) == "options" and T.owner("SPY", {}) == "other"
     # no small-bot report yet (first minute after a restart): the entry order's tag decides
     tagged = [{"symbol": "ZZA", "filled_qty": "0", "client_order_id": "sw-core-1"},

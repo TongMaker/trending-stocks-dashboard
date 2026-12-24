@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 import alpaca_api as A
 import strategy as S
+from common import write_json
 
 BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO", "NFLX"]
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
@@ -218,7 +219,6 @@ def run_options(live_keys=("bps_20d_7+trend",), real_top=8):
     import options as O
     import options_real as OR
     import research_options as RO
-    from datetime import date
     t0 = time.time()
     days, spy, vix = RO.load_data()
     O.ATM_MULT, O.SKEW_A = 0.95, 0.35
@@ -304,5 +304,4 @@ if __name__ == "__main__":
             bt["options"] = run_options(tuple(OT.KEYS))
         except Exception as e:
             print("options backtest failed:", e)
-    with open("backtest.json", "w") as fh:
-        json.dump(bt, fh, separators=(",", ":"))
+    write_json("backtest.json", bt)

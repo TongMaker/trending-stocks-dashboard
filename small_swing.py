@@ -9,7 +9,6 @@ Env: SMALL_ALLOC (share of equity, default 0.10), SMALL_WEAK (default 0.5; 0 = c
 """
 from __future__ import annotations
 
-import json
 import os
 import time
 import traceback
@@ -17,13 +16,13 @@ from datetime import time as dtime, timedelta
 
 import alpaca_api as A
 import strategy as S
-import trader as T            # shared helpers only: now_utc, ts, f
+import trader as T            # shared helpers only: now_utc, ts, f, cancel_for
+from common import LIVE, Actions, bot_enabled, read_json, write_json
 
 TAG, XTAG = "ss-", "ssx-"
 TOP, KEEP, STOP, BLOCK_DAYS = 10, 30, 0.15, 7
 ALLOC = float(os.environ.get("SMALL_ALLOC") or 0.10)
 WEAK = float(os.environ.get("SMALL_WEAK") or 0.5)      # position size while SPY is below its 200-day average (0 = cash)
-LIVE = ("new", "accepted", "pending_new", "partially_filled", "held", "accepted_for_bidding", "pending_cancel")
 
 
 def orders_and_trips(orders):
@@ -85,12 +84,8 @@ def gain_curve(books, now):
 
 
 def main():
-    acts = []
-
-    def act(kind, msg, **kw):
-        print(f"[small {kind}] {msg}")
-        acts.append({"t": T.now_utc().isoformat(timespec="seconds"), "kind": kind, "msg": msg, **kw})
-    enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
+    acts = act = Actions("small ")
+    enabled = bot_enabled()
     out = {"as_of": T.now_utc().isoformat(timespec="seconds"), "enabled": enabled, "mode": "multi-day", "alloc": ALLOC,
            "strategy": "Daily re-ranked top 10, held for days", "rules": {"top": TOP, "keep": KEEP, "stop": STOP, "weak": WEAK}}
     try:
@@ -104,14 +99,9 @@ def main():
         orders = mine()
         held, trips = orders_and_trips(orders)
         positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
-        rows, fresh = [], False
-        try:
-            with open("small_caps.json") as fh:
-                sc = json.load(fh)
-            rows = [r["sym"] for r in sc.get("rows") or []]
-            fresh = sc.get("as_of_day") == et.date().isoformat() and len(rows) >= KEEP
-        except Exception as e:
-            act("error", f"small_caps.json unreadable: {e}")
+        sc = read_json("small_caps.json")                        # not there yet right after a start: hold, do nothing
+        rows = [r["sym"] for r in sc.get("rows") or []]
+        fresh = sc.get("as_of_day") == et.date().isoformat() and len(rows) >= KEEP
         out["universe"] = rows[:TOP]
         spy = A.bars(["SPY"], "1Day", (now - timedelta(days=330)).strftime("%Y-%m-%dT%H:%M:%SZ")).get("SPY") or []
         c = [b["c"] for b in spy if S.datetime.fromisoformat(b["t"].replace("Z", "+00:00")).astimezone(S.ET).date() < et.date()]
@@ -182,8 +172,7 @@ def main():
         traceback.print_exc()
         out["status"], out["error"] = "error", str(e)[:300]
     out["actions"] = acts
-    with open("small_swing.json", "w") as fh:
-        json.dump(out, fh, separators=(",", ":"), default=str)
+    write_json("small_swing.json", out)
     print("small bot:", out["status"], "| actions:", len(acts))
 
 

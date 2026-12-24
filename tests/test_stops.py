@@ -1,5 +1,5 @@
 """Stop research: moving stops never use the bar they are checked on, and never loosen."""
-from datetime import date, timedelta
+from datetime import timedelta
 
 import research_smallswing as R
 import research_stops as X

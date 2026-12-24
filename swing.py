@@ -15,8 +15,7 @@ Optional `regime` filter for trend/pullback: longs only while SPY > 200-day aver
 """
 from __future__ import annotations
 
-import math
-from datetime import date, datetime
+from datetime import datetime
 
 from strategy import Costs, ET, rsi, sma
 
@@ -49,7 +48,7 @@ def add_daily_indicators(bars):
         b.update(i=i, sma5=s5[i], sma50=s50[i], sma100=s100[i], sma200=s200[i], rsi2=r2[i], atr=atr[i])
         for lb in (63, 126):
             b[f"mom{lb}"] = c[i] / c[i - lb] - 1 if i >= lb else None
-        prev, nxt = bars[i - 1]["d"] if i else None, bars[i + 1]["d"] if i + 1 < n else None
+        prev = bars[i - 1]["d"] if i else None
         b["wk_first"] = prev is None or b["d"].isocalendar()[:2] != prev.isocalendar()[:2]
         b["mo_first"] = prev is None or (b["d"].year, b["d"].month) != (prev.year, prev.month)
         for w in (10, 20, 55):  # prior w-day extremes (excluding today)

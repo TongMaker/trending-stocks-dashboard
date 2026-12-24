@@ -4,64 +4,37 @@ Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY (an Alpaca account's keys; paper k
 List  = Alpaca screener "most actives" by volume (penny stocks skipped).
 Data  = ~1 year of daily bars + last 5 sessions of 15-minute bars (free IEX feed).
 """
-import io, json, math, os, re, sys, time, urllib.parse, urllib.request
+import io
+import json
+import math
+import os
+import sys
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+
+import alpaca_api as A
+import fundamentals
+import small_swing
+from common import read_json, write_json
 from render import render_html
 
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 FEED = os.environ.get("ALPACA_FEED", "iex")  # "iex" is free; "sip" needs a paid plan
-HEADERS = {"APCA-API-KEY-ID": os.environ.get("ALPACA_API_KEY_ID", ""),
-           "APCA-API-SECRET-KEY": os.environ.get("ALPACA_API_SECRET_KEY", ""), "Accept": "application/json"}
-DATA = "https://data.alpaca.markets"
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
 ET = ZoneInfo("America/New_York")
 TOP = 10
 
 
-def http_json(url, retries=3):
-    err = None
-    for i in range(retries):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=25) as r:
-                return json.load(r)
-        except Exception as e:
-            err = e
-            time.sleep(2 * (i + 1))
-    raise err
-
-
-def most_active(n=50):
-    j = http_json(f"{DATA}/v1beta1/screener/stocks/most-actives?by=volume&top={n}")
-    return [m["symbol"] for m in j["most_actives"] if re.fullmatch(r"[A-Z]{1,5}", m["symbol"])]
-
-
-def bars(symbols, timeframe, start):
-    """Multi-symbol bars request (follows pagination) -> {symbol: [bars oldest->newest]}."""
-    out, token = {}, None
-    while True:
-        q = {"symbols": ",".join(symbols), "timeframe": timeframe, "start": start, "limit": 10000,
-             "adjustment": "split", "feed": FEED, "sort": "asc"}
-        if token:
-            q["page_token"] = token
-        j = http_json(f"{DATA}/v2/stocks/bars?" + urllib.parse.urlencode(q))
-        for sym, rows in (j.get("bars") or {}).items():
-            out.setdefault(sym, []).extend(rows)
-        token = j.get("next_page_token")
-        if not token:
-            return out
-
-
 def daily_bars(symbols):
     start = (datetime.now(timezone.utc) - timedelta(days=400)).strftime("%Y-%m-%d")
-    return bars(symbols, "1Day", start)
+    return A.bars(symbols, "1Day", start, feed=FEED)
 
 
 def intraday_bars(symbols, sessions=5):
     """15-minute regular-session bars for the last `sessions` trading days -> {sym: {t, c, v}}."""
     start = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = {}
-    for sym, rows in bars(symbols, "15Min", start).items():
+    for sym, rows in A.bars(symbols, "15Min", start, feed=FEED).items():
         pts = []
         for r in rows:
             dt = datetime.fromisoformat(r["t"].replace("Z", "+00:00")).astimezone(ET)
@@ -74,31 +47,21 @@ def intraday_bars(symbols, sessions=5):
     return out
 
 
-NAMES_CACHE = ".names_cache.json"   # live.py refreshes every 2 minutes: look each name up once per run
+NAMES_CACHE, FUND_CACHE = ".names_cache.json", ".fundamentals_cache.json"   # live.py publishes every 2 minutes
 
 
 def names(symbols):
     """Company names from the Alpaca trading API (paper endpoint works with any account's keys); best effort."""
-    try:
-        with open(NAMES_CACHE) as fh:
-            cache = json.load(fh)
-    except Exception:
-        cache = {}
-    out = {}
-    for s in symbols:
-        if s in cache:
-            out[s] = cache[s]
-            continue
+    cache = read_json(NAMES_CACHE)
+    new = [s for s in symbols if s not in cache]
+    for s in new:
         try:
-            out[s] = cache[s] = http_json(f"https://paper-api.alpaca.markets/v2/assets/{s}", retries=1).get("name", s)
-        except Exception:
-            out[s] = s
-    try:
-        with open(NAMES_CACHE, "w") as fh:
-            json.dump(cache, fh)
-    except OSError:
-        pass
-    return out
+            cache[s] = A.trade("GET", f"/v2/assets/{s}").get("name", s)
+        except Exception:                                # asked again next time
+            pass
+    if new:
+        write_json(NAMES_CACHE, cache)
+    return {s: cache.get(s, s) for s in symbols}
 
 
 def build(symbols, daily, intra, nm, limit=TOP, min_price=MIN_PRICE):
@@ -126,15 +89,18 @@ def build(symbols, daily, intra, nm, limit=TOP, min_price=MIN_PRICE):
     return stocks
 
 
-def previous_payload():
-    """The Space's current data.json (for daily caches such as fundamentals); {} if unavailable."""
-    try:
-        from huggingface_hub import hf_hub_download
-        with open(hf_hub_download(SPACE, "data.json", repo_type="space", token=os.environ.get("HF_TOKEN"))) as fh:
-            return json.load(fh)
-    except Exception as e:
-        print("no previous data.json:", e)
-        return {}
+def fundamentals_of(symbols):
+    """Fetched once a day per symbol. Kept in a file during a run; a new run starts from the page it published last."""
+    cache = read_json(FUND_CACHE)
+    if not cache:
+        try:
+            from huggingface_hub import hf_hub_download
+            cache = read_json(hf_hub_download(SPACE, "data.json", repo_type="space", token=os.environ.get("HF_TOKEN"))).get("fundamentals") or {}
+        except Exception as e:
+            print("no previous data.json:", e)
+    got = fundamentals.get(symbols, cache, today=datetime.now(ET).date().isoformat(), budget_s=120)
+    write_json(FUND_CACHE, {**cache, **got})
+    return got
 
 
 OPEN_NOTE = "A score of 1 means twice its usual first 5 minutes, 2 means four times. The 5-minute bot trades this list."
@@ -143,21 +109,18 @@ OPEN_NOTE = "A score of 1 means twice its usual first 5 minutes, 2 means four ti
 def small_market():
     """Small companies in the same shape as the trending page (stocks, lists, picks); None until the screen has run."""
     try:
-        with open("small_caps.json") as fh:
-            j = json.load(fh)
+        j = read_json("small_caps.json")
+        if not j:
+            return None
         M = j["market"]
-        try:                                             # from 09:36 ET: the list the 5-minute bot trades today
-            with open("small_opening.json") as fh:
-                o = json.load(fh)
-            if o["day"] == datetime.now(ET).date().isoformat():
-                top = o["rows"][:10]
-                lv = lambda x: round(math.log2(x), 2)
-                M["lists"]["day"], M["feature_label"]["open_rv"] = [s for s, _ in top], "opening volume vs. usual"
-                M["periods"]["day"] = {"label": "Day trade", "live": o["day"], "of": len(o["rows"]), "weights": {"open_rv": 1}, "note": OPEN_NOTE,
-                                       "top": [{"sym": s, "rank": i + 1, "score": lv(x), "parts": {"open_rv": lv(x)}} for i, (s, x) in enumerate(top)]}
-        except (OSError, ValueError, KeyError):
-            pass
-        if "live" not in M["periods"]["day"]:
+        o = read_json("small_opening.json")              # from 09:36 ET: the list the 5-minute bot trades today
+        if o.get("day") == datetime.now(ET).date().isoformat():
+            top = o["rows"][:10]
+            lv = lambda x: round(math.log2(x), 2)
+            M["lists"]["day"], M["feature_label"]["open_rv"] = [s for s, _ in top], "opening volume vs. usual"
+            M["periods"]["day"] = {"label": "Day trade", "live": o["day"], "of": len(o["rows"]), "weights": {"open_rv": 1}, "note": OPEN_NOTE,
+                                   "top": [{"sym": s, "rank": i + 1, "score": lv(x), "parts": {"open_rv": lv(x)}} for i, (s, x) in enumerate(top)]}
+        else:
             M["periods"]["day"]["note"] = "From 09:36 ET this becomes today's opening-volume list, which the 5-minute bot trades."
         syms = list(dict.fromkeys(s for v in M["lists"].values() for s in v))
         stocks = build(syms, daily_bars(syms), intraday_bars(syms), names(syms), limit=None, min_price=0)
@@ -170,15 +133,13 @@ def small_market():
 
 
 def collect():
-    syms = most_active()
+    syms = A.most_active()
     print("most active:", syms)
     daily = daily_bars(syms)
     # only fetch intraday + names for the symbols that make the cut
     active = [s["sym"] for s in build(syms, daily, {}, {})]
-    lists, extra, picks = {"active": active}, [], None
-    if os.path.exists("picks.json"):                      # written by picks.py earlier in the workflow
-        with open("picks.json") as fh:
-            picks = json.load(fh)
+    lists, extra, picks = {"active": active}, [], read_json("picks.json")
+    if picks:
         for period, v in picks["periods"].items():
             lists[period] = [r["sym"] for r in v["top"][:10]]
             extra += [s for s in lists[period] if s not in active and s not in extra]
@@ -201,33 +162,21 @@ def collect():
     sm = small_market()
     if sm:
         payload["small_market"] = sm
-    import fundamentals
-    prev = previous_payload()
-    payload["fundamentals"] = fundamentals.get(list(dict.fromkeys(s["sym"] for s in stocks + (sm or {"stocks": []})["stocks"])), prev.get("fundamentals"),
-                                               today=datetime.now(ET).date().isoformat(), budget_s=120)
+    payload["fundamentals"] = fundamentals_of(list(dict.fromkeys(s["sym"] for s in stocks + (sm or {"stocks": []})["stocks"])))
     payload["fundamentals_enabled"] = bool(os.environ.get("FINNHUB_API_KEY"))
     f = payload["fundamentals"]
     print(f"fundamentals: key {'set' if payload['fundamentals_enabled'] else 'MISSING'} | {len(f)} symbols | "
           f"with P/E {sum(1 for v in f.values() if v.get('pe') is not None)} | ETFs {sum(1 for v in f.values() if v.get('etf'))}")
-    for key, fname in (("bot", "bot.json"), ("backtest", "backtest.json"), ("swing_bot", "swing_bot.json"),
-                       ("options_bot", "options_bot.json"), ("small_caps", "small_caps.json"),
-                       ("small_swing", "small_swing.json"), ("small_intraday", "small_intraday.json"),
-                       ("crypto_bot", "crypto_bot.json")):  # written by trader.py / backtest.py
-        if os.path.exists(fname):
-            with open(fname) as fh:
-                payload[key] = json.load(fh)
-    for key in ("bt_small", "bt_crypto"):                 # one-off test histories (export_backtests.py), committed
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", key + ".json")
-        if os.path.exists(path):
-            with open(path) as fh:
-                payload[key] = json.load(fh)
+    here = os.path.dirname(os.path.abspath(__file__))
+    files = {k: k + ".json" for k in ("bot", "backtest", "swing_bot", "options_bot", "small_caps", "small_swing", "small_intraday", "crypto_bot")}
+    files |= {k: os.path.join(here, "data", k + ".json") for k in ("bt_small", "bt_crypto")}       # test histories (export_backtests.py), committed
+    payload |= {k: j for k, j in ((k, read_json(p)) for k, p in files.items()) if j}
     payload["curves"] = gain_curves(payload)
     return payload
 
 
 def gain_curves(p):
     """Gain over time of each stock bot for the Trading tab. Left out when the report no longer holds all of its trades."""
-    import small_swing
     now, out = datetime.now(timezone.utc).replace(microsecond=0), {}
     W = p.get("swing_bot") or {}
     long = lambda rows: [{"side": "long", "managed": True, **r} for r in rows or []]

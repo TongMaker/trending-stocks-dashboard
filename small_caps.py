@@ -32,6 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import alpaca_api as A
+from common import write_json
 
 NEW_YEARS = 3
 MIN_PRICE = 2.0
@@ -389,5 +390,4 @@ if __name__ == "__main__":
             res["research"] = RESEARCH
             print("reusing today's small caps from", p.get("as_of"))
     res = res or run()
-    with open("small_caps.json", "w") as fh:
-        json.dump(res, fh, separators=(",", ":"), default=str)
+    write_json("small_caps.json", res)

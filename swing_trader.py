@@ -16,47 +16,23 @@ Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED,
 """
 from __future__ import annotations
 
-import json
 import os
-import re
 import time
 import traceback
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import date, time as dtime, timedelta
 
 import alpaca_api as A
 import strategy as S
 import swing as W
+from common import Actions, bot_enabled, f, now_utc, trade_stats, ts, write_json
 
 TAG, XTAG = "sw-", "swx-"
 KEYS = [k.strip() for k in (os.environ.get("SWING_STRATEGY") or "core").lower().split(",") if k.strip() in W.SWING] or ["core"]
 MS = {k: W.make(k) for k in KEYS}
-KEY, M = KEYS[0], MS[KEYS[0]]          # backwards-compatible names
-ALLOC = float(os.environ.get("SWING_ALLOC") or 
+ALLOC = float(os.environ.get("SWING_ALLOC") or
               max(0.0, 0.95 - float(os.environ.get("INTRADAY_ALLOC") or 0.10) - float(os.environ.get("SMALL_ALLOC") or 0.10)
                   - float(os.environ.get("SMALL_INTRADAY_ALLOC") or 0.05)) / len(KEYS))
-ACTIONS: list[dict] = []
-
-
-def now_utc():
-    return datetime.now(timezone.utc)
-
-
-def ts(s):
-    if not s:
-        return None
-    return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", s.replace("Z", "+00:00")))
-
-
-def f(x, d=None):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
-        return d
-
-
-def act(kind, msg, **kw):
-    print(f"[{kind}] {msg}")
-    ACTIONS.append({"t": now_utc().isoformat(timespec="seconds"), "kind": kind, "msg": msg, **kw})
+ACTIONS = act = Actions()
 
 
 def tagged_orders(days=400):
@@ -112,16 +88,6 @@ def apply_calendar(bars, sessions):
             b["tdm"], b["tdm_end"] = k + 1, k - len(days)
 
 
-def stats(trips):
-    if not trips:
-        return {"trades": 0}
-    wins = [t for t in trips if t["pnl"] > 0]
-    gw, gl = sum(t["pnl"] for t in wins), -sum(t["pnl"] for t in trips if t["pnl"] <= 0)
-    return {"trades": len(trips), "wins": len(wins), "win_rate": len(wins) / len(trips), "net_pnl": gw - gl,
-            "profit_factor": gw / gl if gl else None, "best": max(t["pnl"] for t in trips),
-            "worst": min(t["pnl"] for t in trips)}
-
-
 def next_turn(sessions, today):
     """For TOM: the next entry/exit dates from the calendar (for the dashboard)."""
     by_month = {}
@@ -135,7 +101,7 @@ def next_turn(sessions, today):
 
 
 def main():
-    enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
+    enabled = bot_enabled()
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "method": ",".join(KEYS),
            "name": " + ".join(MS[k].name.split(" · ")[0] for k in KEYS), "settings": {k: MS[k].cfg for k in KEYS},
            "alloc": ALLOC * len(KEYS)}
@@ -207,22 +173,27 @@ def main():
                         continue
                     stamp = int(time.time())
                     cid = f"{TAG}{k}-{s}-{stamp}" if side == "buy" else f"{XTAG}{why.replace(' ', '_').replace('-', '_')}-{k}-{s}-{stamp}"
-                    A.trade("POST", "/v2/orders", {"symbol": s, "qty": str(qty), "side": side, "type": "market",
-                                                   "time_in_force": "opg" if window == "opg" else "day",
-                                                   "client_order_id": cid})
+                    try:
+                        A.trade("POST", "/v2/orders", {"symbol": s, "qty": str(qty), "side": side, "type": "market",
+                                                       "time_in_force": "opg" if window == "opg" else "day",
+                                                       "client_order_id": cid})
+                    except A.AlpacaError as e:              # the other orders still go out; this one is tried again next tick
+                        act("error", f"{k.upper()}: {side.upper()} {qty} {s} rejected: {str(e)[:140]}", sym=s, method=k)
+                        continue
                     act("entry" if side == "buy" else "exit",
                         f"{k.upper()}: {side.upper()} {qty} {s} at {'the open' if window == 'opg' else 'market'} ({why}; decided on {decision_day} close)", sym=s, method=k)
                 if not plan:
                     act("info", f"{k.upper()}: no orders today (decided on {decision_day} close)", method=k)
-        orders = tagged_orders()
-        held, trips = holdings_and_trips(orders)
+        if any(a["kind"] in ("entry", "exit") for a in ACTIONS):
+            orders = tagged_orders()
+            held, trips = holdings_and_trips(orders)
         positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
         out["holdings"] = [{"sym": s, "qty": h["qty"], "entry": h["entry"], "t0": h["t0"], "method": m,
                             "price": f(positions.get(s, {}).get("current_price")),
                             "upl": f(positions.get(s, {}).get("unrealized_pl"))} for (m, s), h in held.items()]
-        out["trades"], out["stats"] = trips[:60], stats(trips)
+        out["trades"], out["stats"] = trips[:60], trade_stats(trips)
         out["methods"] = [{"key": k, "name": MS[k].name, "alloc": ALLOC,
-                           "stats": stats([t for t in trips if t["method"] == k]),
+                           "stats": trade_stats([t for t in trips if t["method"] == k]),
                            "holdings": sum(1 for (m, _) in held if m == k)} for k in KEYS]
         out["pending"] = [{"t": o.get("submitted_at"), "sym": o["symbol"], "side": o["side"], "qty": f(o.get("qty")),
                            "tif": o.get("time_in_force"), "status": o["status"]}
@@ -233,8 +204,7 @@ def main():
         traceback.print_exc()
         out["status"], out["error"] = "error", str(e)[:300]
     out["actions"] = ACTIONS
-    with open("swing_bot.json", "w") as fh:
-        json.dump(out, fh, separators=(",", ":"), default=str)
+    write_json("swing_bot.json", out)
     print("swing bot:", out.get("status"), "| actions:", len(ACTIONS))
 
 

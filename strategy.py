@@ -257,9 +257,6 @@ def add_extra(bars: list[dict]) -> list[dict]:
     return bars
 
 
-add_v3_indicators = add_indicators  # backwards-compatible name
-
-
 def spy_bar_at(spy: list[dict] | None, end: datetime) -> dict | None:
     """Last completed SPY bar of the same day with end <= `end`."""
     if not spy or spy[0]["end"] > end:
@@ -273,11 +270,6 @@ def spy_bar_at(spy: list[dict] | None, end: datetime) -> dict | None:
             hi = mid - 1
     s = spy[lo]
     return s if s["day"] == end.date() else None
-
-
-def spy_ok_at(spy, end):
-    s = spy_bar_at(spy, end)
-    return None if s is None else s["c"] > s["vwap"]
 
 
 # ================================================================ methods
@@ -298,8 +290,6 @@ class Params:
     max_gross: float = 1.0          # total position value / equity (shorts and >1x need margin)
     costs: Costs = field(default_factory=Costs)
 
-
-V3Params = Params  # backwards-compatible name
 
 COMMON = {"entry": "market", "limit_offset_atr": 0.0, "daily_trend": False, "rel_strength": False,
           "skip_lunch": False, "min_target_bps": 0.0, "max_atr": 0.015}
@@ -757,7 +747,7 @@ class GapAndGo(Rule):
     START, END = dtime(9, 35), dtime(9, 35)
 
     def setup(self, b, sb):
-        f5, pc = b.get("f5"), b["prev_close"]
+        pc = b["prev_close"]
         if not b.get("first") or not pc or b.get("f5_rvol") is None:
             return False, "not the opening bar"
         gap = b["o"] / pc - 1
@@ -1016,7 +1006,6 @@ def in_play(series: dict, top: int = 10, rvol_min: float = 0.0) -> dict:
 
 METHODS = {m.key: m for m in (V3, ORB, MeanReversion, LegacyV2, LateMomentum, StocksInPlayORB, NoiseMomentum,
                                *BENCH_NEW)}
-LIVE_METHODS = ("v3", "orb", "mr", "ldm")
 # Improved settings per method, chosen by research.py on the first 2/3 of the year (Dec 24 2025 – Aug 20 2026)
 # by in-sample Sharpe after costs, then checked on the unseen last 1/3 (Aug 21 – Dec 18 2026).
 # Out-of-sample net, original -> improved:  v3 -5.18% -> -1.10%   orb -0.71% -> -0.19%   mr -5.61% -> -1.36%

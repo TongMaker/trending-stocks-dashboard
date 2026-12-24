@@ -4,7 +4,7 @@ import os
 import re
 from datetime import date, timedelta
 
-from helpers import S  # noqa: F401
+import helpers  # noqa: F401  (puts the repo on sys.path)
 import export_backtests as E
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

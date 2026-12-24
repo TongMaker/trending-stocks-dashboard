@@ -15,11 +15,10 @@ import json
 import math
 import statistics as stt
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 import alpaca_api as A
 import small_caps as SC
-from research_smallcaps import spearman
 
 FIRST, IS_END = date(2023, 11, 1), date(2025, 6, 30)
 N, COST, REENTRY = 10, 0.003, 5
@@ -27,6 +26,16 @@ KEYS = [k for k, _ in SC.KPIS if k != "small"]
 RULES = {"leave top 10": {"buffer": 10}, "leave top 20": {"buffer": 20}, "leave top 40": {"buffer": 40},
          "every 5 days": {"every": 5}, "every 10 days": {"every": 10}, "every 21 days": {"every": 21}}
 STOPS = [None, 0.08, 0.15]
+
+
+def spearman(a, b):
+    n = len(a)
+    if n < 10:
+        return None
+    ra = {i: r for r, i in enumerate(sorted(range(n), key=lambda i: a[i]))}
+    rb = {i: r for r, i in enumerate(sorted(range(n), key=lambda i: b[i]))}
+    d2 = sum((ra[i] - rb[i]) ** 2 for i in range(n))
+    return 1 - 6 * d2 / (n * (n * n - 1))
 
 
 def load():

@@ -11,7 +11,7 @@ import os
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timezone
 
 BASE = "https://finnhub.io/api/v1"
 KPIS = {  # our key: candidate Finnhub metric names (first present wins)
@@ -67,7 +67,7 @@ def one(sym: str, today: str) -> dict:
 
 def get(symbols, cache: dict | None = None, today: str | None = None, budget_s: float = 240) -> dict:
     """{symbol: kpis}. Reuses today's cached entries; stops fetching new ones after `budget_s` seconds."""
-    today = today or datetime.utcnow().date().isoformat()
+    today = today or datetime.now(timezone.utc).date().isoformat()
     cache = cache or {}
     if not os.environ.get("FINNHUB_API_KEY"):
         return {s: v for s, v in cache.items() if s in symbols}

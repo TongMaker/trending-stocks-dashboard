@@ -121,15 +121,10 @@ button{font:inherit;color:inherit}
 .tabs button{white-space:nowrap;flex:none;border:0;background:none;padding:9px 14px;font-weight:600;font-size:13.5px;color:var(--mut);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tabs button[aria-selected=true]{color:var(--txt);border-bottom-color:var(--acc)}
 .tabs .badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
-.bbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;color:var(--mut)}
-.bbar b{color:var(--txt);font-weight:650}
 .dot.err{background:var(--down)}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:14px}
 .grid2.w{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
 .seg.sm button{padding:4px 10px;font-size:12px}
-.lvl{position:relative;width:84px;height:6px;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--down) 55%,transparent),var(--grid) 34%,var(--grid) 66%,color-mix(in srgb,var(--up) 55%,transparent));display:inline-block;vertical-align:middle}
-.lvl i{position:absolute;top:-3px;width:3px;height:12px;border-radius:2px;background:var(--txt);transform:translateX(-50%)}
-.lvl em{position:absolute;top:-2px;width:1px;height:10px;background:var(--faint);left:33.3%}
 .tag{display:inline-block;padding:2px 7px;border-radius:5px;font-size:11.5px;font-weight:600;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
 .tag.target{color:var(--up)}.tag.stop{color:var(--down)}
 .bots{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
@@ -193,7 +188,6 @@ details.more>.in{padding:0 14px 2px}
 .why .tk{position:relative;height:8px;background:var(--grid);border-radius:4px}
 .why .tk i{position:absolute;top:0;height:100%;border-radius:4px}
 .why .tk em{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--faint)}
-.sect{margin:22px 0 10px;font-size:15px;font-weight:650;letter-spacing:-.01em}
 .live{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:10.5px;font-weight:700;letter-spacing:.04em;background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--acc);vertical-align:middle}
 .crow{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:4px 12px;align-items:center;padding:7px 16px;border-bottom:1px solid var(--grid);font-size:12.5px}
 .crow .nm2{color:var(--txt);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -828,7 +822,6 @@ const susd=(v,d=0)=>v==null?"—":(v>=0?"+":"−")+"$"+Math.abs(v).toLocaleStrin
 const etShort=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 const tET=s=>s?etShort.format(new Date(s)):"—";
 function agoTxt(s){const m=(Date.now()-new Date(s))/60000;return m<1?"just now":m<60?Math.round(m)+" min ago":m<2880?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago";}
-const STATUS={active:["on","Active — trading"],"market closed":["","Market closed — idle"],halted:["warn","Halted — daily loss limit"],disabled:["","Paused (BOT_ENABLED=false)"],error:["err","Error"]};
 function table(cols,rows,emptyMsg){
   if(!rows.length) return el("div",{class:"empty",text:emptyMsg});
   const t=el("table",{class:"tbl num"}),hr=el("tr");
@@ -984,7 +977,6 @@ function bookCard(b,spot,B){
 }
 function oxSelect(key){st.ox=key;renderOptions();}
 /* ---- Small companies tab */
-const f1p=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%";
 function smallParts(){
   const W=DATA.small_swing,D=DATA.small_intraday,tag=(B,bot)=>B?{B,pos:(B.positions||[]).filter(p=>p.managed).map(p=>({...p,bot})),tr:(B.trades||[]).map(t=>({...t,bot}))}:{B:null,pos:[],tr:[]};
   const w=tag(W,"Multi-day"),d=tag(D,"5-minute");
@@ -1076,7 +1068,7 @@ function renderSmall(){
 function renderOptions(){
   const O=DATA.options_bot, B=(DATA.backtest||{}).options;
   const tile=(l,v,vc,sub,sc)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num "+(sc||""),text:sub}));
-  const books=O?(O.books||(O.position||O.strategy?[{key:O.strategy,name:O.name,alloc:O.alloc,position:O.position,stats:O.stats}]:[])):[];
+  const books=(O&&O.books)||[];
   const spot=(O&&O.spot)||0;
   if(!B||!B.rows||!B.examples){$("otable").replaceChildren(el("div",{class:"empty",text:"The options backtest runs once a day with the dashboard backtests."}));return;}
   // ---- explorer
@@ -1142,8 +1134,8 @@ function allBots(){
   return [
     mk("intraday",[I],I?I.alloc??.1:null,((I&&I.positions)||[]).filter(p=>p.managed),itr,cnt(I&&I.stats,itr),sum("intraday_realized","intraday_open")),
     mk("small",[sp.w.B,sp.d.B],((sp.w.B||{}).alloc||0)+((sp.d.B||{}).alloc||0),sp.pos,sp.tr,add(cnt(sp.w.B&&sp.w.B.stats,sp.w.tr),cnt(sp.d.B&&sp.d.B.stats,sp.d.tr)),sum("small_realized","small_open")),
-    mk("daily",[W],W?W.alloc:null,((W&&W.holdings)||[]).map(h=>({...h,side:"long"})),dtr,cnt(W&&W.stats,dtr),sum("other_open")),
-    mk("options",[O],books.filter(b=>!b.retired).reduce((a,b)=>a+(b.alloc||0),0),books.filter(b=>b.position).map(b=>{const P=b.position;return {sym:optName(P.legs),method:"options",side:P.open<0?"short":"long",qty:P.qty,entry:Math.abs(P.open),price:Math.abs(P.value??P.open),upl:P.upl||0,t0:P.t0,exp:P.exp,contract:true};}),otr.map(t=>({...t,sym:optName((t.legs||[]).map(occLeg)),method:"options",entry:t.open!=null?Math.abs(t.open):null,exit:t.close!=null?Math.abs(t.close):null})),cnt(O&&O.stats,otr),sum("options_open")),
+    mk("daily",[W],W?W.alloc:null,((W&&W.holdings)||[]).map(h=>({...h,side:"long"})),dtr,cnt(W&&W.stats,dtr),sum("daily_realized","other_open")),
+    mk("options",[O],books.filter(b=>!b.retired).reduce((a,b)=>a+(b.alloc||0),0),books.filter(b=>b.position).map(b=>{const P=b.position;return {sym:optName(P.legs),method:"options",side:P.open<0?"short":"long",qty:P.qty,entry:Math.abs(P.open),price:Math.abs(P.value??P.open),upl:P.upl||0,t0:P.t0,exp:P.exp,contract:true};}),otr.map(t=>({...t,sym:optName((t.legs||[]).map(occLeg)),method:"options",entry:t.open!=null?Math.abs(t.open):null,exit:t.close!=null?Math.abs(t.close):null})),cnt(O&&O.stats,otr),sum("options_realized","options_open")),
     ...(X?[mk("crypto",[X],X.alloc,X.positions||[],X.trades||[],cnt(X.stats,X.trades||[]),X.today??null)]:[])];
 }
 function cryptoHow(){
@@ -1178,7 +1170,7 @@ function renderTrade(){
   $("trhow").replaceChildren(...botHow(st.b).map(x=>el("p",{text:x})),el("div",{class:"mut",style:"font-size:12px",text:sel?`${sel.alloc!=null?`Uses up to ${Math.round(sel.alloc*100)}% of the account · `:""}last run ${sel.reps[0]?agoTxt(sel.reps[0].as_of):"—"}`:"The number on each card is today's gain or loss."}));
   const tile=(l,v,vc,sub)=>el("div",{class:"panel kpi"},el("div",{class:"l",text:l}),el("div",{class:"v num "+(vc||""),text:v}),el("div",{class:"s num",text:sub}));
   $("trkpis").replaceChildren(
-    sel?tile("Today",gtxt(today),gcls(today),["daily","options"].includes(sel.k)?"change of its open positions":"open and closed trades"):tile("Account value",usd(A.equity),"",A.day_pl!=null?`${susd(A.day_pl,2)} (${pct(A.day_pl_pct||0)}) today`:"—"),
+    sel?tile("Today",gtxt(today),gcls(today),"open and closed trades"):tile("Account value",usd(A.equity),"",A.day_pl!=null?`${susd(A.day_pl,2)} (${pct(A.day_pl_pct||0)}) today`:"—"),
     tile("Open gain",pos.length?susd(upl,2):"$0",pos.length?cls(upl):"",nOpen(pos.length)),
     tile("Closed gain",S.n?susd(S.pl,2):"$0",S.n?cls(S.pl):"",`${S.n} closed trade${S.n===1?"":"s"}`),
     tile("Win rate",S.n?Math.round(S.w/S.n*100)+"%":"—","",S.n?`${S.w} won · ${S.n-S.w} lost`:"no closed trades yet"));

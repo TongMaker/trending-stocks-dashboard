@@ -15,16 +15,16 @@ Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY,
 """
 from __future__ import annotations
 
-import json
 import os
 import re
-import sys
 import time
 import traceback
-from datetime import datetime, time as dtime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
+from datetime import time as dtime, timedelta
 
 import alpaca_api as A
 import strategy as S
+from common import Actions, bot_enabled, f, now_utc, read_json, trade_stats, ts, write_json
 
 BOT_TAG = (os.environ.get("BOT_TAG") or "mp3").strip()       # a second instance (small companies) uses "sc"
 TAG, XTAG = f"{BOT_TAG}-", f"{BOT_TAG}x-"
@@ -41,36 +41,13 @@ MS = {k: S.METHODS[k](None, **VARIANTS[k]["cfg"]) if PROFILE == "small" and k in
 for _k in KEYS:
     if VARIANTS.get(_k, {}).get("max_entries"):
         MS[_k].p.max_entries_per_day = VARIANTS[_k]["max_entries"]
-M, P = MS[KEYS[0]], MS[KEYS[0]].p          # backwards-compatible names (first method)
+P = MS[KEYS[0]].p
+MAIN = BOT_TAG == "mp3"                      # this instance also reports the account, its history and the day's split
 ALLOC = float(os.environ.get("INTRADAY_ALLOC") or 0.10)
 MIN_PRICE = float(os.environ.get("MIN_PRICE", "5"))
 UNIVERSE_N = 10
 FLATTEN_LAST = dtime(15, 55)               # nothing is carried into the closing auction
-ACTIONS: list[dict] = []
-
-
-def now_utc():
-    return datetime.now(timezone.utc)
-
-
-def ts(s):
-    """Alpaca timestamps can carry nanoseconds; trim to microseconds for fromisoformat."""
-    if not s:
-        return None
-    s = re.sub(r"(\.\d{6})\d+", r"\1", s.replace("Z", "+00:00"))
-    return datetime.fromisoformat(s)
-
-
-def act(kind, msg, **kw):
-    print(f"[{kind}] {msg}")
-    ACTIONS.append({"t": now_utc().isoformat(timespec="seconds"), "kind": kind, "msg": msg, **kw})
-
-
-def f(x, d=None):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
-        return d
+ACTIONS = act = Actions()
 
 
 def parse_cid(cid):
@@ -160,39 +137,14 @@ def round_trips(orders):
     return trips, open_entries
 
 
-def trade_stats(trips):
-    if not trips:
-        return {"trades": 0}
-    wins = [t for t in trips if t["pnl"] > 0]
-    gw, gl = sum(t["pnl"] for t in wins), -sum(t["pnl"] for t in trips if t["pnl"] <= 0)
-    rs = [t["r"] for t in trips if t["r"] is not None]
-    return {"trades": len(trips), "wins": len(wins), "win_rate": len(wins) / len(trips),
-            "profit_factor": gw / gl if gl else None, "net_pnl": gw - gl,
-            "avg_r": sum(rs) / len(rs) if rs else None, "best": max(t["pnl"] for t in trips),
-            "worst": min(t["pnl"] for t in trips)}
-
-
 # ---------------------------------------------------------------- market data
-def small_report(path):
-    """Last report of a small-company bot ({} when missing)."""
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return {}
-
-
 def small_opening(usual):
     """Today's newer companies ranked by first-5-minute volume against their own usual; [] before 09:36 ET. Saved for the page."""
     import small_caps as SC
     et = now_utc().astimezone(S.ET)
-    try:
-        with open("small_opening.json") as fh:
-            j = json.load(fh)
-        if j["day"] == et.date().isoformat():
-            return j["rows"]
-    except (OSError, ValueError, KeyError):
-        pass
+    saved = read_json("small_opening.json")
+    if saved.get("day") == et.date().isoformat():
+        return saved["rows"]
     if not usual or et.weekday() > 4 or not dtime(9, 36) <= et.time() < dtime(16, 0):
         return []
     try:
@@ -201,37 +153,28 @@ def small_opening(usual):
         act("error", f"opening volumes unavailable: {str(e)[:120]}")
         return []
     if len(rows) >= UNIVERSE_N:
-        with open("small_opening.json", "w") as fh:
-            json.dump({"day": et.date().isoformat(), "rows": rows}, fh)
+        write_json("small_opening.json", {"day": et.date().isoformat(), "rows": rows})
         print("opening list:", " ".join(f"{s} {x}x" for s, x in rows[:UNIVERSE_N]))
     return rows
 
 
 def universe():
     if (os.environ.get("BOT_UNIVERSE") or "").strip().lower() == "smallcaps":
-        try:                                        # small-company screen (small_caps.py): top 10 by the research score
-            with open("small_caps.json") as fh:
-                sc = json.load(fh)
-            rows, M = sc.get("rows") or [], sc.get("market") or {}
-            own = {x["sym"] for x in small_report("small_swing.json").get("positions") or []}   # held by the multi-day bot
-            opened = small_opening(M.get("usual_open") or {})
-            top = [s for s, _ in opened if s not in own][:UNIVERSE_N]
-            if top:
-                return top, "Newer companies with the busiest first 5 minutes today, against their own usual"
-            top = [s for s in (M.get("lists") or {}).get("day") or [r["sym"] for r in rows] if s not in own][:UNIVERSE_N]
-            if top:
-                return top, "Small companies: best-ranked at the last close, until today's opening volume is known (09:36 ET)"
-        except Exception as e:
-            act("error", f"small_caps.json unreadable: {e}")
+        sc = read_json("small_caps.json")            # small-company screen (small_caps.py)
+        rows, M = sc.get("rows") or [], sc.get("market") or {}
+        own = {x["sym"] for x in read_json("small_swing.json").get("positions") or []}      # held by the multi-day bot
+        top = [s for s, _ in small_opening(M.get("usual_open") or {}) if s not in own][:UNIVERSE_N]
+        if top:
+            return top, "Newer companies with the busiest first 5 minutes today, against their own usual"
+        top = [s for s in (M.get("lists") or {}).get("day") or [r["sym"] for r in rows] if s not in own][:UNIVERSE_N]
+        if top:
+            return top, "Small companies: best-ranked at the last close, until today's opening volume is known (09:36 ET)"
         return [], "small companies (screen not available yet)"
-    if (os.environ.get("BOT_UNIVERSE") or "picks").strip().lower() == "picks" and os.path.exists("picks.json"):
-        try:
-            with open("picks.json") as fh:              # the day-trade picks (picks.py, previous close)
-                top = [r["sym"] for r in json.load(fh)["periods"]["day"]["top"][:UNIVERSE_N]]
-            if top:
-                return top, "Day-trade picks (top 10, previous close)"
-        except Exception as e:
-            act("error", f"picks.json unreadable: {e}")
+    if (os.environ.get("BOT_UNIVERSE") or "picks").strip().lower() == "picks":
+        day = (read_json("picks.json").get("periods") or {}).get("day") or {}            # picks.py, previous close
+        top = [r["sym"] for r in day.get("top") or []][:UNIVERSE_N]
+        if top:
+            return top, "Day-trade picks (top 10, previous close)"
     return A.most_active(50), "most active by volume"
 
 
@@ -295,7 +238,7 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
                 entries_today[(k, sym)] = entries_today.get((k, sym), 0) + 1
     for t in trips:
         if t["reason"] == "stop" and t["method"] in MS:
-            until = ts(t["t1"]) + timedelta(minutes=(MS.get(t["method"]) or M).p.cooldown_min)
+            until = ts(t["t1"]) + timedelta(minutes=MS[t["method"]].p.cooldown_min)
             if until > now:
                 cooldown[(t["method"], t["sym"])] = until
     spy = series[5].get("SPY")
@@ -393,7 +336,7 @@ def scan_and_trade(clock, account, positions, orders, enabled, series, picked, n
                 f"{target:.2f}, risk ${qty*abs(price-stop):,.0f})", sym=s, method=k, side=side)
             break                                      # one method per symbol
         row["note"] = "signal" if row["signal"] else " · ".join(notes)[:160]
-    return scanner, day_pl <= min(m.p.daily_loss_halt for m in MS.values()), day_pl
+    return scanner, day_pl <= min(m.p.daily_loss_halt for m in MS.values())
 
 
 def cancel_stale_entries(max_age_min=10):
@@ -429,7 +372,7 @@ def owner(sym, open_entries, orders=()):
     another (the daily bot's SPY, or manual)."""
     if sym in open_entries:
         return "intraday"
-    if any(x["sym"] == sym for n in SMALL_FILES for x in small_report(n).get("positions") or [] if x.get("managed")):
+    if any(x["sym"] == sym for n in SMALL_FILES for x in read_json(n).get("positions") or [] if x.get("managed")):
         return "small"
     tag = next((o["client_order_id"] for o in orders if o.get("symbol") == sym and f(o.get("filled_qty"), 0) > 0
                 and re.match(r"(ss|sc|sw|mp3|op)-", o.get("client_order_id") or "")), "")      # newest entry order
@@ -441,17 +384,15 @@ def owner(sym, open_entries, orders=()):
 
 
 def day_breakdown(day_pl, trips, positions, open_entries, orders=()):
-    """Today's account change split by source: intraday realized (closed today) + today's unrealized change per
-    owner (Alpaca's unrealized_intraday_pl) + the rest (other bots' closed trades, fees, rounding)."""
+    """Today's account change split by bot: trades closed today + today's change of what is open (Alpaca's
+    unrealized_intraday_pl); the rest is fees, rounding and trades no bot made."""
     if day_pl is None:
         return None
     today = now_utc().astimezone(S.ET).date().isoformat()
-    parts = {"intraday_realized": sum(t["pnl"] for t in trips if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today),
-             "intraday_open": 0.0, "options_open": 0.0, "other_open": 0.0, "small_open": 0.0, "crypto_open": 0.0,
-             "crypto_realized": sum(t["pnl"] for t in small_report("crypto_bot.json").get("trades") or []
-                                    if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today),
-             "small_realized": sum(t["pnl"] for n in SMALL_FILES for t in small_report(n).get("trades") or []
-                                   if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today)}
+    closed = lambda rows: sum(t["pnl"] for t in rows or [] if ts(t["t1"]).astimezone(S.ET).date().isoformat() == today)
+    parts = {"intraday_realized": closed(trips), "small_realized": sum(closed(read_json(n).get("trades")) for n in SMALL_FILES),
+             **{f"{k}_realized": closed(read_json(n).get("trades")) for k, n in (("daily", "swing_bot.json"), ("options", "options_bot.json"), ("crypto", "crypto_bot.json"))},
+             **{f"{k}_open": 0.0 for k in ("intraday", "small", "options", "other", "crypto")}}
     for p in positions:
         upl = f(p.get("unrealized_intraday_pl"), f(p.get("unrealized_pl"), 0.0))
         parts[("crypto" if p.get("asset_class") == "crypto" else owner(p["symbol"], open_entries, orders)) + "_open"] += upl
@@ -470,12 +411,12 @@ def history(period, timeframe, **kw):
 
 def main():
     global FLATTEN_LAST
-    enabled = os.environ.get("BOT_ENABLED", "").strip().lower() not in ("false", "0", "no", "off")
+    enabled = bot_enabled()
     names = [MS[k].name.split(" · ")[0] for k in KEYS]
     out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": " + ".join(names),
            "method": ",".join(KEYS), "settings": {k: MS[k].describe() for k in KEYS}, "alloc": ALLOC,
            "methods": [{"key": k, "name": MS[k].name, "alloc": ALLOC / len(KEYS), "tf": TF[k],
-                        "variant": S.LIVE_VARIANTS.get(k, {}).get("cfg", {}),
+                        "variant": VARIANTS.get(k, {}).get("cfg", {}),
                         "window": f"{MS[k].p.entry_start:%H:%M}–{MS[k].window_end():%H:%M} ET"} for k in KEYS],
            "params": {"risk_pct": P.risk_pct, "max_positions": sum(MS[k].p.max_positions for k in KEYS), "rr": None,
                       "time_stop_min": P.time_stop_min, "daily_loss_halt": P.daily_loss_halt,
@@ -484,12 +425,14 @@ def main():
                       "flatten_at": f"{min(min(MS[k].p.flatten_at for k in KEYS), FLATTEN_LAST):%H:%M} ET"}}
     try:
         now = now_utc()
-        clock = A.trade("GET", "/v2/clock")
+        with ThreadPoolExecutor(4) as ex:                        # four independent reads at once
+            clock, orders, positions, account = (x.result() for x in [
+                ex.submit(A.trade, "GET", "/v2/clock"), ex.submit(recent_orders), ex.submit(A.trade, "GET", "/v2/positions"),
+                ex.submit(A.trade, "GET", "/v2/account")])
+        positions = positions or []
         out["market_open"] = bool(clock.get("is_open"))
         FLATTEN_LAST = last_flatten(clock)
         out["params"]["flatten_at"] = f"{min(min(MS[k].p.flatten_at for k in KEYS), FLATTEN_LAST):%H:%M} ET"
-        orders = recent_orders()
-        positions = A.trade("GET", "/v2/positions") or []
         univ, out["universe_source"] = universe()
         _, open_entries = round_trips(orders)
         series = load_series(list(univ) + list(open_entries), now)
@@ -498,18 +441,18 @@ def main():
         if clock.get("is_open"):
             cancel_stale_entries()
             manage_positions(positions, open_entries, series, now)
-            positions = A.trade("GET", "/v2/positions") or []
-            orders = recent_orders()
-        account = A.trade("GET", "/v2/account")
+            if ACTIONS:                                          # nothing sent: what was read above still holds
+                orders, positions = recent_orders(), A.trade("GET", "/v2/positions") or []
+        sent = len(ACTIONS)
         try:
-            out["scanner"], halted, day_pl = scan_and_trade(clock, account, positions, orders, enabled, series, picked, now)
+            out["scanner"], halted = scan_and_trade(clock, account, positions, orders, enabled, series, picked, now)
         except Exception as e:  # scanning problems must not hide the account snapshot
             traceback.print_exc()
             act("error", f"scan failed: {e}")
-            out["scanner"], halted, day_pl = [], False, 0.0
-        orders = recent_orders()
-        positions = A.trade("GET", "/v2/positions") or []
-        account = A.trade("GET", "/v2/account")
+            out["scanner"], halted = [], False
+        if len(ACTIONS) > sent:
+            orders, positions = recent_orders(), A.trade("GET", "/v2/positions") or []
+            account = A.trade("GET", "/v2/account")
         trips, open_entries = round_trips(orders)
         legs = {}
         for o in open_orders():
@@ -528,17 +471,19 @@ def main():
             "side": "short" if f(p["qty"], 0) < 0 or p.get("side") == "short" else "long"}
             for p in positions]
         eq, last_eq = f(account["equity"]), f(account.get("last_equity"))
-        out["account"] = {"equity": eq, "last_equity": last_eq, "cash": f(account["cash"]),
-                          "buying_power": f(account.get("buying_power")), "day_pl": eq - last_eq if last_eq else None,
-                          "day_pl_pct": (eq / last_eq - 1) * 100 if last_eq else None,
-                          "breakdown": day_breakdown(eq - last_eq if last_eq else None, trips, positions, open_entries, orders)}
+        if MAIN:
+            out["account"] = {"equity": eq, "last_equity": last_eq, "cash": f(account["cash"]),
+                              "buying_power": f(account.get("buying_power")), "day_pl": eq - last_eq if last_eq else None,
+                              "day_pl_pct": (eq / last_eq - 1) * 100 if last_eq else None,
+                              "breakdown": day_breakdown(eq - last_eq if last_eq else None, trips, positions, open_entries, orders)}
+            with ThreadPoolExecutor(2) as ex:
+                h1, h3 = ex.submit(history, "1D", "5Min", intraday_reporting="market_hours"), ex.submit(history, "3M", "1D")
+                out["history"] = {"1D": h1.result(), "3M": h3.result()}
         out["trades"] = trips[:60]
         out["stats"] = trade_stats(trips)
         for m in out["methods"]:
             m["stats"] = trade_stats([t for t in trips if t["method"] == m["key"]])
             m["open"] = sum(1 for e in open_entries.values() if e["method"] == m["key"])
-        out["history"] = {"1D": history("1D", "5Min", intraday_reporting="market_hours"),
-                          "3M": history("3M", "1D")}
         out["status"] = ("disabled" if not enabled else "halted" if halted
                          else "active" if clock.get("is_open") else "market closed")
         out["next_open"] = clock.get("next_open")
@@ -550,8 +495,7 @@ def main():
         traceback.print_exc()
         out["status"], out["error"] = "error", str(e)[:300]
     out["actions"] = ACTIONS
-    with open(OUT, "w") as fh:
-        json.dump(out, fh, separators=(",", ":"))
+    write_json(OUT, out)
     print(f"bot status{'' if BOT_TAG == 'mp3' else ' (' + BOT_TAG + ')'}:", out.get("status"), "| actions:", len(ACTIONS))
 
 

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from helpers import S  # noqa: F401
+import helpers  # noqa: F401  (puts the repo on sys.path)
 import alpaca_api as A
 import crypto_signals as C
 import crypto_trader as X

@@ -10,7 +10,6 @@ Needs numpy + scikit-learn (research and, if adopted, the live runner).
 """
 from __future__ import annotations
 
-import math
 
 import strategy as S
 
@@ -99,7 +98,3 @@ def auc(y, p):
         return None
     wins = sum(1.0 if a > b_ else 0.5 if a == b_ else 0.0 for a in pos for b_ in neg)
     return wins / (len(pos) * len(neg))
-
-
-def safe_log(x):
-    return math.log(x) if x > 0 else float("-inf")
