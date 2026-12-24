@@ -179,8 +179,8 @@ def rollmax(C, n):
     return out
 
 
-def panel(d):
-    """Prices, group masks and signals for the columns that ever qualify."""
+def panel(d, old=None):
+    """Prices, group masks and signals for the columns that ever qualify. old: {symbol: first listing} of companies older than their prices."""
     days, first = d["days"], d["first"]
     O, H, L, C, V = (d["X"][i].astype(np.float64) for i in range(5))
     bench = {s: (O[:, j].copy(), C[:, j].copy()) for j, s in enumerate(d["syms"]) if s in EXTRA}
@@ -197,6 +197,10 @@ def panel(d):
     np.put_along_axis(active, order, True, axis=1)
     active &= base
     young = np.isfinite(C) & (C >= 5) & stock & (first >= date(2018, 1, 10).toordinal()) & (age <= 1096) & (C * V >= 5e6)
+    old = SC.older() if old is None else old
+    grown = days[:, None] - np.array([old[s].toordinal() if s in old else 10**7 for s in d["syms"].tolist()])[None, :] > SC.OLD_DAYS
+    for x in (new, hold, young):
+        x &= ~grown
     keep = np.flatnonzero((new | active | hold | young).any(0))
     O, H, L, C, V, dv, age, new, active, hold, young, n = (a[:, keep] for a in (O, H, L, C, V, dv, age, new, active, hold, young, n))
     P = lag(C)
@@ -867,6 +871,39 @@ def live_list():
               f"range {r['range']:.4f}/{v(P['atr']):.4f} | high {r['high']:.4f}/{v(P['sig']['high']):.4f} | mom6 {r['mom6']:+.3f}/{v(P['sig']['r126']):+.3f} | since {r['first']}/{date.fromordinal(int(P['first'][j]))}" if j is not None else "missing"), flush=True)
 
 
+# ---------------------------------------------------------------- "daily_listed": how much did companies that only look new flatter the test?
+def listed():
+    import base64
+    import gzip
+    import retrain as T
+    d = load()
+    P = panel(d, {})
+    ever = {str(s): date.fromordinal(int(f)) for s, f, x in zip(P["syms"], P["first"], P["hold"].any(0)) if x}
+    print(f"{len(ever)} companies were ever in the ranking", flush=True)
+    SC.update_listed(ever, 3300)
+    old = SC.older()
+    text = base64.b64encode(gzip.compress(open(SC.LISTED, "rb").read(), 9)).decode()
+    for i in range(0, len(text), 4000):
+        print("FILE listed " + text[i:i + 4000])
+    for name, o in (("as before", {}), ("without them", old)):
+        M = T.Small(panel(d, o))
+        fix, w = np.array([SC.FIXED_WEIGHTS.get(k, 0.0) for k in M.keys]), M.train(len(M.days) - 1)
+        print(f"RESULT {name}: {M.ok[-1].sum()} candidates on the last day, {M.ok[M.days >= IS0].sum(1).mean():.0f} on average | weights now " +
+              " ".join(f"{k} {x * 3 / w.max():.2f}" for k, x in zip(M.keys, w) if x > 0), flush=True)
+        for rule, rank in (("fixed weights", M.rank(M.X @ (fix / fix.sum()))), ("36 months", M.rank(M.walk()))):
+            log = []
+            r = book(M.P, rank, log=log)
+            parts = [span(r, M.days, a, b) for a, b in (((2019, 1, 1), (2021, 12, 31)), ((2022, 1, 1), (2023, 12, 31)), ((2024, 1, 1), (2026, 12, 31)), ((2019, 1, 1), (2026, 12, 31)))]
+            gain = {}
+            for i, j, g in log:
+                gain.setdefault(str(M.P["syms"][j]), [0.0, 0])
+                gain[str(M.P["syms"][j])][0] += g
+                gain[str(M.P["syms"][j])][1] += 1
+            false = {s: v for s, v in gain.items() if s in old}
+            print(f"RESULT {name} | {rule:13s} | 2019-21 {fmt(parts[0])} | 2022-23 {fmt(parts[1])} | 2024-26 {fmt(parts[2])} | all {fmt(parts[3])} | {len(gain)} names, of them older {len(false)} with "
+                  f"{sum(v[0] for v in false.values()):+.2f} of the gain {sum(v[0] for v in gain.values()):+.2f}: " + ", ".join(f"{s} {v[0]:+.2f}" for s, v in sorted(false.items(), key=lambda kv: -abs(kv[1][0]))[:15]), flush=True)
+
+
 if __name__ == "__main__":
     {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes, "daily_timing": timing, "daily_rolling": rolling,
-     "daily_compare": compare, "daily_live": live_list}[sys.argv[1]]()
+     "daily_compare": compare, "daily_live": live_list, "daily_listed": listed}[sys.argv[1]]()

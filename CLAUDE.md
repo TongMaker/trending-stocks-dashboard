@@ -19,6 +19,12 @@ once a day in the background: the newest `data/` from main (monthly weights; at 
 background every 2 min (10 min while the market is closed): market data + everything in `run/` + `data/` → `render.py` →
 index.html + data.json on the Space.
 
+## Prices: one source per purpose
+- **Finished days: always the full market** (`A.bars(..., **A.full_market())`, SIP; the free plan has it 15 minutes late): rankings, training, SPY filter, picks,
+  daily tests, comparison, Market tab. **The running session: IEX**, the only feed without a delay (today's price, 5- and 15-minute bars).
+- What the bots rank by and what the training learns from must be the same numbers: `small_caps.screen` = `research_daily.panel` + `score_of`
+  (`tests/test_small_caps.py` compares them; on real data: `research.yml` mode `daily_live`). Change both or neither.
+
 ## Data: three places, one name per bot
 Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `small` · `daily` · `options` · `crypto`. "other" = orders no bot placed.
 - **`run/<name>.json`** — what the running machine knows now; never committed. Written only through `common.run_bot` / `write_run` (atomic: the page is built
@@ -60,7 +66,7 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
 | metalabel.py | meta-label ML filter (features at the signal bar, HistGradientBoosting, `Vetoed` wrapper) — research only | `features`, `fit`, `Vetoed` |
 | blend.py | best daily model: fixed / trailing-performance mixes of the daily methods | `RULES`, `blend`, `weights` |
 | backtest.py | daily full-cost backtest for the dashboard | `VERSION` (bump when rules/format change) |
-| alpaca_api.py | stdlib REST client; trading hard-wired to the PAPER endpoint | `trade`, `bars` |
+| alpaca_api.py | stdlib REST client; trading hard-wired to the PAPER endpoint | `trade`, `bars`, `full_market` |
 | templates/ + render.py | the page, joined into one self-contained index.html: `dashboard.html` (frame), `page.css`, `js/` = `core` (helpers, `block`, `tiles`, `table`, number formats), `charts` (`lineChart`, `barChart`, …), `market`, `trading`, `options`, `strategies`, `app` (views, links, search, refresh) | every view returns blocks from `block({title, sub, w, tools, note}, …)`; one render path: `update()` |
 | tests/ | offline suite + in-memory broker | `python -I tests/run.py` |
 | live.py | the runner: phases open / pre / closed, background jobs, hand-over | `STOCK_BOTS`, `BOTS`, `PAGE`, `LIVE_LOOP=off` |

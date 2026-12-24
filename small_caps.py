@@ -33,9 +33,9 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 import alpaca_api as A
-from common import ET, published, trained, ts, write_run
+from common import ET, published, read_json, trained, ts, write_json, write_run
 
-NEW_YEARS, MAX_AGE = 3, 1096         # days since the first of the month in which the stock first traded
+NEW_YEARS, MAX_AGE, OLD_DAYS = 3, 1096, 1155         # days since the first of the month with the first price / since the first listing (Finnhub)
 MIN_PRICE, MIN_DV = 2.0, 10e6
 EXCHANGES = {"NYSE", "NASDAQ", "AMEX"}
 EXCLUDE = re.compile(r"\b(ETF|ETN|Fund|Trust|Warrant|Warrants|Unit|Units|Rights?|Preferred|Depositary Shares|"
@@ -56,6 +56,45 @@ DEFAULT_WEIGHTS = {**{k: 0 for k in FIXED_WEIGHTS}, **trained("small", FIXED_WEI
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
 MIN_RANGE = 0.01     # 14-day average daily range; below it a "calm" stock is usually a buyout target pinned at the deal price
 VERSION = 7          # bump when the KPIs change, to recompute today's cached screen
+
+
+LISTED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "listed.json")
+
+
+def older() -> dict:
+    """{symbol: first listing} of companies older than their prices at Alpaca (they changed exchange, ticker or share class). Prices alone take them for
+    new; the live ranking, the training and the test all leave them out once they were listed more than three years ago."""
+    return {s: date.fromisoformat(d) for s, d in (read_json(LISTED).get("older") or {}).items()}
+
+
+def listed_long_ago(ipo, today):
+    """True when the first listing (Finnhub) shows an old company whose bars merely start late."""
+    try:
+        return (today - (ipo if isinstance(ipo, date) else date.fromisoformat(ipo))).days > OLD_DAYS
+    except (TypeError, ValueError):
+        return False
+
+
+def update_listed(firsts, budget=600):
+    """Ask Finnhub, once per symbol of {symbol: month of the first price}, when the company was first listed."""
+    import fundamentals as F
+    file, t0 = read_json(LISTED), time.time()
+    asked, out = set((file.get("asked") or "").split()), dict(file.get("older") or {})
+    todo = [s for s in sorted(firsts) if s not in asked] if os.environ.get("FINNHUB_API_KEY") else []
+    for s in todo:
+        if time.time() - t0 > budget:
+            break
+        try:
+            ipo = (F._get("/stock/profile2", symbol=s) or {}).get("ipo")
+            asked.add(s)
+            if ipo and date.fromisoformat(ipo) < firsts[s] - timedelta(days=60):
+                out[s] = ipo
+        except Exception as e:                           # asked again next time
+            print(f"listing date of {s}: {str(e)[:80]}")
+        time.sleep(1.05)
+    if todo:
+        write_json(LISTED, {"as_of": datetime.now(timezone.utc).date().isoformat(), "older": dict(sorted(out.items())), "asked": " ".join(sorted(asked))})
+    print(f"listing dates: {len(todo)} symbols to ask, {len(asked)} known, {len(out)} companies older than their prices | {time.time() - t0:.0f}s", flush=True)
 
 
 def universe():
@@ -212,14 +251,14 @@ def score(r, weights):
     return sum(r["pct"].get(k, 50.0) * w for k, w in weights.items()) / tw
 
 
-def screen(daily, firsts, names, spy, upto: date):
-    """Candidates after the session `upto` and their KPIs, using data up to it only."""
+def screen(daily, firsts, names, spy, upto: date, old=None):
+    """Candidates after the session `upto` and their KPIs, using data up to it only. old: listing dates of companies older than their prices."""
     sc = [b["c"] for b in spy if b["d"] <= upto]
     spy3 = sc[-1] / sc[-64] - 1 if len(sc) > 64 else 0.0
     rows = []
     for s, bars in daily.items():
         f, b = firsts.get(s), [x for x in bars if x["d"] <= upto]
-        if not f or f <= SEEN_FROM or (upto - f).days > MAX_AGE or not b or b[-1]["d"] != upto:
+        if not f or f <= SEEN_FROM or (upto - f).days > MAX_AGE or not b or b[-1]["d"] != upto or listed_long_ago((old or {}).get(s), upto):
             continue
         k = kpis(b, f, spy3, upto)
         if k and k["price"] >= MIN_PRICE and k["liq"] >= MIN_DV and k["range"] >= MIN_RANGE:
@@ -252,17 +291,9 @@ def profiles(syms, cache):
     return out
 
 
-def listed_long_ago(ipo, today):
-    """True when Finnhub's IPO date shows an old company whose bars merely start late (exchange or ticker change)."""
-    try:
-        return date.fromisoformat(ipo) < today - timedelta(days=int(365.25 * NEW_YEARS) + 60)
-    except (TypeError, ValueError):
-        return False
-
-
 def run():
     t0 = time.time()
-    today = datetime.now(timezone.utc).date()
+    today, known = datetime.now(timezone.utc).date(), older()
     uni = universe()
     names = {u["sym"]: {"name": u["name"], "exchange": u["exchange"]} for u in uni}
     monthly = chunked_bars(sorted(names), "1Month", "2016-01-01T00:00:00Z", **A.full_market())
@@ -281,14 +312,14 @@ def run():
         k = day_kpis(b[-21:], b[0]["d"] if len(b) < 21 else firsts[s], session) if young else None
         if k:
             day_rows.append({"sym": s, **k})
-    rows = screen(daily, firsts, names, spy, session)
+    rows = screen(daily, firsts, names, spy, session, known)
     prev = published().get("small_caps") or {}
     rows.sort(key=lambda r: score(r, {k: w for k, w in DEFAULT_WEIGHTS.items() if k != "small"}), reverse=True)
     prof = profiles([r["sym"] for r in rows[:PROFILE_N]], prev.get("profiles"))
-    old = {r["sym"] for r in rows if listed_long_ago((prof.get(r["sym"]) or {}).get("ipo"), today)}
-    if old:
-        print(f"dropped, IPO date older than {NEW_YEARS} years: {' '.join(sorted(old))}", flush=True)
-        rows = [r for r in rows if r["sym"] not in old]
+    late = {r["sym"] for r in rows if listed_long_ago((prof.get(r["sym"]) or {}).get("ipo"), session)}       # not in data/listed.json yet (retrain.py asks monthly)
+    if late:
+        print(f"dropped, first listed over {NEW_YEARS} years ago: {' '.join(sorted(late))}", flush=True)
+        rows = [r for r in rows if r["sym"] not in late]
         for key, _ in KPIS:
             if key != "small":
                 percentiles(rows, key)
@@ -301,7 +332,7 @@ def run():
     for r in rows:
         r["score"] = score(r, DEFAULT_WEIGHTS)
     rows.sort(key=lambda r: r["score"], reverse=True)
-    day_rows = [r for r in day_rows if r["sym"] not in old]
+    day_rows = [r for r in day_rows if r["sym"] not in late and not listed_long_ago(known.get(r["sym"]), session)]
     market = market_lists(day_rows, rows, session.isoformat())
     print(f"intraday list: {len(day_rows)} companies trade enough, youngest {min((r['age'] for r in day_rows), default=0)} days | "
           f"{' '.join(market['lists']['day'])}", flush=True)
@@ -318,7 +349,7 @@ def run():
     val = None
     if len(spy) > LOOKBACK + 1:
         t_then = spy[-LOOKBACK - 1]["d"]
-        then = screen(daily, firsts, names, spy, t_then)
+        then = screen(daily, firsts, names, spy, t_then, known)
         for r in then:
             r["score"] = score(r, {k: w for k, w in DEFAULT_WEIGHTS.items() if k != "small"})
             last = daily[r["sym"]][-1]["c"]

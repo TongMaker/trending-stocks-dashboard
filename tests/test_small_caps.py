@@ -150,6 +150,31 @@ def test_daily_prices_are_official_and_only_today_runs_on_iex():
         A.bars, A.trade, A.datetime, FD.datetime = old
 
 
+def test_listing_dates_are_asked_once_and_only_older_companies_are_kept():
+    import tempfile
+    import fundamentals as F
+    asked, answers = [], {"OLDC": {"ipo": "1951-01-01"}, "NEWC": {"ipo": "2025-03-10"}, "NONE": {}, "ODDC": {"ipo": "soon"}}
+
+    def get(path, symbol):
+        asked.append(symbol)
+        if symbol == "FAIL":
+            raise OSError("no answer")
+        return answers[symbol]
+    old, key = (F._get, SC.LISTED, SC.time.sleep), os.environ.get("FINNHUB_API_KEY")
+    firsts = {s: date(2025, 3, 1) for s in ("OLDC", "NEWC", "NONE", "ODDC", "FAIL")}
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            F._get, SC.LISTED, SC.time.sleep, os.environ["FINNHUB_API_KEY"] = get, os.path.join(d, "listed.json"), lambda s: None, "x"
+            assert SC.older() == {}
+            SC.update_listed(firsts)
+            assert SC.older() == {"OLDC": date(1951, 1, 1)} and len(asked) == 5
+            SC.update_listed({**firsts, "NEWC": date(2025, 3, 1)})
+            assert asked[5:] == ["FAIL"], "only what is still unknown"
+    finally:
+        F._get, SC.LISTED, SC.time.sleep = old
+        os.environ.pop("FINNHUB_API_KEY") if key is None else os.environ.update(FINNHUB_API_KEY=key)
+
+
 def test_the_live_ranking_is_the_one_of_the_training():
     """The same prices in, the same ranking out: small_caps.py (live) and research_daily.py (training and test) are written separately."""
     import numpy as np
@@ -167,18 +192,23 @@ def test_the_live_ranking_is_the_one_of_the_training():
         first[j] = date(2016, 1, 1).toordinal() if j % 35 == 0 else date(2023, 12, 1 if j % 2 else 22).toordinal() if a == 0 else days[a].replace(day=1).toordinal()
     X[:, -1, 11] = np.nan                                                                    # no trade on the last day (halted)
     syms = names + R.EXTRA
-    P = R.panel({"days": np.array([d.toordinal() for d in days]), "syms": np.array(syms), "first": first, "dead": np.zeros(len(syms), bool), "etb": np.ones(len(syms), bool),
-                 "name": np.array(syms), "X": X.astype(np.float32)})
+    d = {"days": np.array([d.toordinal() for d in days]), "syms": np.array(syms), "first": first, "dead": np.zeros(len(syms), bool), "etb": np.ones(len(syms), bool),
+         "name": np.array(syms), "X": X.astype(np.float32)}
+    plain = R.panel(d, {})
+    a, b = (str(plain["syms"][j]) for j in np.flatnonzero(plain["hold"][-1])[:2])
+    old = {a: date(2016, 5, 2), b: date(2024, 4, 1)}                                          # first listed long ago / not three years ago yet
+    P = R.panel(d, old)
     daily = {s: [{"d": d, **dict(zip("ohlcv", (float(x) for x in X[:, i, j].astype(np.float32))))} for i, d in enumerate(days) if np.isfinite(X[3, i, j])] for j, s in enumerate(names)}
     spy = [{"d": d, "c": float(c)} for d, c in zip(days, X[3, :, syms.index("SPY")])]
     weights = {"lowvol": 3.0, "high": 2.55, "new": 0.75, "liq": 0.24, "mom6": 0.37, "momx": 0.4, "trend": 0.44, "rev": 0.3}
     S, seen = R.score_of(P, weights), 0
     for i in (T - 1, T - 40, T - 150):
         test = [P["syms"][j] for j in np.argsort(-S[i], kind="stable") if np.isfinite(S[i, j])]
-        rows = SC.screen(daily, {s: date.fromordinal(int(f)) for s, f in zip(names, first)}, {}, spy, days[i])
+        rows = SC.screen(daily, {s: date.fromordinal(int(f)) for s, f in zip(names, first)}, {}, spy, days[i], old)
         score = {r["sym"]: SC.score(r, weights) for r in rows}
         assert set(score) == set(test) and len(test) >= 30, (days[i], set(score) ^ set(test))
         assert max(abs(score[s] - S[i, list(P["syms"]).index(s)]) for s in test) < 1e-6
         assert sorted(score, key=lambda s: -score[s]) == test
+        assert a not in test and (b in test or i < T - 1)
         seen += sum(X[3, i, names.index(s)] < 5 for s in test)
     assert 0 < seen and len(rows) < n
