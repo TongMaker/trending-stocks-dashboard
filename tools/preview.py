@@ -167,7 +167,7 @@ with TC.desk(**{k: v for k, v in TC.X.RULE.items() if k != "gate"}, gate="none")
     crypto, _ = TC.tick(_d)
 crypto["filter"] = {"days": 100, "btc": 87250.0, "average": 98400.0, "on": False}
 payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
-           "crypto_bot": crypto, "bt_crypto": json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "bt_crypto.json"))),
+           "crypto_bot": crypto, **{k: json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", k + ".json"))) for k in ("bt_small", "bt_crypto")},
            "small_caps": small, "small_market": small_market,
            "curves": {"crypto": crypto.pop("curve"), "small": [[(datetime.now(timezone.utc) - timedelta(minutes=5 * (40 - i))).isoformat(timespec="seconds"), round(0.2 * i - (i % 7) + (0 if i else 0), 2)] for i in range(41)]},
            "small_swing": {"as_of": bot["as_of"], "status": "in cash", "mode": "multi-day", "alloc": 0.1,
