@@ -33,7 +33,8 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
   A failed round keeps the last good report with `status: error`. Also there: `account`, `picks`, `backtest`, `small_caps`, caches.
 - **page data** (`fetch_data.collect`, `DATA` in the scripts, data.json on the Space): `code, updated, feed, source · account · bots{name} · curves{name} ·
   market{trend, small}{stocks, lists, picks} · small_caps · fundamentals · tests{trending_5min, daily, options, picks, small, crypto} · training · compare`.
-- **`data/`** — the permanent record, committed by the evening journal and the monthly training (columns: `data/live/README.md`).
+- **`data/`** — the permanent record, committed by the evening journal and the monthly training (columns: `data/live/README.md`): `trained.json` (weights), `bt_*.json`
+  (test histories), `listed.json` (companies first listed long before their first price at Alpaca: never "new", live or in tests), `live/` (orders, fills, trades, decisions).
 
 ## Files
 | file | what | key symbols |
