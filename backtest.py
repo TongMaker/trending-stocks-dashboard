@@ -24,7 +24,7 @@ BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO"
 DAYS = int(os.environ.get("BACKTEST_DAYS", "365"))
 CAPITAL = 100_000.0
 SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
-VERSION = 14  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 15  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):

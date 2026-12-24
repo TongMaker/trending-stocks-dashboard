@@ -250,16 +250,19 @@ class TurnOfMonth(Swing):
 
 
 class Core(TurnOfMonth):
-    """TOM plus the idle time: hold SPY while it closed above its 200-day average, and always through the turn of the
-    month (last session's open -> open of session 4). SPY 1994-2026, 3 bps per switch, CAGR / Sharpe / max drawdown:
-        1994-2009  TOM +2.8% 0.36 -24% | core +7.1% 0.56 -34% | SPY +7.5%  0.46 -55%
-        2010-2019  TOM +0.7% 0.14 -16% | core +9.6% 0.82 -21% | SPY +13.5% 0.93 -19%
-        2020-2026  TOM +5.8% 0.72 -10% | core +11.6% 0.86 -18% | SPY +14.1% 0.76 -34%"""
-    key, name = "core", "CORE · SPY trend + turn of the month"
+    """TOM plus the idle time: hold SPY while it closed above its 200-day average, always through the turn of the month
+    (last session's open -> open of session 4), and always from the open of the year's fifth-last session.
+    SPY 1994-2026, 3 bps per switch, CAGR / Sharpe / max drawdown ("no Dec" = without the year-end days):
+        1994-2009  TOM +2.8% 0.36 -24% | no Dec +7.2% 0.56 -35% | core +7.6%  0.59 -33% | SPY +7.5%  0.46 -55%
+        2010-2019  TOM +0.7% 0.14 -16% | no Dec +9.5% 0.83 -21% | core +10.0% 0.86 -21% | SPY +13.5% 0.93 -19%
+        2020-2026  TOM +5.8% 0.72 -10% | no Dec +11.5% 0.85 -18% | core +12.2% 0.88 -18% | SPY +14.1% 0.76 -34%"""
+    key, name = "core", "CORE · SPY trend + turn of the month and year"
 
     def _want(self, b):
-        turn = b.get("tdm_end") in (-2, -1) or b["tdm"] <= 2           # the next session is a turn-of-month session
-        return turn or (b["sma200"] is not None and b["c"] > b["sma200"])
+        end = b.get("tdm_end")
+        turn = end in (-2, -1) or b["tdm"] <= 2                        # the next session is a turn-of-month session
+        year_end = end is not None and -6 <= end <= -2 and b["d"].month == 12      # ... or one of the year's last five
+        return turn or year_end or (b["sma200"] is not None and b["c"] > b["sma200"])
 
     def signal(self, b, spy):
         return ("long", 1.0) if self._want(b) else None

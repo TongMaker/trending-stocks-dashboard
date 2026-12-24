@@ -9,7 +9,7 @@ not open are never touched. Each method uses SWING_ALLOC of account equity; the 
 
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY, BOT_ENABLED,
      SWING_STRATEGY  comma-separated daily methods (default "core" — SPY above its 200-day average plus the turn of
-                     the month, swing.Core), each with its own tagged orders,
+                     the month and the year's last five sessions, swing.Core), each with its own tagged orders,
      SWING_ALLOC     share of account equity per method (default: what the intraday bot leaves, INTRADAY_ALLOC
                      default 0.10, and the small-company bots, SMALL_ALLOC 0.10 + SMALL_INTRADAY_ALLOC 0.05, leave,
                      minus 5% cash for option-spread collateral, split across the daily methods -> CORE gets 70%).
@@ -89,14 +89,15 @@ def apply_calendar(bars, sessions):
 
 
 def next_turn(sessions, today):
-    """For TOM: the next entry/exit dates from the calendar (for the dashboard)."""
+    """The next calendar trade (month turn, or the year's last five sessions), for the dashboard."""
     by_month = {}
     for d in sessions:
         by_month.setdefault((d.year, d.month), []).append(d)
     for (y, m), days in sorted(by_month.items()):
         nxt = by_month.get((y + (m == 12), m % 12 + 1))
         if len(days) >= 2 and nxt and len(nxt) >= 4 and days[-1] >= today:
-            return {"buy_open": days[-1].isoformat(), "sell_open": nxt[3].isoformat()}
+            first = days[-5] if m == 12 and "core" in KEYS and len(days) >= 5 else days[-1]
+            return {"buy_open": first.isoformat(), "sell_open": nxt[3].isoformat()}
     return None
 
 

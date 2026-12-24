@@ -300,13 +300,20 @@ def test_small_profile_uses_5_minute_bars_and_the_tested_settings():
 def test_core_holds_spy_above_the_200_day_and_through_the_month_turn():
     import swing as W
     m = W.make("core")
-    b = {"c": 101.0, "sma200": 100.0, "tdm": 10, "tdm_end": -9}
+    b = {"d": date(2026, 11, 13), "c": 101.0, "sma200": 100.0, "tdm": 10, "tdm_end": -9}
     assert m.signal(b, None) and m.exit(b, {}) is None
     low = {**b, "c": 99.0}
     assert m.signal(low, None) is None and m.exit(low, {}) == "below 200-day"
     for turn in ({"tdm_end": -2}, {"tdm_end": -1}, {"tdm": 1, "tdm_end": -20}, {"tdm": 2, "tdm_end": -19}):
         assert m.signal({**low, **turn}, None), turn                       # bought / kept for the turn
     assert m.exit({**low, "tdm": 3, "tdm_end": -18}, {})                   # sold at the open of session 4
+    dec = lambda day, end: {**low, "d": date(2026, 12, day), "tdm": 17, "tdm_end": end}
+    assert m.signal(dec(22, -7), None) is None                             # the year's last five sessions: bought at the
+    assert all(m.signal(dec(23, e), None) for e in (-6, -5, -4, -3, -2))   # open of the fifth-last, kept in weak markets
+    assert m.signal({**low, "d": date(2026, 11, 20), "tdm_end": -6}, None) is None
+    T, cal = _load("swing_trader"), sessions(date(2026, 11, 2), date(2027, 2, 26))
+    assert T.next_turn(cal, date(2026, 11, 12)) == {"buy_open": "2026-11-30", "sell_open": "2026-12-04"}
+    assert T.next_turn(cal, date(2026, 12, 9)) == T.next_turn(cal, date(2026, 12, 29)) == {"buy_open": "2026-12-24", "sell_open": "2027-01-07"}
 
 
 def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
