@@ -841,7 +841,8 @@ def compare(old=None, new=None):
 
 # ---------------------------------------------------------------- "daily_live": does the live screen, run now on real data, give the test's list?
 def live_list():
-    res, P = SC.run(), panel(load())
+    P = panel(load())
+    res = SC.run(date.fromordinal(int(P["days"][-1])))
     day, w = res["market"]["session"], {k: v for k, v in SC.DEFAULT_WEIGHTS.items() if v}
     i = [date.fromordinal(int(d)).isoformat() for d in P["days"]].index(day)
     s, live = score_of(P, w)[i], [r["sym"] for r in res["rows"]]

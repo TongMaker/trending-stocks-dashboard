@@ -289,7 +289,8 @@ def profiles(syms, cache):
     return out
 
 
-def run():
+def run(upto: date | None = None):
+    """The scan after the last finished session, or as it was after the session `upto`."""
     t0 = time.time()
     today, known = datetime.now(timezone.utc).date(), older()
     uni = universe()
@@ -301,7 +302,7 @@ def run():
           f"{time.time()-t0:.0f}s", flush=True)
     raw = chunked_bars(newer + ["SPY"], "1Day", (today - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), **A.full_market())
     et = datetime.now(ET)
-    done = et.date() + timedelta(days=(et.hour, et.minute) >= (16, 20))                     # today's bar is unfinished before: rank on completed days only
+    done = upto + timedelta(days=1) if upto else et.date() + timedelta(days=(et.hour, et.minute) >= (16, 20))      # today's bar is unfinished before: completed days only
     daily = {s: b for s, rows in raw.items() if (b := [{"d": d, **{k: r[k] for k in "ohlcv"}} for r in rows if (d := ts(r["t"]).astimezone(ET).date()) < done])}
     spy = daily.pop("SPY")
     session, day_rows = spy[-1]["d"], []
