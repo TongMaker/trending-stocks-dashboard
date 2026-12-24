@@ -50,12 +50,12 @@ def load():
         A.trade = real
     names.update({u["sym"]: u["name"] for u in dead})
     names = {s: n for s, n in names.items() if "acquisition" not in n.lower()}      # blank-check shells
-    monthly = SC.chunked_bars(sorted(names) + (["SPY"] if "SPY" not in names else []), "1Month", "2016-01-01T00:00:00Z")
+    monthly = SC.chunked_bars(sorted(names) + (["SPY"] if "SPY" not in names else []), "1Month", "2016-01-01T00:00:00Z", **A.full_market())
     d_ = lambda t: datetime.fromisoformat(t.replace("Z", "+00:00")).date()
     floor = d_(monthly["SPY"][0]["t"])
     firsts = {s: d_(r[0]["t"]) for s, r in monthly.items() if r and d_(r[0]["t"]) > floor + timedelta(days=62)}
     pool = sorted(s for s, f in firsts.items() if s in names and f >= FIRST - timedelta(days=int(365.25 * SC.NEW_YEARS) + 31))
-    raw = SC.chunked_bars(pool + ["SPY"], "1Day", (FIRST - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    raw = SC.chunked_bars(pool + ["SPY"], "1Day", (FIRST - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ"), **A.full_market())
     daily = {s: [{"d": d_(r["t"]), "o": r["o"], "h": r["h"], "l": r["l"], "c": r["c"], "v": r.get("v") or 0}
                  for r in rows] for s, rows in raw.items()}
     spy = daily.pop("SPY")

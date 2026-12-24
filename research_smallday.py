@@ -34,12 +34,12 @@ def probe():
                 print(f"PROBE bars {feed} {sym}: {e}")
     uni = SC.universe()
     names = {u["sym"]: u for u in uni}
-    monthly = SC.chunked_bars(sorted(names), "1Month", "2016-01-01T00:00:00Z")
+    monthly = SC.chunked_bars(sorted(names), "1Month", "2016-01-01T00:00:00Z", **A.full_market())
     d_ = lambda t: datetime.fromisoformat(t.replace("Z", "+00:00")).date()
     firsts = {s: d_(r[0]["t"]) for s, r in monthly.items() if r}
     today = date(2026, 12, 23)
     pool = [s for s, f in firsts.items() if f >= today - timedelta(days=1096)]
-    raw = SC.chunked_bars(pool, "1Day", "2026-10-01T00:00:00Z")
+    raw = SC.chunked_bars(pool, "1Day", "2026-10-01T00:00:00Z", **A.full_market())
     rows = []
     for s, b in raw.items():
         dv = sorted(x["c"] * x["v"] for x in b[-20:])

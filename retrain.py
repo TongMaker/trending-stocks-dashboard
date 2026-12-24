@@ -246,6 +246,7 @@ def main(argv):
                 import research_daily as R
                 if R.needs_update():
                     R.fetch()
+                R.ask_listing_dates(R.load())            # companies new to the ranking since the last training
             e, bt = {"small": small, "crypto": crypto}[name]()
             if not usable(e["weights"]):
                 raise ValueError(f"unusable weights {e['weights']}")

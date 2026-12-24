@@ -112,7 +112,8 @@ def test_month_ends_and_once_a_month():
         raise RuntimeError("no data")
     T.small, T.crypto = lambda: (calls.append("small"), (entry, bt))[1], lambda: (calls.append("crypto"), (entry, bt))[1]
     import research_daily as R
-    fresh, R.needs_update = R.needs_update, lambda: False
+    data = R.needs_update, R.load, R.ask_listing_dates
+    R.needs_update, R.load, R.ask_listing_dates = (lambda: False), dict, (lambda d: None)
     try:
         def story(p):
             T.main([])
@@ -134,7 +135,7 @@ def test_month_ends_and_once_a_month():
         with_file(None, story)
     finally:
         T.small, T.crypto = real
-        R.needs_update = fresh
+        R.needs_update, R.load, R.ask_listing_dates = data
 
 
 def test_live_bots_use_the_file():

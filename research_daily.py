@@ -222,6 +222,12 @@ def panel(d, old=None):
             "bench": bench, "dv": dv, "atr": atr, "age": age, "hold": hold, "young": young}
 
 
+def ask_listing_dates(d, budget=600):
+    """data/listed.json for every company that prices alone ever put into the ranking."""
+    P = panel(d, {})
+    SC.update_listed({str(s): date.fromordinal(int(f)) for s, f, x in zip(P["syms"], P["first"], P["hold"].any(0)) if x}, budget)
+
+
 def picks(score, ok, k=K):
     """Per session the columns of the k highest scores among `ok` (-1 = none)."""
     x = np.where(ok & np.isfinite(score), score, -np.inf)
@@ -877,10 +883,7 @@ def listed():
     import gzip
     import retrain as T
     d = load()
-    P = panel(d, {})
-    ever = {str(s): date.fromordinal(int(f)) for s, f, x in zip(P["syms"], P["first"], P["hold"].any(0)) if x}
-    print(f"{len(ever)} companies were ever in the ranking", flush=True)
-    SC.update_listed(ever, 3300)
+    ask_listing_dates(d, 3300)
     old = SC.older()
     text = base64.b64encode(gzip.compress(open(SC.LISTED, "rb").read(), 9)).decode()
     for i in range(0, len(text), 4000):
