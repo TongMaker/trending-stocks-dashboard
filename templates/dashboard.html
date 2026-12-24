@@ -1416,15 +1416,14 @@ function renderWatch(sel){
   const none="Nothing scanned yet (market closed or no data).";
   host.replaceChildren(phone()?cards(rows,r=>[r.sym,r.day_pct!=null?pct(r.day_pct,2):"",r.day_pct!=null?cls(r.day_pct):"",short(r),r.price!=null?money(r.price):"—"],none):table([{h:"Stock",l:1,f:r=>el("span",{},el("span",{class:"sym",text:r.sym}),r.name?el("span",{class:"nm",text:r.name}):"")},...(rows.some(r=>r.part)?[{h:"Part",l:1,f:r=>r.part}]:[]),{h:"Price",f:r=>r.price!=null?money(r.price):"—"},{h:"Today",f:r=>r.day_pct!=null?pct(r.day_pct,2):"—",cls:r=>r.day_pct!=null?cls(r.day_pct):""},{h:"What it is doing",l:1,f:short}],rows,none));
 }
-const COIN_KPI={calm:"Calm",nolotto:"No huge jump",liquid:"Volume",high:"Near high",mom7:"No recent jump",trend:"Not stretched"};
 function renderCoins(host,X){
   const all=X.ranking||[],W=Object.entries(X.weights||{}).sort((a,b)=>b[1]-a[1]),rows=all.filter((r,i)=>i<12||/holding|buying|new high/.test(r.note)&&!/waiting/.test(r.note));
   $("trscant").textContent=all.length?`${rows.length} of ${all.length} coins · checked ${agoTxt(X.as_of)}`:"first check is running";
   const cell=v=>el("span",{class:"kc",style:v==null?"":`background:color-mix(in srgb,${css(v>=50?"--up":"--down")} ${Math.round(Math.abs(v-50)*.7)}%,transparent)`,text:v==null?"—":String(Math.round(v))});
   const none="The ranking appears after the bot's first check.",coin=r=>r.sym.split("/")[0];
   host.replaceChildren(phone()?cards(rows,r=>[`${r.rank}. ${coin(r)}`,`Score ${r.score==null?"—":r.score.toFixed(0)}`,"",r.note,`${r.price!=null?money(r.price):"—"}${r.day_pct!=null?", "+pct(r.day_pct,1)+" in 24 h":""}`],none):table([{h:"#",f:r=>String(r.rank)},{h:"Coin",l:1,f:r=>two(el("span",{class:"sym",text:coin(r)}),r.note,1)},{h:"Score",f:r=>el("b",{text:r.score==null?"—":r.score.toFixed(0)})},
-    {h:"Price, 24 h",f:r=>r.price==null?"—":r.day_pct!=null?two(money(r.price),pct(r.day_pct,1),0,cls(r.day_pct)):money(r.price)},{h:"To new high",f:r=>r.to_high==null?"—":r.to_high>=0?"reached":pct(-r.to_high,1)},...W.map(([k])=>({h:COIN_KPI[k]||k,f:r=>cell((r.parts||{})[k])}))],rows,none));
-  $("trscann").textContent=!all.length?"":"Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${COIN_KPI[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+`. The weights come from how well each KPI ranked the next week's returns, ${learnt("crypto").used==="trained"?`learned again every month, on ${memo("crypto")} up to ${dayFull(learnt("crypto").to)}`:"in 2021–2024"}.`;
+    {h:"Price, 24 h",f:r=>r.price==null?"—":r.day_pct!=null?two(money(r.price),pct(r.day_pct,1),0,cls(r.day_pct)):money(r.price)},{h:"To new high",f:r=>r.to_high==null?"—":r.to_high>=0?"reached":pct(-r.to_high,1)},...W.map(([k])=>({h:(X.labels||{})[k]||k,f:r=>cell((r.parts||{})[k])}))],rows,none));
+  $("trscann").textContent=!all.length?"":"Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${(X.labels||{})[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+`. The weights come from how well each KPI ranked the next week's returns, ${learnt("crypto").used==="trained"?`learned again every month, on ${memo("crypto")} up to ${dayFull(learnt("crypto").to)}`:"in 2021–2024"}.`;
 }
 /* ---- Strategies tab */
 function renderScore(T,P){

@@ -31,9 +31,13 @@ ALLOC = float(os.environ.get("CRYPTO_ALLOC") or 0.02)
 RULE = {"kind": "breakout", "n": 20, "score": "fitted", "N": 3, "gate": "BTC>100d", "hold": 7, "renew": False, "stop": 0.0}
 FIXED_WEIGHTS = {"calm": 0.0765, "nolotto": 0.0574, "liquid": 0.051, "high": 0.0437, "mom7": -0.0433, "trend": -0.0229}
 WEIGHTS = trained("crypto", C.KPIS, FIXED_WEIGHTS)      # retrain.py renews them every month
-LOW_IS_GOOD = {"mom7": "did not just jump last week", "mom30": "did not run up in the last 30 days", "mom90": "did not run up in the last 90 days",
-               "smooth": "no steady climb behind it", "high": "well below its 30-day high", "trend": "not far above its 50-day average", "calm": "large daily moves",
-               "liquid": "traded little", "nolotto": "had a huge jump", "rev1": "rose yesterday", "resid": "lagged Bitcoin over 30 days"}     # KPIs with a negative weight
+# short name with a positive weight, short name and description with a negative one (the training decides the sign)
+NAMES = {"mom7": ("Up this week", "No recent jump", "did not just jump last week"), "mom30": ("Up this month", "Not up this month", "did not run up in the last 30 days"),
+         "mom90": ("Up 3 months", "Not up 3 months", "did not run up in the last 90 days"), "smooth": ("Steady climb", "No steady climb", "no steady climb behind it"),
+         "high": ("Near high", "Far from high", "well below its 30-day high"), "trend": ("Above average", "Not stretched", "not far above its 50-day average"),
+         "calm": ("Calm", "Large moves", "large daily moves"), "liquid": ("Volume", "Little volume", "traded little"),
+         "nolotto": ("No huge jump", "Had a jump", "had a huge jump"), "rev1": ("Fell yesterday", "Rose yesterday", "rose yesterday"),
+         "resid": ("Beat Bitcoin", "Behind Bitcoin", "lagged Bitcoin over 30 days")}
 EPOCH = date(2021, 4, 1)                                # the study's first day: "every N days" counts from here
 CACHE, DAYS = "crypto_cache.npz", 130                   # completed days the KPIs need (longest: 100-day average)
 MAX_GAP, ENTRY_MIN = 0.015, 10                          # no buying across a wider bid-ask gap; unfilled entries end after 10 min
@@ -276,7 +280,8 @@ def report(out, now, today, X, t0, pairs, F, S, bars, held, trips, positions, bu
     c, k = bars[3][F["btc"]], int(RULE["gate"].rsplit(">", 1)[-1].rstrip("d")) if "BTC" in RULE["gate"] else 0
     out["filter"] = {"days": k, "btc": fin(c[-1], 2), "average": fin(np.nanmean(c[-k:]), 2), "on": bool(F["ma"][k][F["btc"], -1])} if k else None
     out["ranking"], out["weights"] = rows, {k: fin(abs(w) / max(map(abs, use.values()))) for k, w in use.items()}
-    out["kpis"] = {k: LOW_IS_GOOD.get(k, C.KPIS[k]) if w < 0 else C.KPIS[k] for k, w in use.items()}
+    out["kpis"] = {k: NAMES[k][2] if w < 0 else C.KPIS[k] for k, w in use.items()}
+    out["labels"] = {k: NAMES[k][w < 0] for k, w in use.items()}
     out["universe"] = buy[:RULE["N"]]
     out["positions"] = [{"sym": s, "managed": True, "method": "crypto", "side": "long", "qty": f(positions[flat(s)]["qty"]), "entry": p["entry"],
                          "price": p["price"], "t0": p["t0"], "stop": p["stop"], "upl": p["upl"]} for s, p in held.items() if flat(s) in positions]
