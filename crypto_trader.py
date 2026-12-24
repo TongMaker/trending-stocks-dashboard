@@ -31,7 +31,9 @@ ALLOC = float(os.environ.get("CRYPTO_ALLOC") or 0.02)
 RULE = {"kind": "breakout", "n": 20, "score": "fitted", "N": 3, "gate": "BTC>100d", "hold": 7, "renew": False, "stop": 0.0}
 FIXED_WEIGHTS = {"calm": 0.0765, "nolotto": 0.0574, "liquid": 0.051, "high": 0.0437, "mom7": -0.0433, "trend": -0.0229}
 WEIGHTS = trained("crypto", C.KPIS, FIXED_WEIGHTS)      # retrain.py renews them every month
-LOW_IS_GOOD = {"mom7": "did not just jump last week", "trend": "not far above its 50-day average"}     # KPIs with a negative weight
+LOW_IS_GOOD = {"mom7": "did not just jump last week", "mom30": "did not run up in the last 30 days", "mom90": "did not run up in the last 90 days",
+               "smooth": "no steady climb behind it", "high": "well below its 30-day high", "trend": "not far above its 50-day average", "calm": "large daily moves",
+               "liquid": "traded little", "nolotto": "had a huge jump", "rev1": "rose yesterday", "resid": "lagged Bitcoin over 30 days"}     # KPIs with a negative weight
 EPOCH = date(2021, 4, 1)                                # the study's first day: "every N days" counts from here
 CACHE, DAYS = "crypto_cache.npz", 130                   # completed days the KPIs need (longest: 100-day average)
 MAX_GAP, ENTRY_MIN = 0.015, 10                          # no buying across a wider bid-ask gap; unfilled entries end after 10 min

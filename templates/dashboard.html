@@ -1160,7 +1160,7 @@ function renderSmall(){
   $("scw").replaceChildren(...K.map(k=>el("div",{class:"k"},el("span",{text:k.label}),el("div",{class:"seg"},...[0,1,2,3].map(v=>el("button",{"aria-pressed":String(Math.round(W[k.key]||0)===v),text:String(v),onclick:()=>{W[k.key]=v;renderSmall();}}))))));
   const f1=x=>x==null?"—":(x>=0?"+":"−")+Math.abs(x*100).toFixed(1)+"%";
   const RS=D.research;
-  if(RS)$("scwn").textContent=`The default weights ${learnt("small").used==="trained"?`are learned again every month from how well each KPI ranked the following month's returns, on data up to ${dayFull(learnt("small").to)}`:`come from each KPI's record of ranking the following month's returns in ${RS.is}`}. 0 = ignore, 3 = most important. Your changes re-rank this page only; the bot uses the default weights.`;
+  if(RS)$("scwn").textContent=`The default weights ${learnt("small").used==="trained"?`are learned again every month from how well each KPI ranked the following month's returns, on ${memo("small")} up to ${dayFull(learnt("small").to)}`:`come from each KPI's record of ranking the following month's returns in ${RS.is}`}. 0 = ignore, 3 = most important. Your changes re-rank this page only; the bot uses the default weights.`;
   const rows=D.rows.map(r=>({...r,live:scScore(r,W)}));
   const sk=st.scsort||"live";
   rows.sort((a,b)=>sk==="live"?b.live-a.live:((b.pct||{})[sk]??-1)-((a.pct||{})[sk]??-1));
@@ -1275,12 +1275,13 @@ function cryptoHow(){
   return [["Buys",`Once a day, at midnight UTC: up to ${r.N} coins that closed above their highest price of the last ${r.n} days, best KPI score first. It never bets on falling prices.`],
     ["Sells",`After ${r.hold} days${r.renew?", later if the coin keeps making new highs":""}, or earlier if the price falls below its ${r.n/2}-day low${r.stop?` or ${Math.round(r.stop*100)}% below the buying price`:""}.`],
     ["Market filter",g?`Buys only while Bitcoin is above its ${g.days}-day average. Its last daily close was ${money(g.btc)}, ${g.on?"above":"below"} that average of ${money(g.average)}, so the bot ${g.on?"can buy":"stays in cash"} now.`:""],
-    ["Learns",learnHow("crypto","since 2021")],["In tests",testsOf(DATA.bt_crypto,"btc","After fees")+" Promising, not proven: seven rules that ranked above it failed later, and two coins made most of the later gain."]];
+    ["Learns",learnHow("crypto")],["In tests",testsOf(DATA.bt_crypto,"btc","After fees")+" Promising, not proven: seven rules that ranked above it failed later, and two coins made most of the later gain."]];
 }
-function learnHow(k,since){
+const memo=k=>{const m=learnt(k).memory;return m?`the last ${m/12} years of data`:"all past data"};
+function learnHow(k){
   const t=learnt(k),T=DATA.training||{};if(!t.to)return "";
   const next=new Date(Date.UTC(+T.month.slice(0,4),+T.month.slice(5,7),1)),late=Date.now()-next>8*864e5;
-  return `Its ranking is trained again at the start of every month on all data ${since}. Last trained on data up to ${dayFull(t.to)}`+(t.used==="trained"?".":"; the new weights did not pass the safety check, so it keeps the fixed ones.")+(late?" The next training is overdue.":` Next: ${next.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"})}.`);
+  return `Its ranking is trained again at the start of every month on ${memo(k)}. Last trained on data up to ${dayFull(t.to)}.`+(late?" The next training is overdue.":` Next: ${next.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"})}.`);
 }
 function testsOf(T,bench,what){
   if(!T||!T.strategies)return "";const a=T.strategies.find(s=>s.live),b=T.strategies.find(s=>s.key===bench),v=(s,k)=>pct(s.split[k].base.total_return*100,0),y=T.split.oos[0].slice(0,4);
@@ -1296,7 +1297,7 @@ function botHow(k){
     small:[["Holding part",`Buys the top ${R.top} small companies, keeps each while it ranks in the top ${R.keep}, and sells ${Math.round(R.stop*100)}% below the buying price. It trades from 10:35 AM ET, when the gap between buying and selling prices costs about 0.06%; at 9:31 it is 0.4%.`],
       ["Fast part",((sp.d.B||{}).enabled===false?"Paused: it opens no new trades and its 5% stays in cash. When running, it picks":"Picks")+" the ten newer companies with the busiest opening at 9:36 AM ET, trades them on 5-minute bars, and closes everything before the market closes. It skips a stock whose buying and selling prices are more than 0.3% apart."],
       ["Market filter",(R.weak?`The holding part buys at ${Math.round(R.weak*100)}% size while SPY is below its 200-day average.`:"The holding part stays in cash while SPY is below its 200-day average.")+spy],
-      ["Learns",learnHow("small","since 2018")],["In tests",testsOf(DATA.bt_small,"spy","Holding part")+" Fast part: none of 205 setups made money after costs. No proven edge."]],
+      ["Learns",learnHow("small")],["In tests",testsOf(DATA.bt_small,"spy","Holding part")+" Fast part: none of 205 setups made money after costs. No proven edge."]],
     daily:[["Holds",`SPY while it closes above its 200-day average, and always around the turn of the month and in the last days of the year.${spy}`],["Next trade",sch?`Buy at the open on ${dayTxt(sch.buy_open)}, sell at the open on ${dayTxt(sch.sell_open)}.`:""],
       ["In tests","Lower returns than always holding SPY, but smaller drops."]],
     options:[["Sells","Weekly SPY put spreads while SPY is above its 200-day average."],["Now",(G.trend==null?"":G.trend?"It can open trades. ":"It opens nothing new, because SPY is below that average. ")+"An older put is only being managed until it expires."],
@@ -1423,7 +1424,7 @@ function renderCoins(host,X){
   const none="The ranking appears after the bot's first check.",coin=r=>r.sym.split("/")[0];
   host.replaceChildren(phone()?cards(rows,r=>[`${r.rank}. ${coin(r)}`,`Score ${r.score==null?"—":r.score.toFixed(0)}`,"",r.note,`${r.price!=null?money(r.price):"—"}${r.day_pct!=null?", "+pct(r.day_pct,1)+" in 24 h":""}`],none):table([{h:"#",f:r=>String(r.rank)},{h:"Coin",l:1,f:r=>two(el("span",{class:"sym",text:coin(r)}),r.note,1)},{h:"Score",f:r=>el("b",{text:r.score==null?"—":r.score.toFixed(0)})},
     {h:"Price, 24 h",f:r=>r.price==null?"—":r.day_pct!=null?two(money(r.price),pct(r.day_pct,1),0,cls(r.day_pct)):money(r.price)},{h:"To new high",f:r=>r.to_high==null?"—":r.to_high>=0?"reached":pct(-r.to_high,1)},...W.map(([k])=>({h:COIN_KPI[k]||k,f:r=>cell((r.parts||{})[k])}))],rows,none));
-  $("trscann").textContent=!all.length?"":"Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${COIN_KPI[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+`. The weights come from how well each KPI ranked the next week's returns, ${learnt("crypto").used==="trained"?`learned again every month, on data up to ${dayFull(learnt("crypto").to)}`:"in 2021–2024"}.`;
+  $("trscann").textContent=!all.length?"":"Score and KPIs run from 0 to 100, compared with the other coins; higher is better. "+W.map(([k,w])=>`${COIN_KPI[k]||k}: ${(X.kpis||{})[k]} (weight ${Math.round(w*100)}%)`).join(" · ")+`. The weights come from how well each KPI ranked the next week's returns, ${learnt("crypto").used==="trained"?`learned again every month, on ${memo("crypto")} up to ${dayFull(learnt("crypto").to)}`:"in 2021–2024"}.`;
 }
 /* ---- Strategies tab */
 function renderScore(T,P){
@@ -1444,7 +1445,7 @@ const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.windo
   sub:"“Trained every month” uses only what was known before each month.",
   note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.3% cost on each buy and each sell (All newer companies and SPY: no costs).`,
   after:"The data includes companies that were later taken off the market. Results swing a lot with single stocks: compare the line without the best one. No proven edge over SPY.",
-  info:{trained:"<b>Trained every month</b> — the ranking learns again at every month's end from all data since 2018, then trades the next month. Buys the 10 best-ranked small companies, keeps each while it stays in the top 30, sells 15% below the buying price. Buys at half size while SPY is below its 200-day average.",
+  info:{trained:"<b>Trained every month</b> — the ranking learns again at every month's end from the last 3 years of data, then trades the next month. Buys the 10 best-ranked small companies, keeps each while it stays in the top 30, sells 15% below the buying price. Buys at half size while SPY is below its 200-day average.",
     fixed:"<b>Fixed weights</b> — the same rule, ranked with the weights set by hand in December 2026. Those were tuned on Nov 2023 – Jun 2025, so that stretch looks better than it should.",
     nobest:"<b>Live rule without its best stock</b> — the same rule, with its biggest finished winner since 2024 taken off the list.",
     cash:"<b>Cash in weak markets</b> — the live rule, but it buys nothing and sells everything while SPY is below its 200-day average.",
@@ -1460,7 +1461,7 @@ const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.windo
 const CRYPTO_TXT=T=>({simple:true,win:`${T.window.sessions} days · ${T.window.start} → ${T.window.end} · daily decisions`,
   note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.25% fee plus half of each coin's price gap on every buy and every sell.`,
   after:"Of 1,712 rules, this buying rule ranked 8th in the first period. The seven above it lost money in the later months, so those months helped to choose it and its later result looks better than it should. Two coins (GRT, UNI) made most of the later gain.",
-  info:{trained:"<b>KPI weights trained every month</b> — buys up to 3 coins that closed above their 20-day high, best KPI score first; sells after 7 days or below the 10-day low. Buys only while Bitcoin is above its 100-day average. The score learns again every month from all data since 2021.",
+  info:{trained:"<b>KPI weights trained every month</b> — buys up to 3 coins that closed above their 20-day high, best KPI score first; sells after 7 days or below the 10-day low. Buys only while Bitcoin is above its 100-day average. The score learns again every month from the last 3 years of data.",
     fixed:"<b>Fixed weights</b> — the same rule, with the weights learned from 2021–2024 and never changed.",
     nofilter:"<b>Without the Bitcoin filter</b> — the live rule, but it buys in weak markets too.",
     volume:"<b>Most traded first</b> — the live rule, but it picks among new highs by trading volume instead of the KPI score.",

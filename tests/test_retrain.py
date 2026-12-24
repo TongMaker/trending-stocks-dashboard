@@ -1,4 +1,4 @@
-"""Monthly training: weights are read safely, the safety check does what it says, nothing is learned from the future, one run a month."""
+"""Monthly training: weights are read safely, nothing is learned from the future or from data older than the memory, one run a month."""
 import json
 import os
 import tempfile
@@ -26,12 +26,12 @@ def with_file(content, fn):
             common.TRAINED, T.TRAINED = old
 
 
-def test_weights_fall_back_when_missing_damaged_or_rejected():
+def test_weights_fall_back_only_when_missing_or_damaged():
     read = lambda c: with_file(c, lambda p: common.trained("small", FIXED, FIXED))
-    good = {"small": {"used": "trained", "weights": {"a": 3.0}}}
-    assert read(good) == {"a": 3.0}
-    for bad in (None, "{broken", {}, {"small": {"used": "fixed", "weights": {"a": 3.0}}}, {"small": {"used": "trained", "weights": {"zz": 1.0}}},
-                {"small": {"used": "trained", "weights": {"a": "3"}}}, {"small": {"used": "trained", "weights": {"a": 0}}}, {"small": {"used": "trained", "weights": {}}}):
+    assert read({"small": {"used": "trained", "weights": {"a": 3.0}}}) == {"a": 3.0}
+    assert read({"small": {"used": "fixed", "weights": {"a": 3.0}}}) == {"a": 3.0}      # files from before Dec 24 2026: always trade what was trained
+    for bad in (None, "{broken", {}, {"small": {"weights": {"zz": 1.0}}}, {"small": {"weights": {"a": "3"}}}, {"small": {"weights": {"a": 0}}},
+                {"small": {"weights": {"a": 500.0}}}, {"small": {"weights": {}}}, {"small": {"weights": [1]}}, {"small": {}}):
         assert read(bad) == FIXED, bad
 
 
@@ -39,30 +39,17 @@ def series(seed, mean, n=900):
     return np.random.default_rng(seed).normal(mean, 0.01, n)
 
 
-def test_safety_check_rejects_only_clearly_worse():
-    dts = [date(2022, 1, 1) + timedelta(days=i) for i in range(900)]
-    seen = np.ones(900, bool)
-    a = series(1, 0.0008)
-    same = T.check(a, a.copy(), dts, seen, 252, [(a, a)] * 3)
-    assert same["ok"]
-    worse = a - 0.001
-    assert not T.check(a, worse, dts, seen, 252, [(a, worse)] * 3)["ok"]
-    better = a + 0.0005
-    assert T.check(a, better, dts, seen, 252, [(a, better)] * 3)["ok"]
-    crash = better.copy()
-    crash[400:445] = -0.02                       # same or better otherwise, but a far deeper fall
-    c = T.check(a, crash, dts, seen, 252, [(a, better)] * 3)
-    assert c["dd_trained"] < c["dd_fixed"] - 0.10 and not c["ok"]
-
-
-def test_check_ignores_the_months_the_fixed_weights_were_tuned_on():
+def test_comparison_counts_only_months_the_fixed_weights_were_not_tuned_on():
     dts = [date(2022, 1, 1) + timedelta(days=i) for i in range(900)]
     a = series(1, 0.0008)
     b = a.copy()
     b[:300] -= 0.01
     unseen = np.arange(900) >= 300
-    assert T.check(a, b, dts, unseen, 252, [(a, b)] * 3)["ok"]
-    assert not T.check(a, b, dts, np.ones(900, bool), 252, [(a, b)] * 3)["ok"]
+    c = T.compare(a, b, dts, unseen, 252, [(a, b)] * 3)
+    assert c["fixed"] == c["trained"] == round(float(np.prod(1 + a[300:]) - 1), 4) and c["dd_fixed"] == c["dd_trained"] < 0
+    assert c["sharpe_fixed"] == c["sharpe_trained"] and c["months"] == len({(d.year, d.month) for d in dts[300:]}) and "ok" not in c
+    c = T.compare(a, b, dts, np.ones(900, bool), 252, [(a, b)] * 3)
+    assert c["trained"] < c["fixed"] and c["sharpe_trained"] < c["sharpe_fixed"] and c["dd_trained"] < c["dd_fixed"]
 
 
 def test_small_training_never_uses_unfinished_months():
@@ -75,13 +62,32 @@ def test_small_training_never_uses_unfinished_months():
     assert M.train(180 + T.H).tolist() == [0.0, 1.0] and M.train(50) is None
 
 
+def test_old_data_leaves_the_memory():
+    old, new = [-0.1, 0.1], [0.1, -0.1]
+    n = 21 * T.MEMORY["small"]
+    M = T.Small.__new__(T.Small)
+    M.keys = ("x", "y")
+    M.ics = np.array([[-90.0, 90.0]] * 500 + [new] * (n + T.H))
+    e = len(M.ics) - 1
+    assert M.train(e).tolist() == [1.0, 0.0] and M.train(e - 1).tolist() == [0.0, 1.0]      # one session earlier, one old row is still inside
+    k = round(30.4 * T.MEMORY["crypto"])
+    noise = np.random.default_rng(0).normal(0, 0.01, (500 + k + T.Coins.H + 1, 2))
+    C = T.Coins.__new__(T.Coins)
+    C.keys, C.a = ["x", "y"], 0
+    C.ics = np.array([old] * 500 + [new] * (k + T.Coins.H + 1)) + noise
+    w = C.train(len(C.ics))
+    assert 0.09 < w["x"] < 0.11 and -0.11 < w["y"] < -0.09
+    C.ics[-T.Coins.H - 1:] = 90.0                # outcomes that are not over yet must not matter
+    assert C.train(len(C.ics)) == w and C.train(60) == {}
+
+
 def test_month_ends_and_once_a_month():
     d = [date(2026, 1, 30), date(2026, 2, 2), date(2026, 2, 27), date(2026, 3, 2)]
     assert T.month_ends(d) == [0, 2]
     calls = []
     real = T.small, T.crypto
     bt = {"strategies": []}
-    entry = {"weights": {"a": 1.0}, "to": "2026-11-30", "from": "2019-01-02", "check": {"ok": True}}
+    entry = {"weights": {"a": 1.0}, "to": "2026-11-30", "from": "2019-01-02", "check": {}}
 
     def broken():
         calls.append("crypto")
@@ -103,6 +109,10 @@ def test_month_ends_and_once_a_month():
             n = len(calls)
             T.main([])
             assert len(calls) == n + 2
+            T.crypto = lambda: ({**entry, "weights": {}}, bt)      # nothing usable was learned: the same as a failure
+            T.main(["--force"])
+            j = json.load(open(p))
+            assert j["failed"] == ["crypto"] and j["crypto"]["weights"] == {"a": 1.0} and "unusable" in j["log"][-1]["error"]
         with_file(None, story)
     finally:
         T.small, T.crypto = real

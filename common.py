@@ -66,12 +66,14 @@ def read_json(path) -> dict:
 TRAINED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "trained.json")      # written once a month by retrain.py
 
 
+def usable(w) -> bool:
+    return isinstance(w, dict) and any(w.values()) and all(isinstance(x, (int, float)) and abs(x) < 100 for x in w.values())
+
+
 def trained(bot, keys, fixed) -> dict:
-    """KPI weights of the last monthly training, or `fixed` when there are none, they are damaged or the safety check chose the fixed ones."""
-    e = read_json(TRAINED).get(bot) or {}
-    w = e.get("weights")
-    good = e.get("used") == "trained" and isinstance(w, dict) and set(w) <= set(keys) and all(isinstance(x, (int, float)) and abs(x) < 100 for x in w.values()) and any(w.values())
-    return w if good else dict(fixed)
+    """KPI weights of the last monthly training, or `fixed` when there are none or the file is damaged."""
+    w = (read_json(TRAINED).get(bot) or {}).get("weights")
+    return w if usable(w) and set(w) <= set(keys) else dict(fixed)
 
 
 def write_json(path, obj) -> None:

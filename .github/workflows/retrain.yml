@@ -1,5 +1,5 @@
 name: Monthly training
-# Trains the KPI weights of the small-company and crypto bots again on all history up to the last completed month (retrain.py).
+# Trains the KPI weights of the small-company and crypto bots again on the last 3 years of data (retrain.py); the bots trade them from the next day.
 # Runs on the first days of the month, before the market opens; the Saturdays repeat it if GitHub skipped those (it stops when the month is done).
 # The monthly commit also keeps GitHub from switching off scheduled workflows after 60 quiet days.
 on:
