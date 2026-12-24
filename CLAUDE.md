@@ -52,7 +52,7 @@ while the bots run.
 | tests/ | offline suite + in-memory broker | `python -I tests/run.py` |
 | live.py | the runner: phases open / pre / closed, background jobs, hand-over | `BOTS`, `PAGE`, `LIVE_LOOP=off` |
 | common.py | helpers every bot shares: `ts`, `f`, `Actions` (log), `trade_stats`, `read_json`, `write_json`, `LIVE` | |
-| tools/ | `run_log.py` (condensed Actions logs), `preview.py` (offline UI preview), `order_check.py` (mode `order_check`: a $12 Bitcoin round trip on the paper account) | |
+| tools/ | `run_log.py` (condensed Actions logs), `preview.py` (offline UI preview), `order_check.py` (mode `order_check`: a $12 Bitcoin round trip on the paper account), `rehearsal.py` (a whole simulated session of all stock bots sharing one account) | |
 
 ## Rules
 - Paper trading only. Never put keys in code, commits, logs or chat; they live in repo secrets.
