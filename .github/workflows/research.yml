@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, export_small, export_crypto, smallday_probe, smallday, daily_fetch, daily_legs, daily_small]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, export_small, export_crypto, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check]
 jobs:
   research:
     runs-on: ubuntu-latest

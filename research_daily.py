@@ -458,5 +458,72 @@ def small():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+# ---------------------------------------------------------------- study "check" (declared before the run)
+# The auction rules that passed, under live conditions. Shorts: one-day jumps above 60% are put back in (dropping them flatters a short
+# seller), only names Alpaca lends today, with and without a far stop. Nights: against simply holding the whole group.
+# Adopt a short rule if, lendable names only with a 25% stop, it is net positive in 2019-23 and 2024-26, at 1.5x costs, without its five
+# best names and in >= 2 of the 3 later years; of those the best 2019-23 Sharpe. Adopt a night rule if it also beats its group's average
+# night in both periods; again the best 2019-23 Sharpe.
+def check():
+    P = panel(load())
+    days, last, O, H, C = P["days"], int(P["days"][-1]), P["O"], P["H"], P["C"]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rawday, up = C / O - 1, H / O - 1
+    fwd = lambda x: np.vstack([x[1:], np.full((1, x.shape[1]), np.nan)])
+    etb = P["etb"].astype(bool)[None, :]
+    print(f"jumps above 60% in a session among new companies: {int((np.abs(rawday) > 0.6)[P['group']['new']].sum())} | lendable today: "
+          f"{(P['group']['new'] & etb).sum() / P['group']['new'].sum():.0%} of new-company days")
+    spy = P["bench"]["SPY"]
+    legs_spy = {"night": np.r_[np.nan, spy[0][1:] / spy[1][:-1] - 1], "short": spy[1] / spy[0] - 1}
+
+    def show(nm, r, c, top, lab):
+        a, b = stats(r, c, days, IS0, IS1), stats(r, c, days, IS1 + 1, last)
+        o, by = days > IS1, {}
+        for v, j in zip((r[o] - c).ravel(), top[o].ravel()):
+            if np.isfinite(v):
+                by[j] = by.get(j, 0) + v
+        r2 = np.where(np.isin(top, sorted(by, key=lambda j: -by[j])[:5]), np.nan, r)
+        ys = [stats(r, c, days, date(y, 1, 1).toordinal(), date(y, 12, 31).toordinal())["net"] for y in range(2019, 2027)]
+        hard, wo = stats(r, 1.5 * c, days, IS1 + 1, last)["net"], stats(r2, c, days, IS1 + 1, last)["net"]
+        good = a["net"] > 0 and b["net"] > 0 and hard > 0 and wo > 0 and sum(v > 0 for v in ys[5:]) >= 2
+        d = np.where(np.isfinite(r).sum(1) >= 3, np.nansum(r - c, axis=1) / K, 0.0)
+        print(f"  {'PASS' if good else 'fail'} {lab:26s} IS {line(a)} | OOS {line(b)} | x1.5 {hard:+.1f} | w/o 5 best {wo:+.1f} | worst day {d[days >= IS0].min()*100:+.1f}% | by year "
+              + " ".join(f"{v:+.0f}" for v in ys), flush=True)
+        return d
+
+    book_ = {}
+    for g, s, sign in (("new", "tug20", 1), ("new", "atr", 1), ("new", "tug60", 1), ("new", "on60", 1)):
+        nm = f"new high {s} short"
+        print(nm)
+        for lab, ok, src, stop in (("as tested", P["group"][g], P["day"], 0), ("jumps back in", P["group"][g], rawday, 0), ("lendable only", P["group"][g] & etb, rawday, 0),
+                                   ("lendable, 15% stop", P["group"][g] & etb, rawday, .15), ("lendable, 25% stop", P["group"][g] & etb, rawday, .25)):
+            top = picks(sign * P["sig"][s], ok)
+            x = np.where(up >= stop, stop + 0.005, src) if stop else src
+            r = np.take_along_axis(-fwd(x), np.maximum(top, 0), axis=1)
+            r[top < 0] = np.nan
+            book_[nm, lab] = show(nm, r, COST[g], top, lab)
+    for g, s, sign in (("active", "day20", -1), ("active", "r5", -1), ("new", "tug20", 1)):
+        nm = f"{g} {'high' if sign > 0 else 'low'} {s} night"
+        print(nm)
+        top = picks(sign * P["sig"][s], P["group"][g])
+        r = leg_returns(P, top, "night")
+        book_[nm, "all"] = show(nm, r, COST[g], top, "all")
+        f = np.full_like(P["on"], np.nan); f[:-2] = P["on"][2:]; f[~P["group"][g]] = np.nan
+        grp = np.nanmean(f, axis=1, keepdims=True)
+        ex = r - grp
+        for a, b, w in ((IS0, IS1, "2019-23"), (IS1 + 1, last, "2024-26")):
+            m = (days >= a) & (days <= b)
+            q = np.nanmean(ex[m], axis=1)
+            q = q[np.isfinite(q)]
+            print(f"    over the group's average night {w}: {q.mean()*1e4:+.1f} bps (t {q.mean()/q.std()*len(q)**.5:+.1f}); group {np.nanmean(grp[m])*1e4:+.1f}, SPY {np.nanmean(legs_spy['night'][m])*1e4:+.1f}")
+    k = list(book_)
+    M = np.corrcoef(np.array([book_[x][days >= IS0] for x in k]))
+    print("correlations: " + " | ".join(f"{a[0]} [{a[1]}] ~ {b[0]} [{b[1]}] {M[i, j]:+.2f}" for i, a in enumerate(k) for j, b in enumerate(k) if i < j and a[1] in ("lendable, 25% stop", "all") and b[1] in ("lendable, 25% stop", "all")))
+    # which names would it take now?
+    for g, s, sign, ok in (("new", "tug20", 1, etb), ("new", "atr", 1, etb), ("active", "day20", -1, True), ("active", "r5", -1, True)):
+        t = picks(sign * P["sig"][s], P["group"][g] & ok)[-1]
+        print(f"next {g} {s}: " + ", ".join(f"{P['syms'][j]} ${C[-1, j]:.0f}" for j in t if j >= 0))
+
+
 if __name__ == "__main__":
-    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small}[sys.argv[1]]()
+    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check}[sys.argv[1]]()
