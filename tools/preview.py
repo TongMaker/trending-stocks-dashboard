@@ -157,9 +157,19 @@ for _i, _s in enumerate(_ss):
     _b = stocks[_i % len(stocks)]
     _n = _short.get(_s, 260)
     small_market["stocks"].append({**_b, "sym": _s, "name": f"{_s} Young Co (FAKE DATA)", "daily": {k: v[-_n:] for k, v in _b["daily"].items()}})
+import test_crypto as TC  # noqa: E402
+with TC.desk(**{k: v for k, v in TC.X.RULE.items() if k != "gate"}, gate="none") as _d:          # the real bot code on fake coins
+    for _s in TC.PAIRS:
+        _d.path(_s, -0.004)
+    TC._to(_d, 1, AAA=1.3, CCC=1.25)
+    TC.tick(_d)
+    TC._to(_d, 2)
+    crypto, _ = TC.tick(_d)
+crypto["filter"] = {"days": 100, "btc": 87250.0, "average": 98400.0, "on": False}
 payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
+           "crypto_bot": crypto, "bt_crypto": json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "bt_crypto.json"))),
            "small_caps": small, "small_market": small_market,
-           "curves": {"small": [[(datetime.now(timezone.utc) - timedelta(minutes=5 * (40 - i))).isoformat(timespec="seconds"), round(0.2 * i - (i % 7) + (0 if i else 0), 2)] for i in range(41)]},
+           "curves": {"crypto": crypto.pop("curve"), "small": [[(datetime.now(timezone.utc) - timedelta(minutes=5 * (40 - i))).isoformat(timespec="seconds"), round(0.2 * i - (i % 7) + (0 if i else 0), 2)] for i in range(41)]},
            "small_swing": {"as_of": bot["as_of"], "status": "in cash", "mode": "multi-day", "alloc": 0.1,
                          "rules": {"top": 10, "keep": 20, "stop": 0.15}, "trend": {"on": False, "spy": 731.55, "ma200": 736.16},
                          "universe": [r["sym"] for r in small["rows"][:10]], "stats": {"trades": 0}, "positions": [], "trades": [],

@@ -1,5 +1,6 @@
-"""Crypto paper bot: buys the best-ranked coins (long only) and holds them for days; live.py calls it every minute, day
-and night. Coins are re-ranked once a day at 00:00 UTC with the KPIs and rule of research_crypto.py (crypto_signals.py).
+"""Crypto paper bot: buys coins that break out to a new high, best KPI score first, and holds them for days (long only).
+live.py calls it every minute, day and night; the decision is made once a day from completed UTC days, with the KPIs and
+the rule of research_crypto.py (same code: crypto_signals.py).
 
 Stateless: everything is read back from its own Alpaca paper orders, `cr-<COIN>-<yyyymmdd>-<try>` (entries) and
 `crx-<why>-<COIN>-<time>` (exits). A stop-limit order rests at Alpaca, so the stop works between ticks as well.
@@ -24,9 +25,11 @@ from common import LIVE, Actions, bot_enabled, f, trade_stats, ts, write_json
 
 TAG, XTAG = "cr-", "crx-"
 ALLOC = float(os.environ.get("CRYPTO_ALLOC") or 0.02)
-RULE = {"kind": "rank", "score": "fitted", "N": 5, "keep": 10, "every": 1, "gate": "coin>20d+BTC>50d", "stop": 0.15, "hold": 0}
-WEIGHTS = {}
-EPOCH = date(2021, 4, 1)                                # the study's first day: days between re-rankings count from here
+# Chosen on Apr 2021 - Dec 2024, checked on 2025-26 (research_crypto.py, runs 51554473082 and 51559395417; PROGRESS row 44)
+RULE = {"kind": "breakout", "n": 20, "score": "fitted", "N": 3, "gate": "BTC>100d", "hold": 7, "renew": False, "stop": 0.25}
+WEIGHTS = {"calm": 0.0765, "nolotto": 0.0574, "liquid": 0.051, "high": 0.0437, "mom7": -0.0433, "trend": -0.0229}
+LOW_IS_GOOD = {"mom7": "did not just jump last week", "trend": "not far above its 50-day average"}     # KPIs with a negative weight
+EPOCH = date(2021, 4, 1)                                # the study's first day: "every N days" counts from here
 CACHE, DAYS = "crypto_cache.npz", 130                   # completed days the KPIs need (longest: 100-day average)
 MAX_GAP, ENTRY_MIN = 0.015, 10                          # no buying across a wider bid-ask gap; unfilled entries end after 10 min
 flat = lambda s: s.replace("/", "")
@@ -121,6 +124,20 @@ def plan(X, t0, pairs, held):
     return {pairs[i] for i in keep}, [pairs[i] for i in buy], F, S, bars
 
 
+def expired(e, i, F):
+    """Is the holding time of coin i, bought on day index e, over today? A new breakout on the last day extends it."""
+    n = RULE["hold"]
+    if not n:
+        return False
+    if e < 0:
+        e %= n                                                         # bought before the history starts
+    while DAYS - e >= n:
+        e += n
+        if not (RULE.get("renew") and F["B"][RULE["n"]][i, e - 1] and F["G"][RULE["gate"]][i, e - 1]):
+            return True
+    return False
+
+
 def tick(out, act, now):
     today, day = now.replace(hour=0, minute=0, second=0, microsecond=0), now.strftime("%Y%m%d")
     after = (now - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -171,10 +188,11 @@ def tick(out, act, now):
         guard = [o for o in working if o["symbol"] == s and o["client_order_id"].startswith(f"{XTAG}stop-")]
         if any(o["symbol"] == s and o["client_order_id"].startswith(XTAG) and o not in guard for o in working):
             continue                                                   # an exit is already on its way
-        old = ts(h["t0"]) < today
+        born = int(ts(h["t0"]).timestamp() - t0) // 86400              # day index of the purchase
         why = ("stop_market" if h["stop"] and h["price"] and h["price"] < h["stop"] * 0.995 else
-               "time" if RULE["hold"] and today - ts(h["t0"]).replace(hour=0, minute=0, second=0, microsecond=0) >= timedelta(days=RULE["hold"]) else
-               ("rank" if gate[row[s]] else "trend") if old and s not in keep else None)
+               "time" if born < DAYS and expired(born, row[s], F) else
+               "low" if RULE["kind"] == "breakout" and F["X"][RULE["n"]][row[s], max(0, born):].any() else      # any day since, in case a day was missed
+               ("rank" if gate[row[s]] else "trend") if RULE["kind"] == "rank" and born < DAYS and s not in keep else None)
         inc, pinc, stamp = assets[s].get("min_trade_increment"), assets[s].get("price_increment"), int(now.timestamp())
         if why:
             for o in guard:
@@ -192,7 +210,7 @@ def tick(out, act, now):
             if float(q) > 0:
                 send("protect", f"stop for {s} at {num(h['stop'], pinc)}", s, qty=q, side="sell", type="stop_limit", stop_price=num(h["stop"], pinc),
                      limit_price=num(h["stop"] * 0.98, pinc), client_order_id=f"{XTAG}stop-{flat(s)}-{stamp}")
-    gone = {t["sym"] for t in trips if ts(t["t1"]) >= today}           # sold today: not bought back, slot stays empty until tomorrow
+    gone = {t["sym"] for t in trips if ts(t["t1"]) >= today and t["reason"] != "time"}      # not bought back before tomorrow
     busy = set(held) | {o["symbol"] for o in working}
     stopped = {t["sym"] for t in trips if ts(t["t1"]) >= today and t["reason"].startswith("stop")}
     slot, cash = f(account["equity"]) * ALLOC / RULE["N"], min(f(account.get("cash"), 0), f(account.get("non_marginable_buying_power"), f(account.get("cash"), 0)))
@@ -226,8 +244,12 @@ def tick(out, act, now):
 
 
 def report(out, now, today, X, t0, pairs, F, S, bars, held, trips, positions, buy, notes):
+    """The coin ranking with every KPI (0-100, higher = better), the market filter, positions, trades and the gain curve."""
     row, sc, gate = {s: i for i, s in enumerate(pairs)}, S[RULE["score"]][:, -1], F["G"][RULE["gate"]][:, -1]
     use = {"fitted": WEIGHTS or C.PRIOR, "prior": C.PRIOR}.get(RULE["score"], {RULE["score"]: 1})
+    good = lambda k, i: F["P"][k][i, -1] if use[k] > 0 else 1 - F["P"][k][i, -1]
+    n = RULE.get("n") or 20
+    level = np.nanmax(bars[1][:, -n:], 1)                              # today's close must beat this high
     order = sorted((i for i in range(len(pairs)) if np.isfinite(sc[i])), key=lambda i: -sc[i])
     h = int(now.timestamp() - t0) // 3600
     fin = lambda x, d=4: round(float(x), d) if math.isfinite(x) else None      # NaN would break the page
@@ -237,16 +259,17 @@ def report(out, now, today, X, t0, pairs, F, S, bars, held, trips, positions, bu
         seen = px[np.isfinite(px)]
         ago = px[:max(0, h - 23)]
         ago = ago[np.isfinite(ago)]
-        rows.append({"sym": s, "rank": rank, "score": fin(sc[i], 3), "ok": bool(gate[i]), "price": fin(seen[-1], 8) if len(seen) else None,
-                     "day_pct": fin((seen[-1] / ago[-1] - 1) * 100, 2) if len(ago) else None, "parts": {k: fin(F["P"][k][i, -1], 2) for k in use},
-                     "note": "holding" if s in held else notes.get(s) or ("next in line" if s in buy else "ranked too low" if gate[i] else "filter says wait")})
-    btc, days = F["btc"], int(datetime.fromtimestamp(t0, timezone.utc).date().toordinal()) + DAYS - EPOCH.toordinal()
-    c = bars[3][btc]
-    out["btc"] = {"price": fin(c[-1], 2), **{f"ma{n}": fin(np.nanmean(c[-n:]), 2) for n in (50, 100)}}
-    out["ranking"], out["weights"], out["kpis"] = rows, {k: fin(w) for k, w in use.items()}, {k: C.KPIS[k] for k in use}
-    out["next_rank"] = (today + timedelta(days=-days % RULE["every"] or RULE["every"])).date().isoformat()
-    out["universe"] = [s for s in buy] or [r["sym"] for r in rows[:RULE["N"]]]
-    out["scanner"] = [{k: r[k] for k in ("sym", "price", "day_pct", "note")} for r in rows[:max(10, RULE["keep"])]]
+        gap = float(seen[-1] / level[i] - 1) * 100 if len(seen) else math.nan
+        rows.append({"sym": s, "rank": rank, "score": fin((sc[i] + 0.5) * 100, 1), "price": fin(seen[-1], 8) if len(seen) else None,
+                     "day_pct": fin((seen[-1] / ago[-1] - 1) * 100, 2) if len(ago) else None, "parts": {k: fin(good(k, i) * 100, 0) for k in use},
+                     "to_high": fin(gap, 2), "note": "holding" if s in held else notes.get(s) or (
+                         ("new high: every slot is in use" if RULE["kind"] == "breakout" else "next in line") if s in buy else
+                         "waiting for the market filter" if not gate[i] else f"waiting for a new {n}-day high" if RULE["kind"] == "breakout" else "ranked too low")})
+    c, k = bars[3][F["btc"]], int(RULE["gate"].rsplit(">", 1)[-1].rstrip("d")) if "BTC" in RULE["gate"] else 0
+    out["filter"] = {"days": k, "btc": fin(c[-1], 2), "average": fin(np.nanmean(c[-k:]), 2), "on": bool(F["ma"][k][F["btc"], -1])} if k else None
+    out["ranking"], out["weights"] = rows, {k: fin(abs(w) / max(map(abs, use.values()))) for k, w in use.items()}
+    out["kpis"] = {k: LOW_IS_GOOD.get(k, C.KPIS[k]) if w < 0 else C.KPIS[k] for k, w in use.items()}
+    out["universe"] = buy[:RULE["N"]]
     out["positions"] = [{"sym": s, "managed": True, "method": "crypto", "side": "long", "qty": f(positions[flat(s)]["qty"]), "entry": p["entry"],
                          "price": p["price"], "t0": p["t0"], "stop": p["stop"], "upl": p["upl"]} for s, p in held.items() if flat(s) in positions]
     out["trades"], out["stats"] = trips[:60], trade_stats(trips)
@@ -266,7 +289,7 @@ def main():
         out["status"], out["error"] = "error", str(e)[:300]
     out["actions"] = act
     write_json("crypto_bot.json", out)
-    print("crypto bot:", out["status"], "| coins:", " ".join(out.get("universe") or []), "| open:", len(out.get("positions") or []), "| actions:", len(act))
+    print("crypto bot:", out["status"], "| filter:", "on" if (out.get("filter") or {}).get("on", True) else "off", "| new highs:", " ".join(out.get("universe") or []) or "none", "| open:", len(out.get("positions") or []), "| actions:", len(act))
 
 
 if __name__ == "__main__":

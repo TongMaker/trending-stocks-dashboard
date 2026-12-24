@@ -10,7 +10,7 @@ import math
 import statistics as stt
 import sys
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import alpaca_api as A
 from backtest import monthly
@@ -115,39 +115,34 @@ def small():
 
 def crypto():
     import numpy as np
+    import crypto_signals as C
     import crypto_trader as B
     import research_crypto as R
-    data, half, t0, n = R.load()
-    D = n // R.DAY
-    d0 = datetime.fromtimestamp(t0, timezone.utc).date()
-    lo, hi = 45, (date.fromisoformat(R.IS_END) - d0).days + 1
-    days = [d0 + timedelta(days=i) for i in range(lo, D)]
-    split = {"is": (days[0], date.fromisoformat(R.IS_END)), "oos": (d0 + timedelta(days=hi), days[-1])}
-    rule = B.RULE
-    lst = R.lists(data, D)[0][rule["list"]]
-    per = 24 * 60 // rule["tf"]
-    dayix = np.arange(D * per) // per
-    sig = {s: ((y := x if rule["tf"] == 5 else R.tenmin(x)), *R.signals(y, rule["tf"])) for s, x in data.items()}
+    syms, X, hs, t0 = R.load()
+    bars, d0 = C.days_of(X, 0), datetime.fromtimestamp(t0, timezone.utc).date()
+    D = bars[0].shape[1]
+    days = [d0 + timedelta(days=i) for i in range(D)]
+    lo, cut = days.index(R.T_LO), days.index(R.T_HI)
+    split = {"is": (days[lo], days[cut - 1]), "oos": (days[cut], days[-1])}
+    F = C.build(bars, syms)
+    S, btc, cost, free = C.scores(F, B.WEIGHTS), F["btc"], C.TAKER + hs, np.zeros(len(syms))
+    v = B.RULE
+    rotate = {"kind": "rank", "score": "liquid", "N": 5, "keep": 5, "every": 7, "gate": "coin>20d+BTC>50d", "stop": 0.0, "hold": 0}
     out = []
-    for key, m, name, short in (("range8", rule["method"], "Live rule (80% range breakout)", "Range 80"), ("range5", "range breakout 0.5", "50% range breakout", "Range 50"),
-                                ("brk", "breakout 24h", "24-hour breakout", "Breakout"), ("ema", "EMA 6h/24h", "Average cross 6h / 24h", "Averages"),
-                                ("dip", "dip 12h 3.0sd", "Buy the dip", "Dip"), ("mom", "24h momentum", "24-hour momentum", "Momentum")):
-        tr = []
-        for s, (y, sg, ok) in sig.items():
-            en, ex, sd = sg[m]
-            en = en[:len(dayix)] & lst[s][dayix] & ok[:len(dayix)]
-            tr += [(z // per, net, g) for z, net, g in R.walk(y[:len(dayix)], en, ex[:len(dayix)], sd, rule["tf"], R.MAKER, R.TAKER + half[s], True, lo * per, len(dayix))]
-        r, g = np.zeros(D), np.zeros(D)
-        for z, net, gr in tr:
-            r[z] += net / R.SLOTS
-            g[z] += gr / R.SLOTS
-        before = CAPITAL * np.concatenate([[1.0], np.cumprod(1 + r)[:-1]]) / R.SLOTS                       # $ per slot that day
-        out.append(pack(key, name, short, days, r[lo:].tolist(), [(d0 + timedelta(days=int(z)), float(before[z] * net)) for z, net, _ in tr],
-                        float(sum(before[z] * (gr - net) for z, net, gr in tr)), float(np.prod(1 + g[lo:]) - 1), split, 365, key == "range8"))
-    c = data["BTC/USD"][R.DAY - 1::R.DAY, 3][:D]
-    r = (c[lo:] / c[lo - 1:-1] - 1).tolist()
-    out.append(pack("btc", "Holding Bitcoin", "Bitcoin", days, r, [], 0.0, math.prod(1 + x for x in r) - 1, split, 365))
-    emit("crypto", out, days, split)
+    for key, r, name, short in (("live", v, "Live rule: new highs, best KPI score first", "Live rule"), ("nofilter", {**v, "gate": "none"}, "Live rule without the Bitcoin filter", "No filter"),
+                                ("volume", {**v, "score": "liquid"}, "New highs, most traded first", "By volume"), ("rotate", rotate, "5 most traded coins, changed weekly", "Rotation"),
+                                ("btctrend", None, "Bitcoin while above its 100-day average", "Bitcoin trend")):
+        sim = lambda c: (R.run(r, bars, F, S, c, lo, renew=r.get("renew", False)) if r else
+                         R.simulate(bars, c, lambda t, held: ({btc}, [btc]) if F["ma"][100][btc, t - 1] else (set(), []), 1, 0.0, 0, lo))
+        eq, tr = sim(cost)
+        paid = [(i, pnl / ret if ret else 0.0, pnl) for _, i, ret, pnl, _, _ in tr]
+        fees = sum(p * cost[i] + (p + g) / (1 - cost[i]) * cost[i] for i, p, g in paid) * CAPITAL
+        out.append(pack(key, name, short, days[lo:], (eq[lo:] / eq[lo - 1:-1] - 1).tolist(), [(days[t], g * CAPITAL) for t, _, _, g, _, _ in tr], float(fees),
+                        float(sim(free)[0][-1] - 1), split, 365, key == "live"))
+    c = bars[3][btc]
+    r = np.nan_to_num(c[lo:] / c[lo - 1:-1] - 1).tolist()
+    out.append(pack("btc", "Holding Bitcoin", "Bitcoin", days[lo:], r, [], 0.0, math.prod(1 + x for x in r) - 1, split, 365))
+    emit("crypto", out, days[lo:], split)
 
 
 def save(path):

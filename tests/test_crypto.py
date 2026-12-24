@@ -17,6 +17,7 @@ import research_crypto as R
 NOW = datetime(2026, 12, 26, 3, 0, 20, tzinfo=timezone.utc)      # a Saturday night
 PAIRS = ["AAA/USD", "BBB/USD", "BTC/USD", "CCC/USD", "DDD/USD", "ETH/USD"]
 RULE = {"kind": "rank", "score": "mom30", "N": 2, "keep": 3, "every": 1, "gate": "none", "stop": 0.15, "hold": 0}
+BREAK = {"kind": "breakout", "n": 20, "hold": 7, "renew": True, "stop": 0.25}
 
 
 class Desk:
@@ -27,9 +28,9 @@ class Desk:
         self.hours, self.t0 = {}, int(NOW.replace(hour=0, minute=0, second=0).timestamp()) - 140 * 86400
 
     def path(self, s, daily):
-        """Hourly closes for 150 days that drift by `daily` a day (a little noise keeps the KPIs apart)."""
-        rng = np.random.default_rng(len(self.hours))
-        c = 100 * np.exp(np.cumsum(daily / 24 + rng.normal(0, 0.002, 150 * 24)))
+        """Hourly closes for 170 days that drift by `daily` a day (a little noise keeps the KPIs apart)."""
+        rng = np.random.default_rng(PAIRS.index(s))
+        c = 100 * np.exp(np.cumsum(daily / 24 + rng.normal(0, 0.002, 170 * 24)))
         self.hours[s] = c
         self.last[s] = float(c[(int(self.now.timestamp()) - self.t0) // 3600])
 
@@ -182,7 +183,60 @@ def test_the_market_filter_sells_everything_and_blocks_buys():
         d.last = {s: float(c[(int(d.now.timestamp()) - d.t0) // 3600]) for s, c in d.hours.items()}
         r, kinds = tick(d)
         assert kinds == ["exit", "exit"] and not d.pos and {t["reason"] for t in r["trades"]} == {"trend"}
-        assert not any(x["ok"] for x in r["ranking"])
+        assert not r["filter"]["on"] and r["filter"]["btc"] < r["filter"]["average"]
+
+
+def _to(d, day, hour=0, **moves):
+    """Advance to `hour` of day `day` after NOW's day; moves = price factors from the first new hour on."""
+    k = (int(d.now.timestamp()) - d.t0) // 3600 + 1
+    for s, x in moves.items():
+        d.hours[s + "/USD"][k:] *= x
+    d.now = NOW.replace(hour=hour, minute=1, second=0) + timedelta(days=day)
+    d.last = {s: float(c[(int(d.now.timestamp()) - d.t0) // 3600]) for s, c in d.hours.items()}
+
+
+def test_breakout_buys_new_highs_and_leaves_after_seven_days_or_at_a_new_low():
+    with desk(**{**BREAK, "stop": 0.5}) as d:
+        for s in PAIRS:
+            d.path(s, -0.004)                                                                            # all drift down: no new highs
+        r, kinds = tick(d)
+        assert not kinds and "new 20-day high" in r["ranking"][0]["note"] and r["ranking"][0]["to_high"] < 0
+        _to(d, 1, AAA=1.3, CCC=1.3, DDD=1.3)                                                             # three breakouts, two slots
+        r, kinds = tick(d)
+        best = [x["sym"] for x in r["ranking"] if x["sym"][:3] in ("AAA", "CCC", "DDD")]
+        assert kinds == ["entry", "entry"] and set(d.pos) == set(best[:2]) and "every slot" in next(x for x in r["ranking"] if x["sym"] == best[2])["note"]
+        _to(d, 2)
+        assert tick(d)[1] == ["protect", "protect"]
+        _to(d, 4, **{best[0][:3]: 0.7})                                                                  # broke its 10-day low two days ago
+        r, kinds = tick(d)
+        assert kinds == ["exit"] and r["trades"][0]["reason"] == "low" and set(d.pos) == {best[1]}
+        _to(d, 7, hour=23)
+        assert not tick(d)[1]
+        _to(d, 8)
+        r, kinds = tick(d)
+        assert kinds == ["exit"] and not d.pos and r["trades"][0]["reason"] == "time"
+
+
+def test_a_new_breakout_on_the_last_day_extends_the_holding():
+    for renew in (True, False):
+        with desk(**{**BREAK, "renew": renew}) as d:
+            for s in PAIRS:
+                d.path(s, -0.004)
+            _to(d, 1, AAA=1.3)
+            tick(d)
+            _to(d, 7)
+            tick(d)
+            _to(d, 8, AAA=1.2)                                                                           # jumps on its last day
+            r, kinds = tick(d)
+            assert kinds == ([] if renew else ["exit"]), (renew, kinds)
+            if renew:
+                _to(d, 14)
+                assert not tick(d)[1]
+                _to(d, 15)
+                assert tick(d)[1] == ["exit"]
+            else:                                                                                        # the study sells and buys it again
+                d.now += timedelta(minutes=1)
+                assert tick(d)[1] == ["entry"] and set(d.pos) == {"AAA/USD"}
 
 
 def test_live_ranking_equals_the_study_on_the_same_day():

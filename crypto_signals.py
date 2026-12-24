@@ -9,8 +9,8 @@ import numpy as np
 TAKER, MAKER = 0.0025, 0.0015                           # Alpaca fee tier 1, per side
 STABLE = {"USDT", "USDC", "USDG", "DAI", "PYUSD", "USD1", "RLUSD", "PAXG", "XAUT"}
 KPIS = {"mom7": "7-day return", "mom30": "30-day return", "mom90": "90-day return", "smooth": "30-day return / path length",
-        "high": "close to its 30-day high", "trend": "above its 50-day average", "calm": "small daily moves", "liquid": "dollar volume",
-        "nolotto": "no single huge up day", "rev1": "fell yesterday", "resid": "30-day return beyond Bitcoin's"}
+        "high": "close to its 30-day high", "trend": "above its 50-day average", "calm": "small daily moves", "liquid": "traded a lot",
+        "nolotto": "no single huge jump", "rev1": "fell yesterday", "resid": "30-day return beyond Bitcoin's"}
 PRIOR = {"mom30": 1, "high": 1, "smooth": 1, "trend": 1}
 
 
