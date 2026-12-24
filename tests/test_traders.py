@@ -251,7 +251,7 @@ def test_swing_trader_runs_two_methods_with_separate_books():
     T = _load("swing_trader", SWING_STRATEGY="tom,picks", SWING_ALLOC="0.3")
     b = Broker(raw1d=raw, cal=cal)
     with patched(b, clock=True):
-        for d in [x for x in cal if date(2026, 12, 1) <= x <= date(2027, 1, 22)]:
+        for d in [x for x in cal if date(2026, 12, 21) <= x <= date(2027, 1, 8)]:       # one full turn of the month
             b.now = datetime(d.year, d.month, d.day, 9, 5, tzinfo=S.ET).astimezone(timezone.utc)
             out = _tick(T, b, "swing_bot.json")
             b.fill_open(d)

@@ -110,7 +110,8 @@ def many(symbols, tf, a, b, feed, chunk=200):
     return out
 
 
-def load(t0):
+def load(t0, more=None):
+    """Prices, lists and spreads -> D, HALF. more(sess, top, daily): adds further lists with their daily bars (research_memory.py)."""
     d_ = lambda t: datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(S.ET).date()
     end = "2026-12-23T00:00:00Z"
     uni = [u["sym"] for u in SC.universe()]
@@ -168,8 +169,10 @@ def load(t0):
         for s, v in vols[d].items():
             hist.setdefault(s, []).append(v)
     print(f"opening volumes done | {time.time()-t0:.0f}s", flush=True)
+    if more:
+        more(sess, top, daily)
     months = sorted({(d.year, d.month) for d in sess})
-    want = {m: {s for r in RULES for d in sess if (d.year, d.month) == m for s in top[r][d]} for m in months}
+    want = {m: {s for r in top for d in sess if (d.year, d.month) == m for s in top[r][d]} for m in months}
     rows5 = {}
 
     def month(m):
@@ -187,7 +190,7 @@ def load(t0):
                 rows5.setdefault(s, []).extend(r)
     print(f"5-minute bars {sum(map(len, rows5.values())):,} for {len(rows5)} symbols | {time.time()-t0:.0f}s", flush=True)
     rnd = random.Random(7)
-    for rule in RULES:
+    for rule in top:
         got, ask = [], [(d, rnd.choice(top[rule][d])) for d in rnd.sample([d for d in sess if top[rule][d]], 40)]
 
         def spread(x):
@@ -204,7 +207,8 @@ def load(t0):
             got = [min(x, 100) for x in ex.map(spread, ask) if x]
         HALF[rule] = round(stt.mean(got), 1)
         print(f"SPREAD {rule}: half-spread mean {HALF[rule]} bps, median {stt.median(got):.1f} ({len(got)} samples)", flush=True)
-    D.update(rows5=rows5, top=top)
+    used = set().union(*want.values())
+    D.update(rows5=rows5, top=top, sess=sess, daily={s: v for s, v in daily.items() if s in used})
 
 
 def task(a):
@@ -239,9 +243,12 @@ def task(a):
             m.p.max_positions, m.p.max_notional_pct = 5, 0.20
         r = S.simulate(series, m, 100_000.0, days=(lo, hi))
         eq = [100_000.0] + [x[1] for x in r["curve"]]
-        T = r["trades"]
+        T, paid = r["trades"], {}
+        for t in T:
+            paid[t["t1"][:10]] = paid.get(t["t1"][:10], 0.0) + t["cost"]
         out.append(([(d, b / a - 1) for (d, _), a, b in zip(r["curve"], eq, eq[1:])], len(T), sum(t["pnl"] > 0 for t in T),
-                    sum(t["gross"] for t in T) / 1e5, sum(t["cost"] for t in T) / 1e5))
+                    sum(t["gross"] for t in T) / 1e5, sum(t["cost"] for t in T) / 1e5,
+                    {d: paid[d] / a for (d, _), a in zip(r["curve"], eq) if d in paid}))
     return out
 
 

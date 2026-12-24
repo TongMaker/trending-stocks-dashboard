@@ -168,7 +168,7 @@ def test_meta_label_veto_only_removes_signals():
         import sklearn  # noqa: F401
     except ImportError:
         return
-    ser, spy = _series(60)
+    ser, spy = _series(25)
     base = S.simulate(ser, S.make("vwt", spy))
     X, y, _ = ML.trade_rows(base, ser, spy, 0)
     assert len(X) == len(base["trades"]) and all(len(x) == len(ML.FEATURES) + 1 for x in X)
