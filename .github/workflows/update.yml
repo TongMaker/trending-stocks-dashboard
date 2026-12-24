@@ -45,5 +45,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install huggingface_hub numpy
+      - uses: actions/cache@v4                          # the crypto bot's price history survives the hand-over to the next run
+        with: { path: crypto_cache.npz, key: "live-crypto-${{ github.run_id }}", restore-keys: live-crypto- }
       - name: Bots + dashboard through the session (bots every 60 s, market data every 120 s)
         run: python -u live.py --budget 330

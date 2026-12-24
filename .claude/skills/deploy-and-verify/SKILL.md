@@ -4,9 +4,10 @@ description: Publish changes and confirm the live pipeline and Space are healthy
 ---
 # Deploy and verify
 
-Workflow (`update.yml` → `live.py`): `picks.py` + `backtest.py --if-stale` once, then in market hours a loop —
-`crypto_trader.py`, `trader.py`, `small_swing.py`, `swing_trader.py`, `options_trader.py` every 60 s, `fetch_data.py` (+ Finnhub fundamentals, cached daily) → Space upload.
-Stock market closed: `crypto_trader.py` alone every 60 s, page every ~10 min.
+Workflow (`update.yml` → `live.py`): one loop, once a minute. `crypto_trader.py` every time, day and night; the stock bots
+every 60 s in the session (every 5 min in the 90 min before the open); `picks.py`, `backtest.py --if-stale`, `small_caps.py --if-stale`
+once a day and `fetch_data.py` (→ Space) in the background. After a restart the page returns after ~2 min, unless the crypto
+bot has to download its 130 days of hourly prices first (a few minutes; cached group by group, only on a new runner).
 
 1. `python3 -I tests/run.py` → commit → push to `main` (or PR → CI → merge).
 2. UI changes: `python3 -I tools/preview.py /tmp/p.html` (fake data incl. picks + fundamentals) and one
@@ -18,7 +19,7 @@ Stock market closed: `crypto_trader.py` alone every 60 s, page every ~10 min.
    sleep 150; python3 -I tools/run_log.py update.yml
    ```
    Healthy lines: `bot status: active|market closed`, `swing bot: trading day|market closed`,
-   `crypto bot: active | coins: … | open: N | actions: N` (day and night),
+   `crypto bot: active | filter: on|off | new highs: … | open: N | actions: N` (day and night),
    `options bot: trading day|market closed | books: N`, `options backtest: 44 strategies, real replays N`,
    `fundamentals: key set | 31 symbols | …`, `uploaded N stocks`. `halted` = daily loss limit;
    `key MISSING` = repository secret `FINNHUB_API_KEY` not visible; errors: `--grep 'Error|Traceback'`.

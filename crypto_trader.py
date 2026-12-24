@@ -15,6 +15,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from zipfile import BadZipFile
 
 import numpy as np
 
@@ -50,7 +51,7 @@ def load_hours(pairs, now):
                 if s in row and 0 <= shift < n:
                     got = z["X"][k, shift:]
                     X[row[s], :len(got)], upto[row[s]] = got, max(t0, int(z["upto"][k]))
-    except (OSError, KeyError, ValueError, IndexError):
+    except (OSError, KeyError, ValueError, IndexError, BadZipFile):
         pass
     known, new = [s for s in pairs if upto[row[s]] > t0], [s for s in pairs if upto[row[s]] == t0]
     for g in [known] * bool(known) + [new[i:i + 6] for i in range(0, len(new), 6)]:
@@ -61,7 +62,8 @@ def load_hours(pairs, now):
                 if 0 <= i < n:
                     X[row[s], i] = r["o"], r["h"], r["l"], r["c"], r.get("v") or 0
             upto[row[s]] = int(now.timestamp())
-        np.savez(CACHE, t0=t0, upto=upto, pairs=np.array(pairs), X=X)
+        np.savez("tmp_" + CACHE, t0=t0, upto=upto, pairs=np.array(pairs), X=X)
+        os.replace("tmp_" + CACHE, CACHE)
     return X, t0
 
 

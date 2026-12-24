@@ -91,6 +91,12 @@ def daily_lists() -> None:
     background("lists", slow)
 
 
+def crypto() -> None:
+    """Beside the stock bots: its first download on a new machine takes minutes, and they must not wait for it."""
+    if not busy("crypto"):
+        background("crypto", lambda: run("crypto_trader.py"))
+
+
 def stock_bots() -> None:
     run("trader.py")
     mode = (os.environ.get("SMALL_MODE") or "both").strip().lower()       # small companies: both | swing | intraday
@@ -105,7 +111,7 @@ def stock_bots() -> None:
 def main(argv: list[str]) -> None:
     budget = float(argv[argv.index("--budget") + 1]) if "--budget" in argv else 330.0
     deadline = now_utc() + timedelta(minutes=budget)
-    run("crypto_trader.py")
+    crypto()
     daily_lists()
     if os.environ.get("LIVE_LOOP", "").lower() in ("off", "false", "0", "no"):
         for t in _jobs.values():
@@ -118,8 +124,8 @@ def main(argv: list[str]) -> None:
     while True:
         now, c = now_utc(), clock()
         phase = phase_of(c, now) if c else prev or "closed"          # no answer: carry on as before
-        if prev:                                                     # both just ran at the start
-            run("crypto_trader.py")
+        if prev:                                                     # both were just started
+            crypto()
             if prev == "closed" != phase:
                 daily_lists()                                        # the coming session's lists
         turned = prev is None or (prev == "open" and phase == "closed")            # start, or the bell just rang
