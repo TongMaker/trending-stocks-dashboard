@@ -146,7 +146,7 @@ def quote(sym, t):
     """(best bid, best ask) of the whole market just before `t`; the free plan serves stock quotes once they are 15 minutes old."""
     coin = "/" in sym
     z = lambda x: x.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    for back in (2, 60):
+    for back in (2, 60, 900):                                  # a quote stays valid until the next one
         j = A.call("GET", A.DATA + ("/v1beta3/crypto/us/quotes" if coin else "/v2/stocks/quotes")
                    + A._q({"symbols": sym, "start": z(t - timedelta(seconds=back)), "end": z(t), "limit": 1, "sort": "desc", "feed": None if coin else "sip"}))
         for q in (j.get("quotes") or {}).get(sym) or []:

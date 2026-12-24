@@ -95,26 +95,33 @@ def dispatch_next() -> None:
           flush=True)
 
 
-def fresh_weights() -> None:
-    """The monthly training (retrain.py) may have committed new weights since this run was checked out."""
+def fresh_data() -> None:
+    """Other jobs commit to data/ while this run is on: weights (monthly, retrain.yml), the trade record and its comparison (evenings, journal.yml)."""
     if not os.environ.get("GITHUB_ACTIONS"):
         return
     try:
         r = subprocess.run("git fetch -q --depth=1 origin main && git checkout -q FETCH_HEAD -- data", shell=True, timeout=60, capture_output=True, text=True)
-        print("[live] ranking weights up to date" if r.returncode == 0 else f"[live] weights not refreshed: {r.stderr[:200]}", flush=True)
+        if r.returncode:
+            print(f"[live] data not refreshed: {r.stderr[:200]}", flush=True)
     except subprocess.TimeoutExpired:
-        print("[live] weights not refreshed: timeout", flush=True)
+        print("[live] data not refreshed: timeout", flush=True)
 
 
 def daily_lists() -> None:
     """Rebuilt only when stale (each keeps the day it was built for): ~5 min each once a day, a second otherwise."""
-    fresh_weights()
+    fresh_data()
     run("picks.py")                                                # quick, and the bots trade its list: not in the background
 
     def slow():
         run("small_caps.py", "--if-stale", timeout=900)            # first: two bots trade from it
         run("backtest.py", "--if-stale", timeout=900)
     background("lists", slow)
+
+
+def page(night: bool) -> None:
+    if night:
+        fresh_data()                                               # shows the evening's record without a restart
+    run("fetch_data.py")
 
 
 def crypto() -> None:
@@ -166,7 +173,7 @@ def main(argv: list[str]) -> None:
         ready = os.path.exists("backtest.json") or not busy("lists")              # a fresh run has no test results yet
         if (turned or due(last_page, PAGE[phase])) and ready and not busy("page"):
             last_page = now
-            background("page", lambda: run("fetch_data.py"))
+            background("page", lambda night=phase == "closed": page(night))
         prev = phase
         if hand_over(c, now_utc(), deadline):
             break

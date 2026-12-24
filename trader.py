@@ -68,7 +68,7 @@ def open_orders():
     return A.trade("GET", "/v2/orders", status="open", nested="true", limit=500) or []
 
 
-def recent_orders(days=90):
+def recent_orders(days=400):
     after = (now_utc() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return A.all_orders(after, nested=True)
 

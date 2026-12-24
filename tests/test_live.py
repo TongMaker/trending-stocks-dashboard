@@ -7,6 +7,9 @@ import helpers  # noqa: F401  (puts the repo on sys.path)
 import live as L
 
 
+PULLS = []                                                # when the loop fetched the newest data/ folder
+
+
 def _fake(start, open_at, close_at, step=5):
     t = {"now": start}
     calls, dispatched = [], []
@@ -30,7 +33,8 @@ def _fake(start, open_at, close_at, step=5):
         t["now"] = now
 
     L.now_utc, L.clock, L.run, L.sleep, L.background = (lambda: t["now"]), clock, run, sleep, background
-    L.dispatch_next = lambda: dispatched.append(t["now"])
+    L.dispatch_next, L.fresh_data = lambda: dispatched.append(t["now"]), lambda: PULLS.append(t["now"])
+    PULLS.clear()
     L._jobs.clear()
     os.environ.pop("LIVE_LOOP", None)
     return calls, dispatched
@@ -163,3 +167,13 @@ def test_bots_run_again_when_the_days_list_comes_in():
     L.main(["--budget", "30"])
     rounds = [t for t, x in calls if x == "small_swing.py"]
     assert len(rounds) == 2 and (rounds[1] - rounds[0]).total_seconds() <= 90, rounds
+
+
+def test_the_evening_record_reaches_the_page_without_a_restart():
+    open_at, close_at = _day()
+    calls, _ = _fake(close_at - timedelta(minutes=30), open_at, close_at)
+    L.main(["--budget", "180"])
+    pages = [t for t, s in calls if s == "fetch_data.py"]
+    night = [t for t in PULLS if t >= close_at]
+    assert len([t for t in PULLS if t < close_at]) == 1, "while the market is open only the start fetches it"
+    assert len(night) >= 10 and _gap(night) <= L.NIGHT_DATA + 60 and all(any(p == t for p in pages) for t in night)

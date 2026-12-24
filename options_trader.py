@@ -65,7 +65,7 @@ def mid(snap):
 
 
 # ---------------------------------------------------------------- orders and history
-def my_orders(days=120):
+def my_orders(days=400):
     after = (now_utc() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return [o for o in A.all_orders(after, nested=True) if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
 
