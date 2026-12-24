@@ -20,6 +20,10 @@ Split dates: `strategy.SPLIT` (IS Dec 24 2025 – Aug 20 2026, OOS Aug 21 – De
 | `bench` | all 20 intraday methods on trending stocks (day picks top 10) and SPY/QQQ/IWM; TOP5 lines (~4 min) | `BENCH` |
 | `nm` | noise-area momentum on SPY/QQQ vs live ORB (5-min, ~2 min run) | `NM_VARIANTS` |
 | `blend` | best daily model: fixed and trailing-winner mixes of the six daily methods (~1 min) | `blend.RULES` |
+| `daily_live`, `crypto_live` | does the live bot rank the same stocks / coins as the test on the same day? Run after every change of a list, a filter or a price source | `research_daily.live_list`, `research_crypto.live_ranking` |
+| `daily_listed` | asks Finnhub when every company of the small-company test was first listed; test with and without the older ones (~25 min) | `data/listed.json` |
+
+Everything that starts with `daily_` or `crypto` runs on `ref=claude/fervent-hypatia-3atoo1` (its cache has the history) and only while the stock market is closed.
 
 1. **Declare variants first** (≈5–10 per method, meaningful, no wide sweeps).
 2. `python3 -I tests/run.py`; commit; push.
@@ -40,5 +44,8 @@ Split dates: `strategy.SPLIT` (IS Dec 24 2025 – Aug 20 2026, OOS Aug 21 – De
 
 Before adopting a stock-picking rule, rerun it without its best 1–5 names (`research_smallswing.py --concentration`): one
 stock can make the whole OOS result.
+**First make sure the test buys what the bot would buy.** Prices alone take a company for new when it changed exchange, ticker or share class: 195 of the
+1,196 in the small-company test, which made half of the trained rule's past gain (row 56). IEX volumes are a few percent of the market's: a limit in dollars
+means another list on each feed.
 
 Report honestly: small OOS samples (~4 months), quote OOS as the fair test, say when nothing beat the live method.

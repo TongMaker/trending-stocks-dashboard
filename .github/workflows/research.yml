@@ -52,8 +52,8 @@ jobs:
       - if: inputs.mode == 'stops_intraday'
         run: python -u research_stops.py --intraday
       - if: contains(inputs.mode, 'crypto')             # hourly crypto history since 2021: only new hours are downloaded
-        uses: actions/cache@v4
-        with: { path: crypto_hours.npz, key: "crypto-hours-${{ github.run_id }}", restore-keys: crypto-hours- }
+        uses: actions/cache/restore@v4
+        with: { path: crypto_hours.npz, key: crypto-hours-none, restore-keys: crypto-hours- }
       - if: inputs.mode == 'crypto'
         run: pip install numpy && python -u research_crypto.py
       - if: inputs.mode == 'crypto_refine'
@@ -73,8 +73,8 @@ jobs:
       - if: inputs.mode == 'order_check'
         run: pip install numpy && python -u tools/order_check.py
       - if: startsWith(inputs.mode, 'daily_')           # full-market daily bars since 2018, downloaded once by daily_fetch
-        uses: actions/cache@v4
-        with: { path: us_daily.npz, key: "us-daily-${{ github.run_id }}", restore-keys: us-daily- }
+        uses: actions/cache/restore@v4
+        with: { path: us_daily.npz, key: us-daily-none, restore-keys: us-daily- }
       - if: inputs.mode == 'daily_crypto_retrain'          # dry run of retrain.yml: prints, commits nothing
         run: pip install numpy && python -u retrain.py --force && for f in trained bt_small bt_crypto; do gzip -9c data/$f.json | base64 -w 4000 | sed "s/^/FILE $f /"; done
       - if: endsWith(inputs.mode, '_window')
@@ -83,3 +83,10 @@ jobs:
         run: pip install numpy && python -u research_allhistory.py ${{ inputs.mode }}
       - if: startsWith(inputs.mode, 'daily_') && inputs.mode != 'daily_allhist' && inputs.mode != 'daily_crypto_retrain' && inputs.mode != 'daily_window'
         run: pip install numpy scikit-learn && python -u research_daily.py ${{ inputs.mode }}
+      # saved under the hash of its content: a run that downloaded nothing new leaves no second copy (GitHub deletes the oldest beyond 10 GB)
+      - if: ${{ always() && hashFiles('us_daily.npz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: us_daily.npz, key: "us-daily-${{ hashFiles('us_daily.npz') }}" }
+      - if: ${{ always() && hashFiles('crypto_hours.npz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: crypto_hours.npz, key: "crypto-hours-${{ hashFiles('crypto_hours.npz') }}" }

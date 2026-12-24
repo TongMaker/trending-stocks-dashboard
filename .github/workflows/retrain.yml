@@ -24,10 +24,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: actions/cache@v4
-        with: { path: us_daily.npz, key: "us-daily-${{ github.run_id }}", restore-keys: us-daily- }
-      - uses: actions/cache@v4
-        with: { path: crypto_hours.npz, key: "crypto-hours-${{ github.run_id }}", restore-keys: crypto-hours- }
+      - uses: actions/cache/restore@v4
+        with: { path: us_daily.npz, key: us-daily-none, restore-keys: us-daily- }
+      - uses: actions/cache/restore@v4
+        with: { path: crypto_hours.npz, key: crypto-hours-none, restore-keys: crypto-hours- }
       - run: pip install numpy && python -u retrain.py ${{ inputs.force && '--force' || '' }}
       - run: for t in test_retrain test_export test_small_caps test_crypto; do python -I tests/run.py -f $t.py | tail -40; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; done      # never commit a file the bots or the page cannot read
         shell: bash
@@ -40,3 +40,10 @@ jobs:
           git commit -m "Monthly training $(date -u +%Y-%m)"
           for i in 1 2 3; do git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && exit 0; sleep 10; done
           exit 1
+      # saved under the hash of its content: a run that downloaded nothing new leaves no second copy (GitHub deletes the oldest beyond 10 GB)
+      - if: ${{ always() && hashFiles('us_daily.npz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: us_daily.npz, key: "us-daily-${{ hashFiles('us_daily.npz') }}" }
+      - if: ${{ always() && hashFiles('crypto_hours.npz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: crypto_hours.npz, key: "crypto-hours-${{ hashFiles('crypto_hours.npz') }}" }
