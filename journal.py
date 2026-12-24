@@ -155,13 +155,14 @@ def quote(sym, t):
     return None
 
 
-def opens(want):
+def opens(want, now):
     """{(symbol, day): the opening price the tests trade at}: a stock's official open, a coin's first price after midnight UTC."""
+    old = (now - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")                 # the free plan refuses any newer full-market price
     out = {}
     for coin in (False, True):
         for d in sorted({d for s, d in want if ("/" in s) == coin}):
             syms, a, b = sorted({s for s, x in want if x == d and ("/" in s) == coin}), f"{d}T00:00:00Z", f"{date.fromisoformat(d) + timedelta(days=1)}T00:00:00Z"
-            got = A.crypto_bars(syms, "1Hour", a, b) if coin else A.bars(syms, "1Day", a, b, feed="sip", adjustment="raw")
+            got = A.crypto_bars(syms, "1Hour", a, b) if coin else A.bars(syms, "1Day", a, min(b, old), feed="sip", adjustment="raw")
             out.update({(s, d): r[0]["o"] for s, r in got.items() if r})
     return out
 
@@ -186,17 +187,22 @@ def fill_rows(orders, now):
         rows.append(r)
     day = lambda r: (ts(r["time"]) if "/" in r["symbol"] else ts(r["time"]).astimezone(ET)).date().isoformat()
     ready = {(r["symbol"], day(r)) for r in rows if "bid" in r}
-    first = opens(ready) if ready else {}
+    first = opens(ready, now) if ready else {}
     for r in rows:
         r["open"] = first.get((r["symbol"], day(r)))
     return rows
+
+
+def private(note):
+    """Alpaca writes the account number into fee notes; it has no place in a public repository."""
+    return re.sub(r"( by)? ?\bPA[0-9A-Z]{8,}\b", "", note or "")
 
 
 def cash_rows():
     seen = load("cash")
     after = max(FIRST, date.fromisoformat(max(r["date"] for r in seen)) - timedelta(days=30)) if seen else FIRST
     return [{"id": a["id"], "date": a.get("date") or (a.get("transaction_time") or "")[:10], "type": a.get("activity_type"), "symbol": a.get("symbol"), "qty": a.get("qty"),
-             "price": a.get("price") or a.get("per_share_amount"), "amount": a.get("net_amount"), "note": a.get("description")} for a in activities(after, category="non_trade_activity")]
+             "price": a.get("price") or a.get("per_share_amount"), "amount": a.get("net_amount"), "note": private(a.get("description"))} for a in activities(after, category="non_trade_activity")]
 
 
 def equity_rows(now):

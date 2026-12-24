@@ -89,7 +89,7 @@ def test_records_orders_with_their_legs_and_measures_the_cost():
              {"id": "f2", "transaction_time": "2026-12-23T16:01:01Z", "symbol": "AAA", "side": "sell_short", "qty": "10", "price": "19.96", "order_id": "zz"},
              {"id": "f3", "transaction_time": "2026-12-24T21:50:00Z", "symbol": "AAA", "side": "buy", "qty": "1", "price": "20.0", "order_id": "o3"},
              {"id": "f4", "transaction_time": "2026-12-22T18:19:08Z", "symbol": "SPY270122P00726000", "side": "sell_short", "qty": "1", "price": "10.52", "order_id": "o9"}]
-    with broker([dead, parent], fills, [{"id": "c1", "date": "2026-12-23", "activity_type": "FEE", "net_amount": "-0.02", "description": "TAF, all \"sells\""}]):
+    with broker([dead, parent], fills, [{"id": "c1", "date": "2026-12-23", "activity_type": "FEE", "net_amount": "-0.02", "description": "REG fee for proceed of $2156.45 on 2026-12-23 by PA1A2345B6CD"}]):
         run()
         o = {r["id"]: r for r in J.load("orders")}
         assert [o[k]["bot"] for k in ("o1", "o2", "o3")] == ["small_5min", "small_5min", "small"] and o["o2"]["parent"] == "o1" and o["o3"]["status"] == "rejected"
@@ -98,7 +98,8 @@ def test_records_orders_with_their_legs_and_measures_the_cost():
         assert r["f1"]["cost_bps"] == "50" and r["f1"]["open"] == "19.5" and r["f1"]["bot"] == "small_5min"      # paid 20.10 with the middle at 20.00
         assert r["f2"]["cost_bps"] == "20" and r["f2"]["side"] == "sell" and r["f2"]["bot"] == "other"
         assert r["f3"]["bid"] == "" and r["f4"]["bid"] == ""                          # too fresh for the free plan; no quotes for options
-        assert J.load("cash")[0]["amount"] == "-0.02" and J.load("equity") == [{"time": "2025-12-23T14:30:00Z", "equity": "100000"}]
+        assert J.load("cash")[0]["amount"] == "-0.02" and J.load("cash")[0]["note"] == "REG fee for proceed of $2156.45 on 2026-12-23"      # no account number
+        assert J.load("equity") == [{"time": "2025-12-23T14:30:00Z", "equity": "100000"}]
         first = files()
         run()
         assert files() == first                                                       # running twice changes nothing
