@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, export_small, export_crypto, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, order_check, live_page]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, export_small, export_crypto, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, order_check, live_page]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -74,4 +74,4 @@ jobs:
         uses: actions/cache@v4
         with: { path: us_daily.npz, key: "us-daily-${{ github.run_id }}", restore-keys: us-daily- }
       - if: startsWith(inputs.mode, 'daily_')
-        run: pip install numpy && python -u research_daily.py ${{ inputs.mode }}
+        run: pip install numpy scikit-learn && python -u research_daily.py ${{ inputs.mode }}

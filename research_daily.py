@@ -647,5 +647,121 @@ def timing():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+# ---------------------------------------------------------------- study "rolling" (user request, declared before the run)
+# Re-train the small-company ranking every month on a moving window of fixed length: Dec 2024 - Dec 2025 predicts Jan 2026, Jan 2025 - Jan 2026
+# predicts Feb 2026, and so on (13 calendar months). Everything else is the live rule (`book`). Target: the rank of the next 21 sessions'
+# return among the day's candidates; a training row counts only if those 21 sessions were over on the training day (no look-ahead).
+# MAIN = 13 months, monthly, the recipe behind the live weights (mean rank correlation per KPI, negatives dropped). The other rows show whether
+# the answer depends on the model (ridge, boosted trees), the window (6, 25, all) or the pace (quarterly, half-way to the live weights).
+# Adopt the main version only if it beats the live weights by the rule of study "small": worse Sharpe of 2019-21 / 2022-23 up by > 0.05, and
+# 2024-26 no worse with all names and without that period's three best. The live weights were fitted on Nov 2023 - Jun 2025, so they know part
+# of 2024-25: "equal weights" is the comparison without any training.
+R_KEYS = ("lowvol", "high", "new", "liq", "mom6", "momx", "trend", "rev")
+
+
+def rolling():
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    t0 = time.time()
+    P = panel(load())
+    days, syms, ok, C = P["days"], P["syms"], P["hold"], P["C"]
+    H = 21
+    X = np.stack([np.where(ok, score_of(P, {k: 1.0}), np.nan) for k in R_KEYS], axis=2) / 100 - 0.5            # sessions x stocks x KPIs
+    fwd = np.full_like(C, np.nan)
+    fwd[:-H] = C[H:] / C[:-H] - 1
+    y = np.where(ok & np.isfinite(fwd), fwd, np.nan)
+    cnt = np.isfinite(y).sum(1, keepdims=True)
+    y = np.where(np.isfinite(y), (np.where(np.isfinite(y), y, np.inf).argsort(1, kind="stable").argsort(1) + 0.5) / np.maximum(cnt, 1) - 0.5, np.nan)
+    good = cnt[:, 0] >= 20
+
+    def corr(s, i):                                      # rank correlation of a score with what followed
+        m = np.isfinite(y[i]) & np.isfinite(s)
+        a = s[m].argsort(kind="stable").argsort()
+        return np.corrcoef(a, y[i, m])[0, 1] if m.sum() >= 20 and np.ptp(s[m]) > 0 else np.nan
+    ics = np.array([[corr(X[i, :, k], i) if good[i] else np.nan for k in range(len(R_KEYS))] for i in range(len(days))])
+    dts = [date.fromordinal(int(d)) for d in days]
+    ends = [i for i in range(len(days) - 1) if dts[i].month != dts[i + 1].month]                                 # last session of each month
+    live = np.array([SC.DEFAULT_WEIGHTS.get(k, 0.0) for k in R_KEYS])
+    unit = lambda w: w / np.abs(w).sum()
+
+    def train(e, months, how):
+        d = dts[e]
+        m0 = d.year * 12 + d.month - 1 - (months - 1)                                                             # first month of the window
+        a = int(np.searchsorted(days, date(m0 // 12, m0 % 12 + 1, 1).toordinal())) if months else 0
+        rows = [i for i in range(a, e - H + 1) if good[i]]
+        if len(rows) < 60:
+            return None
+        if how == "ic":
+            w = np.maximum(np.nanmean(ics[rows], axis=0), 0)
+            return unit(w) if w.sum() > 0 else None
+        m = np.isfinite(y[rows])
+        A_, b = X[rows][m], y[rows][m]
+        if how == "ridge":
+            return np.linalg.solve(A_.T @ A_ + 0.02 * len(b) * np.eye(A_.shape[1]), A_.T @ b)
+        return HistGradientBoostingRegressor(max_iter=60, learning_rate=0.05, max_depth=3, min_samples_leaf=200, random_state=0).fit(A_, b)
+
+    def scores(months, how, pace=1, mix=0.0):
+        S, hist = X @ unit(np.ones(len(R_KEYS))), {}
+        fits, last = [e for k, e in enumerate(ends) if k % pace == pace - 1], len(days)
+        for e, nxt in zip(fits, fits[1:] + [last]):      # used from the evening of the training day until the next training
+            w = train(e, months, how)
+            if w is None:
+                continue
+            if how == "trees":
+                m = ok[e:nxt]
+                S[e:nxt][m] = w.predict(X[e:nxt][m])
+            else:
+                w = w if not mix else mix * unit(live) + (1 - mix) * unit(w)
+                S[e:nxt], hist[dts[e]] = X[e:nxt] @ w, w
+        return S, hist
+    variants = [("LIVE weights (fixed)", None, {}), ("MAIN 13 months, monthly", (13, "ic"), {}), ("equal weights (no training)", "eq", {}),
+                ("13 months, ridge", (13, "ridge"), {}), ("13 months, boosted trees", (13, "trees"), {}), ("6 months", (6, "ic"), {}), ("25 months", (25, "ic"), {}),
+                ("all data so far", (0, "ic"), {}), ("13 months, quarterly", (13, "ic"), {"pace": 3}), ("13 months, half-way to live", (13, "ic"), {"mix": 0.5})]
+    yr = lambda r: " ".join(f"{q} {span(r, days, (q, 1, 1), (q, 12, 31))['total']*100:+.0f}" for q in range(2019, 2027))
+    print(f"{C.shape[1]} stocks, {len(ends)} month ends, first training {dts[next(e for e in ends if train(e, 13, 'ic') is not None)]} | {time.time()-t0:.0f}s", flush=True)
+    spy = P["bench"]["SPY"][1]
+    q = np.r_[0.0, spy[1:] / spy[:-1] - 1]
+    print(f"BENCH SPY: 2019-21 {fmt(span(q, days, *A1))} | 2022-23 {fmt(span(q, days, *A2))} | 2024-26 {fmt(span(q, days, *B1))} | {yr(q)}")
+    BASE, base_ic, keep = {}, None, {}
+    test = [i for i in range(int(np.searchsorted(days, date(2019, 2, 28).toordinal())), len(days) - H, H) if good[i]]
+    for nm, spec, kw in variants:
+        hist = {}
+        if spec is None or spec == "eq":
+            S = X @ unit(live if spec is None else np.ones(len(R_KEYS)))
+        else:
+            S, hist = scores(*spec, **kw)
+        ic = np.array([corr(S[i], i) for i in test])
+        base_ic = ic if base_ic is None else base_ic
+        diff = ic - base_ic
+        rk, log = picks(S, ok, 60), []
+        r = book(P, rk, log=log)
+        a, b, c = span(r, days, *A1), span(r, days, *A2), span(r, days, *B1)
+        late = span(r, days, (2025, 7, 1), (2026, 12, 31))
+        gain = {}
+        for i, j, g in log:
+            if days[i] >= date(2024, 1, 1).toordinal():
+                gain[j] = gain.get(j, 0.0) + g
+        best = sorted(gain, key=lambda j: -gain[j])[:3]
+        w = span(book(P, rk, drop=best), days, *B1)
+        crit = min(a["sharpe"], b["sharpe"])
+        BASE = BASE or {"crit": crit, "c": c["total"], "w": w["total"]}
+        win = crit > BASE["crit"] + 0.05 and c["total"] >= BASE["c"] and w["total"] >= BASE["w"]
+        t = f"{diff.mean():+.3f} (t {diff.mean()/diff.std(ddof=1)*len(diff)**0.5:+.1f})" if diff.any() else "-"
+        print(f"{'BEATS LIVE' if win else '          '} {nm:28s} crit {crit:+.2f} | 2019-21 {fmt(a)} | 2022-23 {fmt(b)} | 2024-26 {fmt(c)} | without {'/'.join(syms[j] for j in best)} {fmt(w)} | "
+              f"Jul 2025 on {fmt(late)} | IC {np.nanmean(ic):+.3f}, vs live {t} | {len(log)} tr | {yr(r)} | {time.time()-t0:.0f}s", flush=True)
+        keep[nm] = r
+        if nm.startswith("MAIN"):
+            ch = [np.abs(v - u).sum() / 2 for u, v in zip(list(hist.values()), list(hist.values())[1:])]
+            print(f"  weights moved per month: {np.mean(ch):.0%} on average, at most {np.max(ch):.0%}")
+            for d, v in hist.items():
+                if d >= date(2025, 11, 1) or d.month == 12:
+                    print(f"  trained {d}: " + " ".join(f"{k} {x:.0%}" for k, x in zip(R_KEYS, v)))
+    print("  live weights:       " + " ".join(f"{k} {x:.0%}" for k, x in zip(R_KEYS, unit(live))))
+    for m in range(1, 13):
+        lo, hi = (2026, m, 1), date.fromordinal(date(2026 + m // 12, m % 12 + 1, 1).toordinal() - 1)
+        print(f"MONTH 2026-{m:02d}: " + " | ".join(f"{n} {span(x, days, lo, (hi.year, hi.month, hi.day))['total']*100:+.1f}%" for n, x in
+              (("SPY", q), ("live", keep["LIVE weights (fixed)"]), ("monthly", keep["MAIN 13 months, monthly"]), ("equal", keep["equal weights (no training)"]))))
+    print(f"done in {time.time()-t0:.0f}s")
+
+
 if __name__ == "__main__":
-    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes, "daily_timing": timing}[sys.argv[1]]()
+    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes, "daily_timing": timing, "daily_rolling": rolling}[sys.argv[1]]()
