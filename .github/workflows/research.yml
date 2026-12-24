@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, order_check, live_page, livecheck, intraday_memory]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -77,11 +77,13 @@ jobs:
         with: { path: us_daily.npz, key: us-daily-none, restore-keys: us-daily- }
       - if: inputs.mode == 'daily_crypto_retrain'          # dry run of retrain.yml: prints, commits nothing
         run: pip install numpy && python -u retrain.py --force && for f in trained bt_small bt_crypto; do gzip -9c data/$f.json | base64 -w 4000 | sed "s/^/FILE $f /"; done
+      - if: inputs.mode == 'daily_crypto_guide'            # monthly history for the explanation page (guide/)
+        run: pip install numpy && { python guide/export.py small > small.txt & p=$!; python guide/export.py crypto; wait $p; cat small.txt; }
       - if: endsWith(inputs.mode, '_window')
         run: pip install numpy && python -u research_window.py ${{ inputs.mode }}
       - if: endsWith(inputs.mode, '_allhist')
         run: pip install numpy && python -u research_allhistory.py ${{ inputs.mode }}
-      - if: startsWith(inputs.mode, 'daily_') && inputs.mode != 'daily_allhist' && inputs.mode != 'daily_crypto_retrain' && inputs.mode != 'daily_window'
+      - if: startsWith(inputs.mode, 'daily_') && inputs.mode != 'daily_allhist' && inputs.mode != 'daily_crypto_retrain' && inputs.mode != 'daily_crypto_guide' && inputs.mode != 'daily_window'
         run: pip install numpy scikit-learn && python -u research_daily.py ${{ inputs.mode }}
       # saved under the hash of its content: a run that downloaded nothing new leaves no second copy (GitHub deletes the oldest beyond 10 GB)
       - if: ${{ always() && hashFiles('us_daily.npz') != '' }}
