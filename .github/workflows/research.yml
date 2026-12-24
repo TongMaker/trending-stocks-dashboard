@@ -68,4 +68,4 @@ jobs:
       - if: inputs.mode == 'smallday'
         run: python -u research_smallday.py
       - if: inputs.mode == 'cryptoprobe'
-        run: python -u research_cryptoprobe.py
+        run: pip install numpy && python -u research_cryptoprobe.py
