@@ -786,5 +786,62 @@ def rolling():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+# ---------------------------------------------------------------- study "compare": the saved download against a fresh one
+# The same rule made +259% on one full download and +220% on another of the same day. Which prices differ, and which copy is right?
+def compare(old=None, new=None):
+    import retrain as T
+    if new is None:
+        old = load()
+        fetch()
+        new = load()
+    ia, ib = ({s: j for j, s in enumerate(d["syms"].tolist())} for d in (old, new))
+    both = sorted(set(ia) & set(ib))
+    day = {d: i for i, d in enumerate(new["days"].tolist())}
+    ra = [i for i, d in enumerate(old["days"].tolist()) if d in day]
+    rb = [day[d] for d in old["days"].tolist() if d in day]
+    print(f"COMPARE saved {len(ia)} stocks to {date.fromordinal(int(old['days'][-1]))} | fresh {len(ib)} to {date.fromordinal(int(new['days'][-1]))} | only saved {len(set(ia)-set(ib))}: {sorted(set(ia)-set(ib))[:25]} | "
+          f"only fresh {len(set(ib)-set(ia))}: {sorted(set(ib)-set(ia))[:25]}", flush=True)
+    ja, jb = [ia[s] for s in both], [ib[s] for s in both]
+    for k, name in ((3, "close"), (0, "open"), (2, "low"), (4, "volume")):
+        a, b = old["X"][k][np.ix_(ra, ja)], new["X"][k][np.ix_(rb, jb)]
+        fa, fb = np.isfinite(a), np.isfinite(b)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            off = fa & fb & (np.abs(b / a - 1) > 0.002)
+        n = off.sum(0)
+        worst = np.argsort(-n)[:12]
+        print(f"COMPARE {name}: days with a price only saved {int((fa & ~fb).sum()):,}, only fresh {int((~fa & fb).sum()):,}, in both {int((fa & fb).sum()):,}; differ by over 0.2%: {int(off.sum()):,} in {int((n > 0).sum())} stocks | most: "
+              + ", ".join(f"{both[j]} {n[j]}d x{np.median((b[:, j] / a[:, j])[off[:, j]]):.3f}" for j in worst if n[j]), flush=True)
+        if name == "close":
+            miss = (fa != fb).sum(0)
+            print("COMPARE most missing days: " + ", ".join(f"{both[j]} saved {fa[:, j].sum()} fresh {fb[:, j].sum()}" for j in np.argsort(-miss)[:12] if miss[j]), flush=True)
+    f = [s for s in both if old["first"][ia[s]] != new["first"][ib[s]]]
+    g = [s for s in both if old["dead"][ia[s]] != new["dead"][ib[s]]]
+    print(f"COMPARE first trading month differs: {len(f)} {[(s, int(old['first'][ia[s]]) - int(new['first'][ib[s]])) for s in f[:12]]} | listed/delisted differs: {len(g)} {g[:20]}", flush=True)
+    logs = {}
+    for name, d in (("saved", old), ("fresh", new)):
+        M = T.Small(panel(d))
+        P, dts = M.P, M.dts
+        for x in T.live_lists(M):
+            print(f"COMPARE {name} live list {x['day']}: {x['in10']} of {x['of']} in the test's top 10, {x['in30']} in its top 30; not: {x['not']} | test {x['test']}", flush=True)
+        fix = np.array([SC.FIXED_WEIGHTS.get(k, 0.0) for k in M.keys])
+        for rule, memory in (("fixed", None), ("all history", 9999), ("36 months", 36)):
+            if memory:
+                T.MEMORY["small"] = memory
+            rank, log = M.rank(M.X @ (fix / fix.sum())) if memory is None else M.rank(M.walk()), []
+            r = book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, log=log)
+            part = lambda a, b: float(np.prod([1 + x for x, q in zip(r, dts) if a <= q.year <= b]) - 1) * 100
+            gain = {}
+            for i, j, x in log:
+                s = str(P["syms"][j])
+                gain[s] = gain.get(s, 0.0) + x
+            logs[name, rule] = gain
+            print(f"COMPARE {name} {rule:12s} 2019-21 {part(2019, 2021):+7.1f}% 2022-23 {part(2022, 2023):+6.1f}% 2024-26 {part(2024, 2026):+7.1f}% all {part(2019, 2026):+7.1f}% | names {len(gain)}", flush=True)
+    for rule in ("fixed", "all history", "36 months"):
+        x, y = logs["saved", rule], logs["fresh", rule]
+        d = sorted(set(x) | set(y), key=lambda s: -abs(x.get(s, 0) - y.get(s, 0)))[:14]
+        print(f"COMPARE {rule}, stocks whose gain differs most (saved / fresh, as shares of the start money): " + ", ".join(f"{s} {x.get(s, 0):+.2f}/{y.get(s, 0):+.2f}" for s in d), flush=True)
+
+
 if __name__ == "__main__":
-    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes, "daily_timing": timing, "daily_rolling": rolling}[sys.argv[1]]()
+    {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes, "daily_timing": timing, "daily_rolling": rolling,
+     "daily_compare": compare}[sys.argv[1]]()

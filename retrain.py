@@ -97,6 +97,22 @@ class Small:
         return self.R.picks(S, self.ok, 90)
 
 
+def live_lists(M):
+    """The lists the live bot really traded (journal.py) against the ranking of the test for the same day and weights: do both pick the same stocks?"""
+    import journal as J
+    out, syms = [], M.P["syms"].tolist()
+    for d in J.decisions():
+        s = d["small"]
+        row = np.flatnonzero(M.days < date.fromisoformat(s["for"]).toordinal()) if s.get("for") and s["ranking"] else []
+        if not len(row) or M.dts[row[-1]].isoformat() < (date.fromisoformat(s["for"]) - timedelta(days=5)).isoformat():
+            continue                                                                    # the prices do not reach that day
+        w = np.array([s["weights"].get(k, 0.0) for k in M.keys])
+        test = [syms[j] for j in M.rank(np.where(np.arange(len(M.days))[:, None] == row[-1], M.X @ (w / w.sum()), np.nan))[row[-1]] if j >= 0]
+        live = [r[0] for r in s["ranking"][:10]]
+        out.append({"day": s["for"], "in10": sum(x in test[:10] for x in live), "in30": sum(x in test[:30] for x in live), "of": len(live), "not": [x for x in live if x not in test[:30]], "test": test[:10]})
+    return out
+
+
 def small():
     import small_caps as SC
     import small_swing as B
@@ -117,6 +133,11 @@ def small():
     c = compare(run(r_fix), run(r_new), dts, unseen, 252, draws)
     w = M.train(len(days) - 1)
     entry = {"weights": {k: round(float(x) * 3 / w.max(), 2) for k, x in zip(M.keys, w) if x > 0}, "to": M.dts[-1].isoformat(), "from": M.dts[0].isoformat(), "check": c}
+    lists = live_lists(M)
+    if lists:
+        entry["lists"] = {"days": len(lists), **{k: round(sum(x[k] for x in lists) / sum(x["of"] for x in lists), 3) for k in ("in10", "in30")}}
+        for x in lists[-5:]:
+            print(f"LIVE LIST {x['day']}: {x['in10']} of {x['of']} in the test's top 10, {x['in30']} in its top 30; not: {x['not']} | test {x['test']}", flush=True)
     # ---- histories for the Strategies tab
     split = {"is": (dts[0], date(2023, 12, 31)), "oos": (next(d for d in dts if d.year == 2024), dts[-1])}
     out = []

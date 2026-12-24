@@ -81,6 +81,24 @@ def test_old_data_leaves_the_memory():
     assert C.train(len(C.ics)) == w and C.train(60) == {}
 
 
+def test_live_lists_are_compared_with_the_ranking_of_the_day_before():
+    import journal as J
+    import research_daily as R
+    M, days = T.Small.__new__(T.Small), [date(2026, 12, 21) + timedelta(days=i) for i in range(4)]
+    M.R, M.keys, M.dts, M.days = R, ("x", "y"), days, np.array([d.toordinal() for d in days])
+    M.P = {"syms": np.array([f"S{i:02d}" for i in range(50)])}
+    M.ok = np.ones((4, 50), bool)
+    M.X = np.zeros((4, 50, 2))
+    M.X[2, :, 0], M.X[3, :, 0], M.X[:, :, 1] = -np.arange(50), np.arange(50), 99.0            # Dec 23 puts S00 first, Dec 24 turns it round; y has no weight
+    day = lambda d, live, w=None: {"small": {"for": d, "weights": w or {"x": 2.0}, "ranking": [[s, 1.0] for s in live]}}
+    old, J.decisions = J.decisions, lambda: [day("2026-12-24", [f"S{i:02d}" for i in (0, 1, 2, 3, 4, 5, 6, 7, 20, 45)]), day("2027-02-01", ["S01"]), day("2026-12-24", []), {"small": {"for": None, "ranking": []}}]
+    try:
+        r = T.live_lists(M)
+    finally:
+        J.decisions = old
+    assert len(r) == 1 and (r[0]["in10"], r[0]["in30"], r[0]["of"], r[0]["not"]) == (8, 9, 10, ["S45"]) and r[0]["test"][0] == "S00", r
+
+
 def test_month_ends_and_once_a_month():
     d = [date(2026, 1, 30), date(2026, 2, 2), date(2026, 2, 27), date(2026, 3, 2)]
     assert T.month_ends(d) == [0, 2]
