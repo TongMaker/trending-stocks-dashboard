@@ -188,17 +188,25 @@ def crypto():
 
 
 # ---------------------------------------------------------------- daily SPY (Yahoo prices since 1993, dividends included)
-def pick(R_, starts, first, sh):
-    """Returns of the row with the best past value, chosen at every start; and which row it was."""
+def pick(R_, starts, first, sh, memory=None):
+    """Returns of the row with the best past value, chosen at every start from the last `memory` rows (None = all); and which row it was."""
     out, used = np.zeros(R_.shape[1]), []
     for e, nxt in zip(starts, starts[1:] + [R_.shape[1]]):
-        j = int(np.argmax(sh(R_[:, first:e])))
+        j = int(np.argmax(sh(R_[:, max(first, e - memory) if memory else first:e])))
         out[e:nxt] = R_[j, e:nxt]
         used.append(j)
     return out, used
 
 
 sharpe = lambda x: x.mean(1) / np.where(x.std(1) > 0, x.std(1), np.inf)
+YEARS = (1, 3, 5, 10)                                                       # shorter memories (added Dec 24 2026, same pass rule; four more tries each)
+
+
+def shorter(label, R_, starts, first, live, dts, periods):
+    for y in YEARS:
+        new, used = pick(R_, starts, first, sharpe, 252 * y)
+        verdict(f"{label}: last {y} years", live, new, dts, periods)
+        print(f"  {sum(a != b for a, b in zip(used, used[1:]))} changes of rule")
 
 
 def spy():
@@ -239,6 +247,7 @@ def spy():
     print("rules used: " + "; ".join(f"{dts[starts[k]]}: {names[j]}" for k, j in enumerate(used) if not k or used[k - 1] != j))
     P3 = [(date(2000, 1, 1), date(2009, 12, 31)), (date(2010, 1, 1), date(2019, 12, 31)), (date(2020, 1, 1), dts[-1])]
     verdict("daily SPY: all history", live, new, dts, P3)
+    shorter("daily SPY", R_, starts, first, live, dts, P3)
     print("  SPY held: " + " | ".join(fmt(met(R_[0][np.array([a <= d <= b for d in dts])])) for a, b in P3))
 
 
@@ -256,7 +265,9 @@ def options():
     new, used = pick(R_, starts, 252, sharpe)
     print(f"{len(keys)} strategies, {days[0]} - {days[-1]}: " + ", ".join(keys))
     print("strategies used: " + "; ".join(f"{days[starts[k]]}: {keys[j]}" for k, j in enumerate(used) if not k or used[k - 1] != j))
-    verdict("options: all history", R_[keys.index("bps_20d_7+trend")], new, days, [(date(2009, 1, 1), date(2014, 12, 31)), (date(2015, 1, 1), date(2020, 12, 31)), (date(2021, 1, 1), days[-1])])
+    live, P3 = R_[keys.index("bps_20d_7+trend")], [(date(2009, 1, 1), date(2014, 12, 31)), (date(2015, 1, 1), date(2020, 12, 31)), (date(2021, 1, 1), days[-1])]
+    verdict("options: all history", live, new, days, P3)
+    shorter("options", R_, starts, 252, live, days, P3)
 
 
 if __name__ == "__main__":
