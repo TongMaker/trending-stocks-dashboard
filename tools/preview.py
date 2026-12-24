@@ -49,7 +49,7 @@ for i, s in enumerate(f"TST{c}" for c in "ABCDEFGHIJ"):
     rows = daily_rows(s, CAL[-260:], seed=i)
     intra = intraday_rows(s, 7, seed=i, start=END - timedelta(days=6))
     closes = [r["c"] for r in rows]
-    stocks.append({"sym": s, "name": f"{s} Test Corp (FAKE DATA)", "price": closes[-1], "prev": closes[-2],
+    stocks.append({"sym": s, "name": f"{s} Test Corporation (FAKE DATA) Class A Common Stock", "price": closes[-1], "prev": closes[-2],
                    "chg": (closes[-1] / closes[-2] - 1) * 100, "lo": min(r["l"] for r in rows),
                    "hi": max(r["h"] for r in rows), "vol": 1_000_000 * (10 - i), "asof": rows[-1]["t"],
                    "daily": {"d": [r["t"][:10] for r in rows], "c": closes, "h": [r["h"] for r in rows],
@@ -156,7 +156,7 @@ small_market = {"years": 3, "lists": _m["lists"], "picks": {**{k: _m[k] for k in
 for _i, _s in enumerate(_ss):
     _b = stocks[_i % len(stocks)]
     _n = _short.get(_s, 260)
-    small_market["stocks"].append({**_b, "sym": _s, "name": f"{_s} Young Co (FAKE DATA)", "daily": {k: v[-_n:] for k, v in _b["daily"].items()}})
+    small_market["stocks"].append({**_b, "sym": _s, "name": f"{_s} Young Company (FAKE DATA) Ordinary Shares", "daily": {k: v[-_n:] for k, v in _b["daily"].items()}})
 import test_crypto as TC  # noqa: E402
 with TC.desk(**{k: v for k, v in TC.X.RULE.items() if k != "gate"}, gate="none") as _d:          # the real bot code on fake coins
     for _s in TC.PAIRS:
@@ -166,6 +166,8 @@ with TC.desk(**{k: v for k, v in TC.X.RULE.items() if k != "gate"}, gate="none")
     TC._to(_d, 2)
     crypto, _ = TC.tick(_d)
 crypto["filter"] = {"days": 100, "btc": 87250.0, "average": 98400.0, "on": False}
+_now = datetime.now(timezone.utc)
+bot.update(next_open=(_now + timedelta(hours=12, minutes=43)).isoformat(), next_close=(_now + timedelta(hours=16)).isoformat())      # the longest texts
 payload = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": "IEX", "options_bot": opt_bot, "bot": bot,
            "crypto_bot": crypto, **{k: json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", k + ".json"))) for k in ("bt_small", "bt_crypto")},
            "small_caps": small, "small_market": small_market,

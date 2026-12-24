@@ -11,7 +11,9 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
 
 1. `python3 -I tests/run.py` → commit → push to `main` (or PR → CI → merge).
 2. UI changes: `python3 -I tools/preview.py /tmp/p.html` (fake data incl. picks + fundamentals) and one
-   Playwright screenshot per changed view; check desktop and 390-px width for horizontal overflow and JS errors.
+   Playwright screenshot per changed view. `node tools/check_page.js /tmp/p.html` opens all 13 views at 10 widths (script errors,
+   broken values, page wider than the screen, cut-off texts). The same with the real data: dispatch `research.yml` with
+   `inputs[mode]=live_page`, then `python3 tools/live_page.py /tmp/live.html` and check that file too.
    Views by link: `#v=market&m=trend|small`, `#v=trade&b=all|intraday|small|daily|options|crypto`, `#v=strat&r=intraday|small|daily|options|crypto`.
 3. Rebuild now (also runs the paper bots — a normal tick in market hours, idle when closed):
    ```bash

@@ -269,7 +269,7 @@ def report(out, now, today, X, t0, pairs, F, S, bars, held, trips, positions, bu
                      "day_pct": fin((seen[-1] / ago[-1] - 1) * 100, 2) if len(ago) else None, "parts": {k: fin(good(k, i) * 100, 0) for k in use},
                      "to_high": fin(gap, 2), "note": "holding" if s in held else notes.get(s) or (
                          ("new high: every slot is in use" if RULE["kind"] == "breakout" else "next in line") if s in buy else
-                         "waiting for the market filter" if not gate[i] else f"waiting for a new {n}-day high" if RULE["kind"] == "breakout" else "ranked too low")})
+                         "waiting for Bitcoin" if not gate[i] else f"waiting for a new {n}-day high" if RULE["kind"] == "breakout" else "ranked too low")})
     c, k = bars[3][F["btc"]], int(RULE["gate"].rsplit(">", 1)[-1].rstrip("d")) if "BTC" in RULE["gate"] else 0
     out["filter"] = {"days": k, "btc": fin(c[-1], 2), "average": fin(np.nanmean(c[-k:]), 2), "on": bool(F["ma"][k][F["btc"], -1])} if k else None
     out["ranking"], out["weights"] = rows, {k: fin(abs(w) / max(map(abs, use.values()))) for k, w in use.items()}
