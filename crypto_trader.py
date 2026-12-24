@@ -37,29 +37,31 @@ iso = lambda e: datetime.fromtimestamp(e, timezone.utc).strftime("%Y-%m-%dT%H:%M
 
 
 def load_hours(pairs, now):
-    """([coin, hour, ohlcv] from DAYS days ago to this hour, start epoch). Cached; a tick only fetches the last hours."""
+    """([coin, hour, ohlcv] from DAYS days ago to this hour, start epoch). A tick only fetches the last hours; the long
+    first download is cached group by group, so a time-out or a refused request does not start it over."""
     day0 = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
     t0, n = day0 - DAYS * 86400, (DAYS + 1) * 24
-    X, since = np.full((len(pairs), n, 5), np.nan), t0
+    X, upto = np.full((len(pairs), n, 5), np.nan), np.full(len(pairs), t0)
+    row = {s: i for i, s in enumerate(pairs)}
     try:
         with np.load(CACHE) as z:
-            old, shift = z["pairs"].tolist(), (t0 - int(z["t0"])) // 3600
-            if set(pairs) <= set(old) and 0 <= shift < n:
-                got = z["X"][[old.index(s) for s in pairs], shift:]
-                X[:, :got.shape[1]] = got
-                since = max(t0, int(z["upto"]) - 2 * 3600)
-    except (OSError, KeyError, ValueError):
+            shift = (t0 - int(z["t0"])) // 3600
+            for k, s in enumerate(z["pairs"].tolist()):
+                if s in row and 0 <= shift < n:
+                    got = z["X"][k, shift:]
+                    X[row[s], :len(got)], upto[row[s]] = got, max(t0, int(z["upto"][k]))
+    except (OSError, KeyError, ValueError, IndexError):
         pass
-    row = {s: i for i, s in enumerate(pairs)}
-    groups = [pairs[i::6] for i in range(6) if pairs[i::6]] if since == t0 else [pairs]
-    with ThreadPoolExecutor(3) as ex:
-        for got in ex.map(lambda g: A.crypto_bars(g, "1Hour", iso(since)), groups):
-            for s, rows in got.items():
-                for r in rows:
-                    i = (int(ts(r["t"]).timestamp()) - t0) // 3600
-                    if s in row and 0 <= i < n:
-                        X[row[s], i] = r["o"], r["h"], r["l"], r["c"], r.get("v") or 0
-    np.savez(CACHE, t0=t0, upto=int(now.timestamp()), pairs=np.array(pairs), X=X)
+    known, new = [s for s in pairs if upto[row[s]] > t0], [s for s in pairs if upto[row[s]] == t0]
+    for g in [known] * bool(known) + [new[i:i + 6] for i in range(0, len(new), 6)]:
+        got = A.crypto_bars(g, "1Hour", iso(max(t0, min(upto[row[s]] for s in g) - 2 * 3600)))
+        for s in g:
+            for r in got.get(s) or []:
+                i = (int(ts(r["t"]).timestamp()) - t0) // 3600
+                if 0 <= i < n:
+                    X[row[s], i] = r["o"], r["h"], r["l"], r["c"], r.get("v") or 0
+            upto[row[s]] = int(now.timestamp())
+        np.savez(CACHE, t0=t0, upto=upto, pairs=np.array(pairs), X=X)
     return X, t0
 
 

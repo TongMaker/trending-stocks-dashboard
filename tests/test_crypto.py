@@ -239,6 +239,31 @@ def test_a_new_breakout_on_the_last_day_extends_the_holding():
                 assert tick(d)[1] == ["entry"] and set(d.pos) == {"AAA/USD"}
 
 
+def test_an_interrupted_first_download_continues_where_it_stopped():
+    old = X.A.crypto_bars
+    with desk() as d:
+        asked = []
+
+        def bars(g, tf, start, end=None):
+            asked.append((tuple(g), start))
+            if len(asked) == 2:
+                raise A.AlpacaError(429, "too many requests")
+            return old(g, tf, start, end)
+        X.A.crypto_bars = bars
+        try:
+            pairs = PAIRS + ["EEE/USD", "FFF/USD"]                                                       # two groups; the second is refused
+            try:
+                X.load_hours(pairs, d.now)
+                raise AssertionError("the refusal must be reported")
+            except A.AlpacaError:
+                pass
+            H, t0 = X.load_hours(pairs, d.now)
+            assert asked[2][0] == tuple(PAIRS) and X.ts(asked[2][1]) > d.now - timedelta(hours=4)        # known coins: last hours only
+            assert asked[3][0] == ("EEE/USD", "FFF/USD") and np.isfinite(H[:6, :X.DAYS * 24, 3]).all()
+        finally:
+            X.A.crypto_bars = old
+
+
 def test_live_ranking_equals_the_study_on_the_same_day():
     """The bot sees 130 days, the study years: scores, filter and choice must be the same."""
     rng = np.random.default_rng(5)
