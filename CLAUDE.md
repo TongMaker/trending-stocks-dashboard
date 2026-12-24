@@ -65,7 +65,7 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
 | tests/ | offline suite + in-memory broker | `python -I tests/run.py` |
 | live.py | the runner: phases open / pre / closed, background jobs, hand-over | `STOCK_BOTS`, `BOTS`, `PAGE`, `LIVE_LOOP=off` |
 | fetch_data.py | builds the page data and uploads the page | `collect` |
-| account.py / curves.py | the account report (day's gain per bot, so that the parts add up to the account) / each bot's gain over time, from price bars or the record | `today`, `all_curves` |
+| account.py / curves.py | the account report (day's gain per bot, so that the parts add up to the account) / each bot's gain over time, from price bars or the record | `today_by_bot`, `latest_prices` (after the close the page takes prices from the account), `all_curves` |
 | common.py | what every bot shares: names, clock, `position`, `trip`, `long_book` (orders → holdings and trades), `run_bot` (the frame of a report), `closings`, `spy_trend` (the one market filter), `Actions` (log), `trade_stats`, `read_run`/`write_run`, `published` (last page data), `trained` (weights of the last training or the fixed ones) | `BOTS`, `ET` |
 | tools/ | `run_log.py` (condensed Actions logs), `preview.py` (offline UI preview), `live_page.py` (the same with the real published data, via mode `live_page`), `check_page.js` (all views at 10 widths), `order_check.py` (mode `order_check`: a $12 Bitcoin round trip on the paper account), `rehearsal.py` (a whole simulated session of all stock bots sharing one account) | |
 

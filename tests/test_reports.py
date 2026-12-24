@@ -125,6 +125,20 @@ def test_the_day_adds_up_to_the_change_of_the_account_bot_by_bot():
         assert bad["error"] and bad["equity"] == out["equity"] and bad["as_of"] == out["as_of"], "the last good numbers stay"
 
 
+def test_after_the_close_positions_show_the_newer_prices_of_the_account():
+    held = lambda sym, qty, price, upl: {"sym": sym, "qty": qty, "price": price, "upl": upl}
+    legs = [{"symbol": "P715", "side": "sell"}, {"symbol": "P700", "side": "buy"}]
+    reports = {"daily": {"as_of": "2026-12-24T18:44:20+00:00", "positions": [pos("SPY", "core", "long", 68, 737.15, "", 739.39, 152.14)]},
+               "small": {"as_of": "2026-12-24T18:44:18+00:00", "positions": [pos("AAA", "swing", "long", 5, 10.0, "", 11.0, 5.0), pos("BBB", "swing", "long", 5, 10.0, "", 11.0, 5.0)]},
+               "options": {"as_of": "2026-12-24T18:44:21+00:00", "positions": [pos("SPY 715/700 puts", "bps", "short", 2, 1.35, "", 1.2, 30.0, legs=legs)]},
+               "crypto": {"as_of": "2026-12-24T19:30:00+00:00", "positions": [pos("BTC/USD", "x", "long", 0.5, 100.0, "", 110.0, 5.0)]}}
+    acc = {"as_of": "2026-12-24T19:24:18+00:00", "positions": [held("SPY", 68, 739.99, 192.94), held("AAA", 7, 12.0, 14.0), held("P715", 2, 3.0, 40.0), held("P700", 2, 2.0, -15.0), held("BTCUSD", 0.5, 90.0, -5.0)]}
+    out = {p["sym"]: (p["price"], p["upl"]) for r in account.latest_prices(reports, acc).values() for p in r["positions"]}
+    assert out["SPY"] == (739.99, 192.94) and out["SPY 715/700 puts"] == (1.0, 25.0)
+    assert out["AAA"] == out["BBB"] == (11.0, 5.0), "another size, or not there: the report keeps its price"
+    assert out["BTC/USD"] == (110.0, 5.0), "this report is the newer one"
+
+
 def test_gain_curves_are_rebuilt_from_prices_or_taken_from_the_record():
     now = datetime(2026, 12, 24, 16, 0, 30, tzinfo=timezone.utc)
     t = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=timezone.utc).isoformat()

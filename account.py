@@ -44,6 +44,19 @@ def today_by_bot(day_pl, reports, positions, now, closes) -> dict:
     return {**{k: round(v, 2) for k, v in out.items()}, "rest": round(day_pl - sum(out.values()), 2)}
 
 
+def latest_prices(reports, acc) -> dict:
+    """While the market is closed only the account is read again: its newer prices go into the bots' positions, so that every number on the page is
+    from one moment. A position the account holds in another size (a fill in between, a second owner) keeps the price of its report."""
+    now = {p["sym"]: p for p in acc.get("positions") or []}
+    for r in reports.values():
+        for p in r.get("positions") or [] if (r.get("as_of") or "") < (acc.get("as_of") or "") else []:
+            legs = [(l["symbol"], 1 if l["side"] == "buy" else -1) for l in p.get("legs") or []] or [(p["sym"].replace("/", ""), 1)]
+            mine = [now.get(s) for s, _ in legs]
+            if all(m and m["price"] is not None and m["upl"] is not None and abs(m["qty"] / p["qty"] - 1) < 0.001 for m in mine):
+                p["price"], p["upl"] = round(abs(sum(m["price"] * k for m, (_, k) in zip(mine, legs))), 4), round(sum(m["upl"] for m in mine), 2)
+    return reports
+
+
 def history(period, timeframe, **kw):
     try:
         h = A.trade("GET", "/v2/account/portfolio/history", period=period, timeframe=timeframe, **kw)

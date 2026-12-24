@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 import alpaca_api as A
 import curves
 import fundamentals
+from account import latest_prices
 from common import BOTS, ET, SPACE, TRAINED, published, read_json, read_run, ts, write_run
 from render import render_html
 
@@ -143,12 +144,13 @@ def trend_market():
 def collect():
     """Everything the page shows, in one object; CLAUDE.md lists its parts."""
     here, name = os.path.dirname(os.path.abspath(__file__)), lambda *x: os.path.join(here, "data", *x)
-    trend, small, bots = trend_market(), small_market(), {b: r for b in BOTS if (r := read_run(b))}
+    trend, small, acc = trend_market(), small_market(), read_run("account")
+    bots = latest_prices({b: r for b in BOTS if (r := read_run(b))}, acc)
     syms = dict.fromkeys(s["sym"] for m in (trend, small) if m for s in m["stocks"])
     trained = read_json(TRAINED)
     p = {"code": (os.environ.get("GITHUB_SHA") or "")[:7], "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feed": FEED.upper(),
          "source": f"Alpaca · most active by volume · price ≥ ${MIN_PRICE:g} · {FEED.upper()} feed",
-         "account": read_run("account"), "bots": bots, "curves": curves.all_curves(bots),
+         "account": acc, "bots": bots, "curves": curves.all_curves(bots),
          "market": {k: m for k, m in (("trend", trend), ("small", small)) if m}, "small_caps": read_run("small_caps"),
          "fundamentals": fundamentals_of(list(syms)), "fundamentals_enabled": bool(os.environ.get("FINNHUB_API_KEY")),
          "tests": {**read_run("backtest"), **{k: t for k in ("small", "crypto") if (t := read_json(name(f"bt_{k}.json")))}},      # daily (backtest.py) and monthly (retrain.py) results
