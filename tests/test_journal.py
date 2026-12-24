@@ -55,7 +55,8 @@ def broker(orders, fills=(), cash=(), pages=None, quotes=True):
     names = [(A, "trade"), (A, "call"), (A, "all_orders"), (A, "bars"), (A, "crypto_bars"), (J, "commits"), (J, "page_at"), (J, "now_utc"), (J, "ROOT")]
     real = [getattr(o, n) for o, n in names]
     A.trade, A.call, A.all_orders = trade, call, lambda after, nested=False, pages=20: list(orders)
-    A.bars = A.crypto_bars = lambda syms, *a, **k: {s: [{"o": 19.5}] for s in syms}
+    minute = lambda t, h, l: {"t": t, "o": 19.5, "h": h, "l": l}                 # 14:00Z is before the bell, 21:30Z after the close
+    A.bars = A.crypto_bars = lambda syms, *a, **k: {s: [minute("2026-12-23T14:00:00Z", 99, 1), minute("2026-12-23T15:05:00Z", 11.5, 9.6), minute("2026-12-23T21:30:00Z", 88, 2)] for s in syms}
     J.commits, J.page_at, J.now_utc = lambda: iter(sorted(((k, t) for k, (t, _) in pages.items()), key=lambda x: x[1], reverse=True)), lambda sha: pages[sha][1], lambda: NOW
     with tempfile.TemporaryDirectory() as d:
         J.ROOT = d
@@ -130,6 +131,19 @@ def test_days_come_from_the_page_after_the_close_and_are_caught_up():
         run()
         assert files() == first
         assert "NaN" not in json.dumps(x)
+
+
+def test_closed_trades_keep_their_best_and_worst_moment():
+    row = {"bot": "small", "symbol": "BBB", "side": "long", "opened": "2026-12-23T15:01:00Z", "closed": "2026-12-23T15:40:00Z", "entry": 10.0, "exit": 11.0, "gain": 5.0}
+    with broker([]):
+        J.save("trades", [row, {**row, "symbol": "CCC", "side": "short"}, {**row, "symbol": "DDD", "side": None, "exit": 9.0, "closed": "2026-12-24T21:50:00Z"},
+                          {**row, "bot": "options", "symbol": "-SPY270122P00726000"}, {**row, "symbol": "EEE", "entry": 2.0}])
+        run()
+        t = {r["symbol"]: (r["best_pct"], r["worst_pct"]) for r in J.load("trades")}
+        assert t["BBB"] == ("15", "-4") and t["CCC"] == ("4", "-15"), t                 # highest 11.50, lowest 9.60 in the regular session
+        assert t["DDD"] == t["-SPY270122P00726000"] == t["EEE"] == ("", ""), t             # too fresh; an option; a split
+        J.save("trades", [row])                                                      # the page repeats the trade every evening without them
+        assert {r["symbol"]: r["best_pct"] for r in J.load("trades")}["BBB"] == "15"
 
 
 def test_one_source_in_trouble_does_not_stop_the_others():

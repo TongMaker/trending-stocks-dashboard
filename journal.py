@@ -36,7 +36,7 @@ FIELDS = {
     "orders": ("id", "bot", "symbol", "side", "type", "tif", "qty", "limit", "stop", "submitted", "filled", "ended", "status", "filled_qty", "price", "parent", "replaces", "tag"),
     "fills": ("id", "bot", "time", "symbol", "side", "qty", "price", "bid", "ask", "cost_bps", "open", "order"),
     "cash": ("id", "date", "type", "symbol", "qty", "price", "amount", "note"),
-    "trades": ("bot", "symbol", "side", "method", "qty", "opened", "closed", "entry", "exit", "gain", "r", "reason"),
+    "trades": ("bot", "symbol", "side", "method", "qty", "opened", "closed", "entry", "exit", "gain", "r", "reason", "best_pct", "worst_pct"),
     "holdings": ("day", "bot", "symbol", "side", "qty", "entry", "price", "gain", "stop", "since"),
     "days": ("day", "page", "bot", "gain", "closed_gain", "open_gain", "trades", "wins", "positions", "equity"),
     "equity": ("time", "equity")}
@@ -290,6 +290,27 @@ def snapshot(day, p):
     return days, held, [t for t in trades if t["closed"]], out
 
 
+def extremes(now):
+    """Closed trades: how far each was ahead at its best and behind at its worst moment, in % of the entry price before costs. Real trades to judge stops by."""
+    rows = []
+    for r in load("trades"):
+        a, b, entry = ts(r["opened"]), ts(r["closed"]), f(r["entry"])
+        if r.get("best_pct") or r["bot"] == "options" or not entry or not timedelta(minutes=16) < now - b < timedelta(days=30):
+            continue
+        tf, step = ("1Min", 1) if b - a < timedelta(days=1) else ("15Min", 15) if b - a < timedelta(days=15) else ("1Hour", 60)
+        span = [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t in (a - timedelta(minutes=a.minute % step), b)]
+        coin = "/" in r["symbol"]
+        bars = (A.crypto_bars([r["symbol"]], tf, *span) if coin else A.bars([r["symbol"]], tf, *span, feed="sip", adjustment="raw")).get(r["symbol"]) or []
+        if not coin:                                                              # stops only work in the regular session
+            bars = [x for x in bars if "09:30" <= ts(x["t"]).astimezone(ET).strftime("%H:%M") < "16:00"]
+        seen = [entry, f(r["exit"], entry)]
+        up, down = max(seen + [x["h"] for x in bars]) / entry - 1, min(seen + [x["l"] for x in bars]) / entry - 1
+        if bars and up < 3 and down > -0.75:                                      # beyond that it is a split, not a move
+            best, worst = (-down, -up) if r["side"] == "short" else (up, down)
+            rows.append({**r, "best_pct": round(best * 100, 3), "worst_pct": round(worst * 100, 3)})
+    return rows
+
+
 def snapshots(now):
     want, got = missing(now), []
     if not want:
@@ -308,10 +329,11 @@ def snapshots(now):
 
 # ----------------------------------------------------------------
 def main():
-    now, changed, trouble = now_utc(), 0, []
+    now, changed, trouble, parts = now_utc(), 0, [], 0
 
     def part(name, fn):                                                          # one source in trouble must not cost the others their record
-        nonlocal changed
+        nonlocal changed, parts
+        parts += 1
         try:
             n = fn()
             changed += n
@@ -338,13 +360,14 @@ def main():
             print(f"[journal] {d}: page of {out['page']}")
         return n
     part("pages", pages)
+    part("extremes", lambda: save("trades", extremes(now)))
     by = {}
     for o in orders:
         by[o["bot"]] = by.get(o["bot"], 0) + 1
     print(f"[journal] {len(orders)} orders {by} | {changed} files changed" + (f" | TROUBLE {trouble}" if trouble else ""))
     if trouble:
         print("::warning::journal incomplete: " + " | ".join(trouble))
-    return 1 if len(trouble) == 5 else 0
+    return 1 if len(trouble) == parts else 0
 
 
 if __name__ == "__main__":
