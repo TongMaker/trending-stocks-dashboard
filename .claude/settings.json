@@ -15,10 +15,8 @@
     "deny": [
       "Read(./data.json)",
       "Read(./index.html)",
-      "Read(./backtest.json)",
+      "Read(./run/**)",
       "Read(./research.json)",
-      "Read(./bot.json)",
-      "Read(./swing_bot.json)",
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(./**/__pycache__/**)"

@@ -9,20 +9,21 @@ import time
 from contextlib import contextmanager
 
 import alpaca_api as A
+import common
 from helpers import Broker, S, daily_rows, intraday_rows, sessions
 
 
 @contextmanager
 def patched(broker, clock=False):
-    """Route Alpaca calls to the in-memory broker; freeze sleep/time; always restore."""
-    saved = (A.call, time.sleep, time.time)
-    A.call, time.sleep = broker.call, (lambda *_: None)
+    """Route Alpaca calls and the bots' clock to the in-memory broker; freeze sleep/time; always restore."""
+    saved = (A.call, time.sleep, time.time, common.now_utc)
+    A.call, time.sleep, common.now_utc = broker.call, (lambda *_: None), (lambda: broker.now)
     if clock:
         time.time = lambda: broker.now.timestamp()
     try:
         yield
     finally:
-        A.call, time.sleep, time.time = saved
+        A.call, time.sleep, time.time, common.now_utc = saved
 
 
 def _load(mod, **env):
@@ -32,11 +33,9 @@ def _load(mod, **env):
     return importlib.reload(m)
 
 
-def _tick(T, broker, out):
-    T.ACTIONS.clear()
-    T.now_utc = lambda: broker.now
-    T.main()
-    with open(out) as fh:
+def _tick(T, broker):
+    """One round as live.py starts it -> the report as the page reads it."""
+    with open(f"run/{T.main()['bot']}.json") as fh:
         return json.load(fh)
 
 
@@ -62,17 +61,17 @@ def test_intraday_trader_full_day():
 
 
 def _intraday_day(T, b, sym):
-    out = _tick(T, b, "bot.json")
+    out = _tick(T, b)
     assert "PNY" not in {r["sym"] for r in out["scanner"]}, "penny stocks are filtered"
     assert any(a["kind"] == "entry" and a["sym"] == sym for a in out["actions"])
-    assert not any(a["kind"] == "entry" and a["sym"] == sym for a in _tick(T, b, "bot.json")["actions"]), "duplicate"
+    assert not any(a["kind"] == "entry" and a["sym"] == sym for a in _tick(T, b)["actions"]), "duplicate"
     b.now += timedelta(minutes=T.P.time_stop_min + 5)
-    out = _tick(T, b, "bot.json")
+    out = _tick(T, b)
     assert any(a["kind"] == "exit" and "time" in a["msg"] for a in out["actions"]), out["actions"]
     b.now = b.now.astimezone(S.ET).replace(hour=15, minute=52).astimezone(timezone.utc)
-    out = _tick(T, b, "bot.json")
-    assert not [p for p in out["positions"] if p["managed"]], "flat by 15:50"
-    assert "ZZZ" in [p["sym"] for p in out["positions"]], "never touches positions it did not open"
+    out = _tick(T, b)
+    assert not out["positions"], "flat by 15:50"
+    assert b.pos["ZZZ"]["qty"] == 10, "never touches positions it did not open"
     assert out["status"] in ("active", "halted") and out["stats"]["trades"] >= 1
 
 
@@ -92,10 +91,10 @@ def test_intraday_unfilled_limit_is_cancelled():
     b.rest_limits = True
     b.now = end.astimezone(timezone.utc) + timedelta(minutes=2)
     with patched(b):
-        _tick(T, b, "bot.json")
+        _tick(T, b)
         assert any(o["status"] == "new" and o["type"] == "limit" for o in b.orders)
         b.now += timedelta(minutes=12)
-        out = _tick(T, b, "bot.json")
+        out = _tick(T, b)
     assert any(a["kind"] == "cancel" for a in out["actions"])
 
 
@@ -118,7 +117,7 @@ def test_intraday_runs_several_methods_long_and_short():
     b = Broker(raw5=raw)
     b.now = end.astimezone(timezone.utc) + timedelta(minutes=1)
     with patched(b):
-        out = _tick(T, b, "bot.json")
+        out = _tick(T, b)
         ent = [a for a in out["actions"] if a["kind"] == "entry" and a["sym"] == sym]
         assert ent and ent[0]["side"] == "short" and ent[0]["method"] == "vwt", out["actions"]
         assert b.pos[sym]["qty"] < 0
@@ -127,14 +126,13 @@ def test_intraday_runs_several_methods_long_and_short():
         stop = float(next(l["stop_price"] for l in parent["legs"] if l["type"] == "stop"))
         assert stop > float(parent["filled_avg_price"])
         b.now = b.now.astimezone(S.ET).replace(hour=15, minute=56).astimezone(timezone.utc)
-        out = _tick(T, b, "bot.json")
+        out = _tick(T, b)
     assert sym not in b.pos, "covered by the close"
     assert any(a["kind"] == "exit" and "COVER" in a["msg"] for a in out["actions"])
     tr = [t for t in out["trades"] if t["sym"] == sym][0]
     assert tr["side"] == "short" and tr["method"] == "vwt"
     assert abs(tr["pnl"] - (tr["entry"] - tr["exit"]) * tr["qty"]) < 1e-6
-    by = {m["key"]: m for m in out["methods"]}
-    assert by["vwt"]["stats"]["trades"] >= 1 and abs(by["vwt"]["alloc"] - 0.05) < 1e-9
+    assert out["by_method"]["vwt"]["trades"] >= 1 and [m["key"] for m in out["methods"]] == T.KEYS and abs(out["alloc"] - 0.10) < 1e-9
 
 
 def test_intraday_15_minute_method_acts_on_completed_15_minute_bars():
@@ -155,10 +153,10 @@ def test_intraday_15_minute_method_acts_on_completed_15_minute_bars():
     b = Broker(raw5=raw)
     with patched(b):
         b.now = (end - timedelta(minutes=5)).astimezone(timezone.utc) + timedelta(minutes=1)   # bar not complete
-        out = _tick(T, b, "bot.json")
+        out = _tick(T, b)
         assert not any(a["kind"] == "entry" and a["sym"] == sym for a in out["actions"])
         b.now = end.astimezone(timezone.utc) + timedelta(minutes=1)
-        out = _tick(T, b, "bot.json")
+        out = _tick(T, b)
     assert any(a["kind"] == "entry" and a["sym"] == sym and a["method"] == "bbmr" for a in out["actions"]), out["actions"]
 
 
@@ -178,11 +176,11 @@ def _swing_months(T, b, cal):
     log = []
     for d in [x for x in cal if date(2026, 11, 20) <= x <= date(2027, 2, 10)]:
         b.now = datetime(d.year, d.month, d.day, 9, 5, tzinfo=S.ET).astimezone(timezone.utc)
-        out = _tick(T, b, "swing_bot.json")
+        out = _tick(T, b)
         b.fill_open(d)
         log += [(d, a["msg"].split(": ", 1)[-1]) for a in out["actions"] if a["kind"] in ("entry", "exit")]
         b.now = datetime(d.year, d.month, d.day, 11, 0, tzinfo=S.ET).astimezone(timezone.utc)
-        again = _tick(T, b, "swing_bot.json")
+        again = _tick(T, b)
         assert not [a for a in again["actions"] if a["kind"] in ("entry", "exit")], ("acted twice", d)
     return log
 
@@ -208,7 +206,7 @@ def test_daily_bot_buys_the_year_end_and_never_more_than_it_may_hold_overnight()
         b.now, real = datetime(2026, 12, 24, 8, 5, tzinfo=S.ET).astimezone(timezone.utc), b.call
         b.call = lambda m, u, *a, **k: {**real(m, u, *a, **k), "regt_buying_power": room} if u.endswith("/v2/account") and room else real(m, u, *a, **k)
         with patched(b, clock=True):
-            out = _tick(T, b, "swing_bot.json")
+            out = _tick(T, b)
         got = sum(int(o["qty"]) for o in b.orders)
         assert got == int(want // b.raw1d["SPY"][-1]["c"]) and all((o["time_in_force"], o["status"]) == ("day", "new") for o in b.orders), (room, got, out["actions"])
         assert out["schedule"] == {"buy_open": "2026-12-24", "sell_open": "2027-01-07"}
@@ -226,8 +224,8 @@ def test_daily_bot_sends_a_market_order_when_the_order_for_the_open_was_not_fill
         with patched(b, clock=True):
             for i, (h, m) in enumerate([(8, 5), *ticks]):
                 b.now = datetime(2026, 12, 24, h, m, tzinfo=S.ET).astimezone(timezone.utc)
-                out = _tick(T, b, "swing_bot.json")
-                assert out["status"] == "trading day", out.get("error")
+                out = _tick(T, b)
+                assert out["status"] == ("active" if 9 * 60 + 30 <= h * 60 + m < 16 * 60 else "market closed"), out.get("error")
                 if i == 0:
                     assert [(o["time_in_force"], o["status"]) for o in b.orders] == [("day", "new")]      # waits for the bell
                     before_the_bell(b)
@@ -253,19 +251,19 @@ def test_swing_trader_runs_two_methods_with_separate_books():
     with patched(b, clock=True):
         for d in [x for x in cal if date(2026, 12, 21) <= x <= date(2027, 1, 8)]:       # one full turn of the month
             b.now = datetime(d.year, d.month, d.day, 9, 5, tzinfo=S.ET).astimezone(timezone.utc)
-            out = _tick(T, b, "swing_bot.json")
+            out = _tick(T, b)
             b.fill_open(d)
     by = {}
-    for h in out["holdings"]:
+    for h in out["positions"]:
         by.setdefault(h["method"], []).append(h)
-    assert 5 <= len(by.get("picks", [])) <= 10, out["holdings"]
+    assert 5 <= len(by.get("picks", [])) <= 10, out["positions"]
     assert {h["sym"] for h in by["picks"]} <= set(PK.UNIVERSE)
-    syms = [h["sym"] for h in out["holdings"]]
+    syms = [h["sym"] for h in out["positions"]]
     assert len(syms) == len(set(syms)), "two methods must never hold the same symbol"
     eq = 100_000
     assert all(h["qty"] * h["entry"] <= eq * 0.3 / 10 * 1.2 for h in by["picks"]), "picks sized on 30% / 10 slots"
-    assert {m["key"] for m in out["methods"]} == {"tom", "picks"}
-    assert any(t["method"] == "tom" for t in out["trades"]), "TOM completed a round trip in this window"
+    assert out["by_method"]["tom"]["trades"] == len([t for t in out["trades"] if t["method"] == "tom"]) >= 1, "TOM completed a round trip in this window"
+    assert abs(out["alloc"] - 0.6) < 1e-9
 
 
 def test_swing_defaults_are_the_best_daily_model():
@@ -277,43 +275,14 @@ def test_swing_defaults_are_the_best_daily_model():
         os.environ.pop(k, None)
 
 
-def test_day_breakdown_adds_up_to_the_account_change():
-    T = _load("trader", BOT_STRATEGY="orb")
-    now = datetime(2026, 12, 22, 19, 20, tzinfo=timezone.utc)
-    T.now_utc = lambda: now
-    trips = [{"t1": "2026-12-22T17:00:14Z", "pnl": 5.75}, {"t1": "2026-12-21T17:00:00Z", "pnl": 99.0}]
-    positions = [{"symbol": "AMZN", "unrealized_intraday_pl": "-0.87"}, {"symbol": "GOOGL", "unrealized_pl": "-0.16"},
-                 {"symbol": "SPY270122P00726000", "unrealized_intraday_pl": "41.0"}, {"symbol": "SPY", "unrealized_intraday_pl": "3"}]
-    bd = T.day_breakdown(50.0, trips, positions, {"AMZN": {}, "GOOGL": {}})
-    assert bd["intraday_realized"] == 5.75 and bd["intraday_open"] == -1.03 and bd["options_open"] == 41.0
-    assert bd["other_open"] == 3.0 and abs(sum(bd.values()) - 50.0) < 1e-6
-    here = os.getcwd()
-    os.chdir(tempfile.mkdtemp())
-    try:                                                   # trades the other bots closed today count for them, not as "rest"
-        T.write_json("swing_bot.json", {"trades": [{"t1": "2026-12-22T14:30:00Z", "pnl": 12.0}, {"t1": "2026-12-20T14:30:00Z", "pnl": 7.0}]})
-        T.write_json("options_bot.json", {"trades": [{"t1": "2026-12-22T15:00:00Z", "pnl": -4.0}]})
-        bd = T.day_breakdown(50.0, trips, positions, {"AMZN": {}, "GOOGL": {}})
-        assert bd["daily_realized"] == 12.0 and bd["options_realized"] == -4.0 and abs(sum(bd.values()) - 50.0) < 1e-6
-        assert not os.path.exists("swing_bot.json.tmp")
-    finally:
-        os.chdir(here)
-    assert T.owner("SPY270122P00726000", {}) == "options" and T.owner("SPY", {}) == "other"
-    # no small-bot report yet (first minute after a restart): the entry order's tag decides
-    tagged = [{"symbol": "ZZA", "filled_qty": "0", "client_order_id": "sw-core-1"},
-              {"symbol": "ZZA", "filled_qty": "5", "client_order_id": "ss-ZZA-1"},
-              {"symbol": "SPY", "filled_qty": "9", "client_order_id": "sw-core-2"}]
-    assert T.owner("ZZA", {}, tagged) == "small" and T.owner("SPY", {}, tagged) == "other"
-
-
 def test_small_company_bot_trades_the_screen_top_ten_with_its_own_tags():
     os.chdir(tempfile.mkdtemp())
     names = ["AAA", "BBB", "CCC", "DDD"]
     raw = {s: intraday_rows(s, 40, seed=i, drift=0.0002 * (i - 1), vol=0.002) for i, s in enumerate(names)}
     raw["SPY"] = intraday_rows("SPY", 40, seed=99)
-    with open("small_caps.json", "w") as fh:
-        json.dump({"rows": [{"sym": s} for s in ["CCC", "AAA"]]}, fh)
-    T = _load("trader", BOT_TAG="sc", BOT_OUT="small_intraday.json", BOT_UNIVERSE="smallcaps", MIN_PRICE="2",
-              BOT_STRATEGY="vwt", INTRADAY_ALLOC="0.10")
+    common.write_run("small_caps", {"rows": [{"sym": s} for s in ["CCC", "AAA"]]})
+    T = _load("trader", SMALL_STRATEGY="vwt", SMALL_INTRADAY_ALLOC="0.10")
+    T.setup("small_5min")
     b = Broker(raw5=raw)
     spy = S.add_indicators(S.to_bars(raw["SPY"], 5))
     m = T.MS["vwt"]
@@ -322,24 +291,21 @@ def test_small_company_bot_trades_the_screen_top_ten_with_its_own_tags():
                     if bb["end"].time() < S.dtime(14, 0) and m.decide(bb, s))
     b.now = end.astimezone(timezone.utc) + timedelta(minutes=1)
     with patched(b):
-        out = _tick(T, b, "small_intraday.json")
-    assert out["universe"] == ["CCC", "AAA"] and "Small companies" in out["universe_source"]
+        out = _tick(T, b)
+    assert out["bot"] == "small_5min" and out["universe"] == ["CCC", "AAA"] and "Small companies" in out["source"]
     assert any(a["kind"] == "entry" and a["sym"] == sym for a in out["actions"]), out["actions"]
     assert all(o["client_order_id"].startswith("sc-") for o in b.orders if o.get("client_order_id"))
-    for k in ("BOT_TAG", "BOT_OUT", "BOT_UNIVERSE", "MIN_PRICE", "BOT_STRATEGY", "INTRADAY_ALLOC"):
+    for k in ("SMALL_STRATEGY", "SMALL_INTRADAY_ALLOC"):
         os.environ.pop(k, None)
-    _load("trader")
 
 
 def test_small_profile_uses_5_minute_bars_and_the_tested_settings():
-    T = _load("trader", BOT_PROFILE="small", BOT_TAG="sc")
-    assert T.KEYS == list(S.SMALL_VARIANTS) and all(T.TF[k] == 5 for k in T.KEYS)
+    T = _load("trader")
+    assert T.BOT == "trending_5min" and "bbmr" in T.KEYS and T.TF["bbmr"] == 15 and T.TAG == "mp3-"
+    T.setup("small_5min")
+    assert T.KEYS == list(S.SMALL_VARIANTS) and all(T.TF[k] == 5 for k in T.KEYS) and (T.TAG, T.XTAG) == ("sc-", "scx-") and T.ALLOC == 0.05
     assert T.MS["v3"].cfg["entry"] == "limit" and T.MS["orb"].cfg["daily_trend"] is True
     assert T.MS["orb"].cfg["rel_strength"] is True and T.MS["orb"].p.max_entries_per_day == 1
-    for k in ("BOT_PROFILE", "BOT_TAG"):
-        os.environ.pop(k, None)
-    T = _load("trader")
-    assert "bbmr" in T.KEYS and T.TF["bbmr"] == 15
 
 
 def test_core_holds_spy_above_the_200_day_and_through_the_month_turn():
@@ -373,15 +339,12 @@ def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
     b = Broker(raw1d=raw, cal=cal)
     b.pos["AC"] = {"qty": 5, "avg": 50.0}                                  # held by someone else
     def tick(d, rows, hh=11, mm=0):
-        with open("small_caps.json", "w") as fh:
-            json.dump({"as_of_day": d.isoformat(), "rows": [{"sym": s} for s in rows]}, fh)
+        common.write_run("small_caps", {"as_of_day": d.isoformat(), "rows": [{"sym": s} for s in rows]})
         b.now = datetime(d.year, d.month, d.day, hh, mm, tzinfo=S.ET).astimezone(timezone.utc)
-        T.T.now_utc = lambda: b.now
-        T.main()
+        out = _tick(T, b)
         for o in b.orders:
             if o["status"] == "new" and (o["type"] != "stop" or b.price(o["symbol"]) <= float(o["stop_price"])):
                 b.fill(o, b.price(o["symbol"]))
-        out = json.load(open("small_swing.json"))
         assert out["status"] != "error" and "trades" in out, out.get("error")
         return out
     with patched(b):
@@ -414,7 +377,7 @@ def test_small_swing_bot_buys_top_ten_keeps_its_band_and_stops():
         assert "AD" not in b.pos                                           # not rebought within a week of a stop
         for r in raw["SPY"][-3:]:
             r["c"] = 100.0
-        os.remove("spy_trend.json")                                        # read once a day
+        os.remove("run/spy_trend.json")                                        # read once a day
         out = tick(cal[-1], rows, 11, 10)
         assert set(b.pos) == {"AC"} and len([a for a in out["actions"] if a["kind"] == "exit"]) >= 8
         # default: below the average it still trades, at half size, and does not dump what it holds
@@ -439,15 +402,13 @@ def test_small_swing_bot_frees_the_place_of_a_stock_that_left_the_account():
     b = Broker(raw1d=raw, cal=cal)
 
     def tick(d, hh, mm=0, without=()):
-        with open("small_caps.json", "w") as fh:
-            json.dump({"as_of_day": d.isoformat(), "rows": [{"sym": s} for s in names if s not in without]}, fh)
+        common.write_run("small_caps", {"as_of_day": d.isoformat(), "rows": [{"sym": s} for s in names if s not in without]})
         b.now = datetime(d.year, d.month, d.day, hh, mm, tzinfo=S.ET).astimezone(timezone.utc)
-        T.T.now_utc = lambda: b.now
-        T.main()
+        out = _tick(T, b)
         for o in b.orders:
             if o["status"] == "new" and o["type"] == "market":
                 b.fill(o, b.price(o["symbol"]))
-        return json.load(open("small_swing.json"))
+        return out
     with patched(b):
         tick(cal[-3], 11)
         tick(cal[-3], 11, 1)                                               # ten stocks with their stops
@@ -470,7 +431,6 @@ def test_small_swing_bot_frees_the_place_of_a_stock_that_left_the_account():
 
 def test_every_stock_bot_uses_the_same_spy_average():
     os.chdir(tempfile.mkdtemp())
-    import common
     import swing as W
     cal = sessions(date(2025, 6, 2), date(2026, 12, 11))
     raw = {"SPY": [{"t": f"{d}T05:00:00Z", "o": 500.0, "h": 500.0, "l": 500.0, "c": 500.0 + (i == len(cal) - 2), "v": 1e6} for i, d in enumerate(cal)]}
@@ -483,8 +443,7 @@ def test_every_stock_bot_uses_the_same_spy_average():
         assert common.spy_trend(now) == t and common.spy_trend(now + timedelta(days=3))["on"] is False   # once a day
         O = _load("options_trader", OPT_STRATEGY="")
         O.O.cboe_vix = lambda: {}
-        O.now_utc = lambda: now + timedelta(days=3)
-        assert O.gate_today()["trend"] is False
+        assert O.gate_today(now + timedelta(days=3))["trend"] is False
     core, bar = W.make("core"), {"tdm": 9, "tdm_end": -9, "d": date(2026, 9, 14), "c": 100.0, "sma200": 101.0}
     assert not core._want(bar) and core._want({**bar, "above200": True}) and not core._want({**bar, "c": 102.0, "above200": False})
     rows = [{"t": f"{d}T05:00:00Z", "o": 1, "h": 1, "l": 1, "c": 1 + (i % 2), "v": 1} for i, d in enumerate(cal[:202])]
@@ -494,41 +453,32 @@ def test_every_stock_bot_uses_the_same_spy_average():
 
 def test_small_intraday_bot_skips_names_the_multi_day_bot_holds():
     os.chdir(tempfile.mkdtemp())
-    json.dump({"rows": [{"sym": f"S{i}"} for i in range(14)]}, open("small_caps.json", "w"))
-    json.dump({"positions": [{"sym": "S0", "managed": True}, {"sym": "S3", "managed": True}], "trades": []}, open("small_swing.json", "w"))
-    T = _load("trader", BOT_TAG="sc", BOT_UNIVERSE="smallcaps", BOT_PROFILE="small")
-    assert T.universe()[0] == ["S1", "S2"] + [f"S{i}" for i in range(4, 12)]
-    assert T.owner("S3", {}) == "small" and T.owner("SPY", {}) == "other"
-    for k in ("BOT_TAG", "BOT_UNIVERSE", "BOT_PROFILE"):
-        os.environ.pop(k, None)
-    _load("trader")
+    common.write_run("small_caps", {"rows": [{"sym": f"S{i}"} for i in range(14)]})
+    common.write_run("small", {"positions": [{"sym": "S0"}, {"sym": "S3"}], "trades": []})
+    T = _load("trader")
+    T.setup("small_5min")
+    assert T.universe(datetime(2026, 12, 24, 14, 0, tzinfo=timezone.utc))[0] == ["S1", "S2"] + [f"S{i}" for i in range(4, 12)]
 
 
 def test_small_intraday_bot_switches_to_todays_busiest_openings():
     os.chdir(tempfile.mkdtemp())
     usual = {f"N{i}": 2000 for i in range(14)}
-    json.dump({"rows": [{"sym": "HOLD"}], "market": {"lists": {"day": ["D1", "D2"]}, "usual_open": usual}}, open("small_caps.json", "w"))
-    json.dump({"positions": [{"sym": "N13", "managed": True}], "trades": []}, open("small_swing.json", "w"))
-    T = _load("trader", BOT_TAG="sc", BOT_UNIVERSE="smallcaps", BOT_PROFILE="small")
+    common.write_run("small_caps", {"rows": [{"sym": "HOLD"}], "market": {"lists": {"day": ["D1", "D2"]}, "usual_open": usual}})
+    common.write_run("small", {"positions": [{"sym": "N13"}], "trades": []})
+    T = _load("trader")
+    T.setup("small_5min")
     assert T.MS["v3"].p.max_entries_per_day == 1
-    calls, clock = [], {"t": datetime(2026, 12, 24, 9, 33, tzinfo=S.ET)}
-    old = T.A.bars, T.now_utc
+    calls, old = [], T.A.bars
+    at = lambda day, h, m=0: T.universe(datetime(2026, 12, day, h, m, tzinfo=S.ET).astimezone(timezone.utc))[0]
     T.A.bars = lambda syms, tf, start, end=None, **kw: calls.append((start, end)) or {f"N{i}": [{"v": 1000 * (i + 1) if i else 10}] for i in range(14)}
-    T.now_utc = lambda: clock["t"].astimezone(timezone.utc)
     try:
-        assert T.universe()[0] == ["D1", "D2"] and not calls                    # opening bar not finished yet
-        clock["t"] = datetime(2026, 12, 24, 9, 36, tzinfo=S.ET)
-        first = T.universe()[0]
+        assert at(24, 9, 33) == ["D1", "D2"] and not calls                      # opening bar not finished yet
+        first = at(24, 9, 36)
         assert first == [f"N{i}" for i in range(12, 2, -1)]                     # busiest first, without the name already held
-        clock["t"] = datetime(2026, 12, 24, 12, 0, tzinfo=S.ET)
-        assert T.universe()[0] == first and calls == [("2026-12-24T14:30:00Z", "2026-12-24T14:34:00Z")]     # fixed for the day
-        clock["t"] = datetime(2026, 12, 28, 9, 0, tzinfo=S.ET)
-        assert T.universe()[0] == ["D1", "D2"]                                  # a new day starts over
+        assert at(24, 12) == first and calls == [("2026-12-24T14:30:00Z", "2026-12-24T14:34:00Z")]          # fixed for the day
+        assert at(28, 9) == ["D1", "D2"]                                        # a new day starts over
     finally:
-        T.A.bars, T.now_utc = old
-        for k in ("BOT_TAG", "BOT_UNIVERSE", "BOT_PROFILE"):
-            os.environ.pop(k, None)
-        _load("trader")
+        T.A.bars = old
 
 
 def test_live_history_is_long_enough_for_the_daily_trend_filter():
@@ -561,12 +511,12 @@ def test_one_rejected_order_does_not_stop_the_scan_and_short_targets_stay_positi
         return real(method, url, body, retries)
     b.call = call
     day = S.to_bars(raw["AAA"], 5)[-1]["end"].date()
-    T.universe = lambda: (names, "test")
+    T.universe = lambda now: (names, "test")
     at = datetime.combine(day, m.p.entry_start, S.ET)                       # the bar that closes as the window opens
     b.now = (at + timedelta(minutes=1)).astimezone(timezone.utc)
     m.window_end = lambda: S.dtime(15, 0)
     with patched(b):
-        out = _tick(T, b, "bot.json")
+        out = _tick(T, b)
     assert [x["symbol"] for x in sent][:2] == ["AAA", "BBB"], (sent, out.get("scanner"), out.get("error"))
     assert all(float(x["take_profit"]["limit_price"]) > 0 for x in sent)
     assert any(a["kind"] == "error" and "not shortable" in a["msg"] for a in out["actions"])
@@ -580,15 +530,15 @@ def test_no_entry_while_buying_and_selling_prices_are_far_apart():
     b, m = Broker(raw5=raw), T.MS["drive"]
     m.decide = lambda bar, s: "long"
     m.window_end = lambda: S.dtime(15, 0)
-    T.universe = lambda: (["AAA"], "test")
+    T.universe = lambda now: (["AAA"], "test")
     day = S.to_bars(raw["AAA"], 5)[-1]["end"].date()
     b.now = datetime.combine(day, S.dtime(11, 1), S.ET).astimezone(timezone.utc)
     b.gap = 0.004
     with patched(b):
-        out = _tick(T, b, "bot.json")
+        out = _tick(T, b)
         assert not b.orders and "0.40% apart" in out["scanner"][0]["action"], (out["scanner"], out["actions"])
         b.gap = 0.001
-        out = _tick(T, b, "bot.json")
+        out = _tick(T, b)
         assert [o["symbol"] for o in b.orders] == ["AAA"], out["scanner"]
     assert T.price_gap("AAA", b.now.astimezone(S.ET).replace(hour=9, minute=40)) is None      # nothing to compare with yet
     os.environ.pop("BOT_STRATEGY", None)

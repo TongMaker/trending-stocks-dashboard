@@ -1,4 +1,4 @@
-"""Strategies tab: the exported small-company and crypto histories have what renderBT needs and add up."""
+"""Strategies tab: the exported small-company and crypto histories have what the page needs and add up."""
 import json
 import os
 import re
@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 import helpers  # noqa: F401  (puts the repo on sys.path)
 import export_backtests as E
+import render
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -23,7 +24,7 @@ def test_pack_adds_up():
 
 
 def test_committed_histories_match_the_page():
-    html = open(os.path.join(ROOT, "templates", "dashboard.html")).read()
+    html = render.template()
     for name, bench in (("small", "spy"), ("crypto", "btc")):
         T = json.load(open(os.path.join(ROOT, "data", f"bt_{name}.json")))
         assert T["strategies"][-1]["key"] == bench and sum(s["live"] for s in T["strategies"]) == 1

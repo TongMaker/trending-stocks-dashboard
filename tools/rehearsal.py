@@ -8,7 +8,6 @@ alone; this shows them sharing one account."""
 import contextlib
 import importlib
 import io
-import json
 import os
 import sys
 import tempfile
@@ -19,16 +18,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "tests"), ROOT]
 import alpaca_api as A
 import common
+import live
 from helpers import Broker, S, daily_rows, intraday_rows, sessions
 
 DAY, BEFORE, NEXT = date(2026, 12, 24), date(2026, 12, 23), date(2026, 12, 28)
 SMALL = [f"N{chr(65 + i // 26)}{chr(65 + i % 26)}" for i in range(40)]
 BIG = [f"T{chr(65 + i)}" for i in range(10)]
-SMALL_BOT = {"BOT_TAG": "sc", "BOT_OUT": "small_intraday.json", "BOT_UNIVERSE": "smallcaps", "MIN_PRICE": "2", "BOT_PROFILE": "small",
-             "INTRADAY_ALLOC": "0.05", "BOT_STRATEGY": ""}                  # as in live.py
-BOTS = [("trending", "trader", "bot.json", {}), ("multi-day", "small_swing", "small_swing.json", {}),
-        ("5-minute", "trader", "small_intraday.json", SMALL_BOT), ("daily", "swing_trader", "swing_bot.json", {}),
-        ("options", "options_trader", "options_bot.json", {})]
 
 
 def at(hour, minute, day=DAY):
@@ -63,23 +58,15 @@ def market():
     return b
 
 
-def run(b, module, report, env):
-    """One tick of a bot in its own environment -> (its report, what it printed)."""
-    old = {k: os.environ.get(k) for k in env}
-    os.environ.update(env)
-    m, said = importlib.reload(importlib.import_module(module)), io.StringIO()
-    m.now_utc = lambda: b.now
-    if hasattr(m, "T"):
-        m.T.now_utc = m.now_utc
+def run(script, bot=""):
+    """One tick of a script as live.py starts it, in a fresh copy -> (its name and report, what it printed)."""
+    m, said = importlib.reload(importlib.import_module(script[:-3])), io.StringIO()
+    if bot:
+        m.setup(bot)
     with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-        m.main()
-    for k, v in old.items():
-        if v is None:
-            os.environ.pop(k)
-        else:
-            os.environ[k] = v
-    with open(report) as fh:
-        return json.load(fh), said.getvalue()
+        out = m.main()
+    name = out["bot"] if out else script[:-3]
+    return name, common.read_run(name), said.getvalue()
 
 
 def main(step):
@@ -91,9 +78,9 @@ def main(step):
         b.orders.append(b._new({"symbol": s, "side": "buy", "type": "market", "qty": "5", "client_order_id": f"ss-{s}-1"}))
         b.fill(b.orders[-1], b.price(s))
     ranking = [s for s in SMALL if s != "NAC"] + ["NAC"]
-    common.write_json("small_caps.json", {"as_of_day": DAY.isoformat(), "rows": [{"sym": s} for s in ranking],
-                                          "market": {"lists": {"day": SMALL[10:20]}, "usual_open": {s: 3000 for s in SMALL[5:30]}}})
-    common.write_json("picks.json", {"periods": {"day": {"top": [{"sym": s} for s in BIG]}}})
+    common.write_run("small_caps", {"as_of_day": DAY.isoformat(), "rows": [{"sym": s} for s in ranking],
+                                    "market": {"lists": {"day": SMALL[10:20]}, "usual_open": {s: 3000 for s in SMALL[5:30]}}})
+    common.write_run("picks", {"periods": {"day": {"top": [{"sym": s} for s in BIG]}}})
     rounds = [at(8, 5), at(8, 10), at(9, 25)] + [at(9, 31) + timedelta(minutes=k) for k in range(0, 204, step)] + [at(12, 56), at(13, 2)]
     for before, now in zip([None] + rounds, rounds):
         if before and before < at(9, 30) <= now:
@@ -103,15 +90,17 @@ def main(step):
         for o in b.orders:                                                  # resting stops
             if o["status"] == "new" and o["type"] == "stop" and o["symbol"] in b.pos and b.price(o["symbol"]) <= float(o["stop_price"]):
                 b.fill(o, float(o["stop_price"]))
-        for name, module, report, env in BOTS:
-            out, said = run(b, module, report, env)
-            clock = f"{now.astimezone(S.ET):%H:%M} {name:9s}"
+        for step in (*live.STOCK_BOTS, ("account.py",)):
+            name, out, said = run(*step)
+            clock = f"{now.astimezone(S.ET):%H:%M} {name:13s}"
             for a in out.get("actions") or []:
                 if a["kind"] != "info":
                     print(f"{clock} {a['kind']:7s} {a['msg'][:150]}")
-            if out.get("status") == "error" or any(a["kind"] == "error" for a in out.get("actions") or []):
+            if out.get("error") or any(a["kind"] == "error" for a in out.get("actions") or []):
                 errors.append(f"{clock} {out.get('error') or 'rejected order'}\n{said[-600:]}")
     print("positions at the end:", {s: p["qty"] for s, p in b.pos.items()})
+    acc = common.read_run("account")
+    print("the day per bot:", acc["today"], "=", round(acc["day_pl"], 2))
     print(f"{len(errors)} errors, {time.perf_counter() - began:.0f} s", *errors[:5], sep="\n")
     return bool(errors)
 

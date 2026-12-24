@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import helpers  # noqa: F401  (puts the repo on sys.path)
 import alpaca_api as A
 import journal as J
+from common import position, trip
 
 NOW = datetime(2026, 12, 24, 22, 0, tzinfo=timezone.utc)
 
@@ -19,16 +20,18 @@ def order(i, tag, sym="AAA", **kw):
 
 
 def page(updated, net=5.0):
-    pos = {"sym": "AAA", "side": "long", "managed": True, "qty": 10.0, "entry": 20.1, "price": 20.6, "upl": 5.0, "stop": 17.09, "t0": "2026-12-23T15:01:01Z"}
-    other = {**pos, "sym": "ZZZ", "managed": False}
-    trade = {"sym": "BBB", "side": "long", "method": "swing", "qty": 5.0, "t0": "2026-12-22T15:40:00Z", "t1": "2026-12-23T15:40:00Z", "entry": 10.0, "exit": 11.0, "pnl": net, "r": 0.67, "reason": "left top 30"}
-    return {"updated": updated, "code": "abc1234", "small_caps": {"as_of": "2026-12-24T09:00:00Z", "as_of_day": "2026-12-24", "default_weights": {"high": 2.5, "new": 0}, "universe": {"candidates": 2},
-                                                                  "rows": [{"sym": "AAA", "price": 20.6, "pct": {"high": 91, "new": 12}}]},
-            "small_swing": {"status": "market closed", "positions": [pos, other], "trades": [trade], "stats": {"trades": 1, "wins": 1, "net_pnl": net}},
-            "swing_bot": {"holdings": [{"sym": "SPY", "qty": 68.0, "entry": 737.0, "price": 740.0, "upl": 204.0, "t0": "2026-12-24T14:34:15Z"}], "stats": {"trades": 0, "wins": 0, "net_pnl": 0.0}},
-            "options_bot": {"stats": {"trades": 0, "wins": 0, "net_pnl": 0.0}, "books": [{"key": "csp", "position": {"legs": [{"symbol": "SPY270122P00726000", "side": "sell"}], "qty": 1.0, "open": -10.52, "value": -4.82,
-                                                                                                                  "upl": 570.0, "t0": "2026-12-22T18:19:08Z"}}]},
-            "bot": {"account": {"equity": 100800.0}, "stats": {"trades": 18, "wins": 6, "net_pnl": -4.68}, "positions": [other], "trades": []}}
+    """The page data as fetch_data.collect writes it."""
+    none = {"trades": 0, "wins": 0, "net_pnl": 0.0}
+    bot = lambda positions=(), trades=(), stats=none, **more: {"status": "market closed", "positions": list(positions), "trades": list(trades), "stats": stats, **more}
+    return {"updated": updated, "code": "abc1234", "account": {"equity": 100800.0},
+            "small_caps": {"as_of": "2026-12-24T09:00:00Z", "as_of_day": "2026-12-24", "default_weights": {"high": 2.5, "new": 0}, "universe": {"candidates": 2},
+                           "rows": [{"sym": "AAA", "price": 20.6, "pct": {"high": 91, "new": 12}}]},
+            "bots": {
+                "trending_5min": bot(stats={"trades": 18, "wins": 6, "net_pnl": -4.68}, universe=["NVDA"]),
+                "small": bot([position("AAA", "swing", "long", 10.0, 20.1, "2026-12-23T15:01:01Z", 20.6, 5.0, 17.09)],
+                             [trip("BBB", "swing", "long", 5.0, 10.0, 11.0, "2026-12-22T15:40:00Z", "2026-12-23T15:40:00Z", "left_top_30", pnl=net, r=0.67)], {"trades": 1, "wins": 1, "net_pnl": net}),
+                "daily": bot([position("SPY", "core", "long", 68.0, 737.0, "2026-12-24T14:34:15Z", 740.0, 204.0)], schedule={"buy_open": "2026-12-24"}),
+                "options": bot([position("SPY 726 put", "csp", "short", 1.0, 10.52, "2026-12-22T18:19:08Z", 4.82, 570.0, legs=[{"symbol": "SPY270122P00726000", "side": "sell"}])])}}
 
 
 @contextlib.contextmanager
@@ -120,13 +123,14 @@ def test_days_come_from_the_page_after_the_close_and_are_caught_up():
         assert "no page after the close" not in out and sorted({k[0] for k in d}) == ["2026-12-22", "2026-12-23", "2026-12-24"]
         assert d["2026-12-23", "small"]["page"] == "2026-12-23T21:30:00Z" and d["2026-12-23", "small"]["gain"] == "8"        # the last one before 18:30 ET: 3 closed + 5 open
         assert d["2026-12-24", "daily"]["gain"] == "204" and d["2026-12-24", "options"]["gain"] == "570" and d["2026-12-24", "account"]["equity"] == "100800"
-        assert d["2026-12-24", "trending_5min"]["positions"] == "0"                     # another bot's stock is not counted twice
+        assert d["2026-12-24", "trending_5min"]["gain"] == "-4.68" and d["2026-12-24", "trending_5min"]["positions"] == "0"
         h = [r for r in J.load("holdings") if r["day"] == "2026-12-24"]
         assert sorted((r["bot"], r["symbol"]) for r in h) == [("daily", "SPY"), ("options", "-SPY270122P00726000"), ("small", "AAA")]
         t = J.load("trades")
         assert len(t) == 1 and t[0]["reason"] == "left top 30"                            # on three pages, kept once
         x = J.decisions()
         assert [r["day"] for r in x] == ["2026-12-22", "2026-12-23", "2026-12-24"] and x[2]["small"]["ranking"] == [["AAA", 20.6, 91]] and x[2]["small"]["columns"] == ["symbol", "price", "high"]
+        assert x[2]["status"]["small"] == "market closed" and x[2]["daily"]["schedule"] == {"buy_open": "2026-12-24"} and x[2]["five_minute"]["trending"] == ["NVDA"]
         first = files()
         run()
         assert files() == first

@@ -16,7 +16,6 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
-LATE = ("small_caps", "small_market", "small_swing", "small_intraday", "swing_bot", "options_bot", "crypto_bot", "backtest")
 URL = "https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard/resolve/main/data.json"
 
 
@@ -27,6 +26,12 @@ def show():
     for i in range(0, len(text), 4000):
         print("PAGE", text[i:i + 4000])
     print(f"{len(raw):,} bytes, {len(text):,} characters")
+
+
+def first_page(p):
+    """The same page as it is published right after a start: no reports of the bots, no small companies and no tests of the day yet."""
+    late = ("small_caps", "bots", "curves", "account")
+    return {**{k: v for k, v in p.items() if k not in late}, "market": {"trend": p["market"]["trend"]}, "tests": {k: p["tests"][k] for k in ("small", "crypto")}}
 
 
 def main(out):
@@ -42,7 +47,7 @@ def main(out):
             with open(out, "w") as fh:
                 fh.write(render.render_html(data))
             with open(out.replace(".html", "_start.html"), "w") as fh:
-                fh.write(render.render_html({k: v for k, v in data.items() if k not in LATE}))
+                fh.write(render.render_html(first_page(data)))
             print(f"wrote {out}: page data of {data['updated']} (run {r['id']})")
             return
     sys.exit("no finished live_page run found")

@@ -25,13 +25,11 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 import alpaca_api as A
-from common import f, now_utc, ts
-from strategy import ET
+from common import ET, SPACE, f, now_utc, ts
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "live")
-SPACE = "Tongmaker/trending-stocks-dashboard"
 FIRST = date(2026, 12, 22)                                          # nothing was traded before
-BOTS = {"mp": "trending_5min", "sc": "small_5min", "ss": "small", "sw": "daily", "op": "options", "cr": "crypto"}
+TAGS = {"mp": "trending_5min", "sc": "small_5min", "ss": "small", "sw": "daily", "op": "options", "cr": "crypto"}      # how every bot marks its orders
 FIELDS = {
     "orders": ("id", "bot", "symbol", "side", "type", "tif", "qty", "limit", "stop", "submitted", "filled", "ended", "status", "filled_qty", "price", "parent", "replaces", "tag"),
     "fills": ("id", "bot", "time", "symbol", "side", "qty", "price", "bid", "ask", "cost_bps", "open", "order"),
@@ -47,7 +45,7 @@ WHEN = {"orders": "submitted", "fills": "time", "cash": "date", "trades": "close
 
 def bot_of(tag):
     m = re.match(r"(mp|sc|ss|sw|op|cr)\d?x?-", tag or "")
-    return BOTS[m[1]] if m else "other"
+    return TAGS[m[1]] if m else "other"
 
 
 def text(v):
@@ -251,43 +249,32 @@ def missing(now):
     return {d: (end[d] + timedelta(minutes=4), datetime(d.year, d.month, d.day, 18, 30, tzinfo=ET)) for d in days if end[d] + timedelta(minutes=4) < now}
 
 
-def books(p):
-    """{bot: (report, open positions)} of a published page, in one shape."""
-    own = lambda b, k="positions": [x for x in (b or {}).get(k) or [] if x.get("managed", True)]
-    out = {"trending_5min": (p.get("bot"), own(p.get("bot"))), "small_5min": (p.get("small_intraday"), own(p.get("small_intraday"))), "small": (p.get("small_swing"), own(p.get("small_swing"))),
-           "daily": (p.get("swing_bot"), [{"side": "long", **h} for h in own(p.get("swing_bot"), "holdings")]), "crypto": (p.get("crypto_bot"), own(p.get("crypto_bot")))}
-    held = [b["position"] for b in (p.get("options_bot") or {}).get("books") or [] if b.get("position")]
-    out["options"] = (p.get("options_bot"), [{"sym": "+".join(("-" if l["side"] == "sell" else "") + l["symbol"] for l in x["legs"]), "side": "short" if x["open"] < 0 else "long",
-                                               "qty": x["qty"], "entry": abs(x["open"]), "price": abs(x["value"]) if x.get("value") is not None else None, "upl": x.get("upl"), "t0": x.get("t0")} for x in held])
-    return {k: v for k, v in out.items() if v[0]}
+def symbol(x):
+    """The symbol of a position or trade; an option structure lists its contracts, sold ones with a minus."""
+    return "+".join(("-" if l["side"] == "sell" else "") + l["symbol"] for l in x["legs"]) if x.get("legs") else x["sym"]
 
 
 def snapshot(day, p):
     """One page -> rows of days, holdings and trades, and the day's decisions."""
-    days, held, trades = [], [], []
-    for bot, (b, pos) in books(p).items():
-        s, up = b.get("stats") or {}, sum(f(x.get("upl"), 0.0) for x in pos)
-        days.append({"day": day, "page": p["updated"], "bot": bot, "gain": round(f(s.get("net_pnl"), 0.0) + up, 2), "closed_gain": round(f(s.get("net_pnl"), 0.0), 2), "open_gain": round(up, 2),
+    days, held, trades, bots, page = [], [], [], p["bots"], p["updated"]
+    for bot, b in bots.items():
+        s, pos = b.get("stats") or {}, b.get("positions") or []
+        closed, up = f(s.get("net_pnl"), 0.0), sum(f(x.get("upl"), 0.0) for x in pos)
+        days.append({"day": day, "page": page, "bot": bot, "gain": round(closed + up, 2), "closed_gain": round(closed, 2), "open_gain": round(up, 2),
                      "trades": s.get("trades"), "wins": s.get("wins"), "positions": len(pos)})
-        held += [{"day": day, "bot": bot, "symbol": x["sym"], "side": x.get("side"), "qty": f(x.get("qty")), "entry": f(x.get("entry")), "price": f(x.get("price")), "gain": f(x.get("upl")), "stop": f(x.get("stop")),
-                  "since": x.get("t0")} for x in pos]
-        for t in b.get("trades") or []:
-            legs = t.get("legs") or []
-            trades.append({"bot": bot, "symbol": t.get("sym") or "+".join(str(l.get("symbol") if isinstance(l, dict) else l) for l in legs), "side": t.get("side"), "method": t.get("method"), "qty": f(t.get("qty")),
-                           "opened": t.get("t0"), "closed": t.get("t1"), "entry": f(t.get("entry"), f(t.get("open"))), "exit": f(t.get("exit"), f(t.get("close"))), "gain": round(f(t.get("pnl"), 0.0), 4),
-                           "r": f(t.get("r")), "reason": t.get("reason")})
-    acc = (p.get("bot") or {}).get("account") or {}
-    days.append({"day": day, "page": p["updated"], "bot": "account", "equity": f(acc.get("equity"))})
-    sc, sw, x, w, o = (p.get(k) or {} for k in ("small_caps", "small_swing", "crypto_bot", "swing_bot", "options_bot"))
+        held += [{"day": day, "bot": bot, "symbol": symbol(x), "since": x["t0"], "gain": f(x.get("upl")), **{k: x.get(k) for k in ("side", "qty", "entry", "price", "stop")}} for x in pos]
+        trades += [{"bot": bot, "symbol": symbol(t), "opened": t["t0"], "closed": t["t1"], "gain": round(t["pnl"], 4), **{k: t.get(k) for k in ("side", "method", "qty", "entry", "exit", "r", "reason")}}
+                   for t in b.get("trades") or []]
+    days.append({"day": day, "page": page, "bot": "account", "equity": f((p.get("account") or {}).get("equity"))})
+    sc, small, coins, daily, opt = (p.get("small_caps") or {}, *(bots.get(k) or {} for k in ("small", "crypto", "daily", "options")))
     use = [k for k, v in (sc.get("default_weights") or {}).items() if v]
-    out = {"day": day, "page": p["updated"], "code": p.get("code"),
-           "small": {"built": sc.get("as_of"), "for": sc.get("as_of_day"), "candidates": (sc.get("universe") or {}).get("candidates"), "weights": {k: sc["default_weights"][k] for k in use}, "spy": sw.get("trend"),
+    out = {"day": day, "page": page, "code": p.get("code"), "status": {k: b.get("status") for k, b in bots.items()},
+           "small": {"built": sc.get("as_of"), "for": sc.get("as_of_day"), "candidates": (sc.get("universe") or {}).get("candidates"), "weights": {k: sc["default_weights"][k] for k in use}, "spy": small.get("trend"),
                      "columns": ["symbol", "price", *use], "ranking": [[r["sym"], r.get("price"), *((r.get("pct") or {}).get(k) for k in use)] for r in (sc.get("rows") or [])[:90]]},
-           "crypto": {"filter": x.get("filter"), "weights": x.get("weights"), "kpis": x.get("kpis"), "ranking": [[r["sym"], r.get("score"), r.get("price"), r.get("note")] for r in x.get("ranking") or []]},
-           "daily": {k: w.get(k) for k in ("method", "schedule", "status")}, "options": {"gate": o.get("gate"), "books": [{k: b.get(k) for k in ("key", "alloc", "filter_ok", "filter_note")} for b in o.get("books") or []]},
-           "five_minute": {"trending": (p.get("bot") or {}).get("universe"), "small": (p.get("small_intraday") or {}).get("universe")},
-           "status": {k: (p.get(k) or {}).get("status") for k in ("bot", "small_intraday", "small_swing", "swing_bot", "options_bot", "crypto_bot")}}
-    return days, held, [t for t in trades if t["closed"]], out
+           "crypto": {"filter": coins.get("filter"), "weights": coins.get("weights"), "kpis": coins.get("kpis"), "ranking": [[r["sym"], r.get("score"), r.get("price"), r.get("note")] for r in coins.get("ranking") or []]},
+           "daily": {"schedule": daily.get("schedule")}, "options": {"gate": opt.get("gate"), "books": [{k: b.get(k) for k in ("key", "alloc", "filter_ok", "filter_note")} for b in opt.get("books") or []]},
+           "five_minute": {"trending": (bots.get("trending_5min") or {}).get("universe"), "small": (bots.get("small_5min") or {}).get("universe")}}
+    return days, held, trades, out
 
 
 def extremes(now):

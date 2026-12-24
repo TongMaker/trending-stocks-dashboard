@@ -1,4 +1,4 @@
-"""Small-company screener for the "Small companies" tab -> small_caps.json (once a day; reused while fresh).
+"""Small-company screener for the "Small companies" tab -> run/small_caps.json (once a day; reused while fresh).
 
 1. Universe: every active, tradable US stock on Alpaca listed on NYSE / Nasdaq / AMEX, minus ETFs, funds, warrants,
    units, rights and preferreds (by name and symbol pattern).
@@ -29,10 +29,9 @@ import statistics as st
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 import alpaca_api as A
-from common import trained, write_json
+from common import ET, published, trained, ts, write_run
 
 NEW_YEARS = 3
 MIN_PRICE = 2.0
@@ -51,13 +50,11 @@ KPIS = [("mom3", "3-month momentum"), ("mom6", "6-month momentum"), ("rs", "Stre
 # as "newer". Its weights, held monthly (top 10), made -3.8% out-of-sample on clean data.
 FIXED_WEIGHTS = {"lowvol": 3.0, "high": 2.55, "new": 2.44, "liq": 2.42, "mom6": 2.19, "momx": 1.91, "trend": 0.92,
                    "mom3": 0, "rs": 0, "range": 0, "surge": 0, "small": 0, "rev": 0, "seasoned": 0}
+UNSHOWN = ("small", "rev", "lowvol", "seasoned", "new", "exchange")          # raw values that only repeat another field of a row (its percentiles keep them all)
 DEFAULT_WEIGHTS = {**{k: 0 for k in FIXED_WEIGHTS}, **trained("small", FIXED_WEIGHTS, FIXED_WEIGHTS)}      # retrain.py renews them every month
-# small_swing.py's rule: daily re-rank, top 10, keep while in the top 30, stop 15%, half-size buys while SPY < 200-day, 0.3%/side
-RESEARCH = {"is": "Nov 2023 – Jun 2025"}      # what FIXED_WEIGHTS were learned on; test results: data/bt_small.json
 TOP_ROWS, PROFILE_N, LOOKBACK = 150, 40, 63
 MIN_RANGE = 0.01     # 14-day average daily range; below it a "calm" stock is usually a buyout target pinned at the deal price
 VERSION = 6          # bump when the KPIs change, to recompute today's cached screen
-SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 
 
 def universe():
@@ -163,7 +160,7 @@ OPEN_MIN_SHARES, OPEN_DAYS = 1000, 14                    # "opening" list: IEX s
 
 def opening_bars(symbols, day):
     """{symbol: IEX volume 09:30-09:35 ET on `day`}."""
-    a = datetime(day.year, day.month, day.day, 9, 30, tzinfo=ZoneInfo("America/New_York")).astimezone(timezone.utc)
+    a = datetime(day.year, day.month, day.day, 9, 30, tzinfo=ET).astimezone(timezone.utc)
     z = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
     return {s: r[0]["v"] for s, r in A.bars(sorted(symbols), "5Min", z(a), end=z(a + timedelta(minutes=4))).items() if r}
 
@@ -234,7 +231,7 @@ def screen(daily, firsts, names, spy, upto: date, today_for_age: date):
 
 
 def profiles(syms, cache):
-    """Finnhub profile2 (market cap, IPO date, industry, logo) for a few names; reuses today's cache."""
+    """Finnhub profile2 (market cap, IPO date, industry) for a few names; reuses today's cache."""
     import fundamentals as F
     today = date.today().isoformat()
     out = {s: v for s, v in (cache or {}).items() if v.get("as_of_day") == today}
@@ -247,22 +244,12 @@ def profiles(syms, cache):
         try:
             p = F._get("/stock/profile2", symbol=s) or {}
             out[s] = {"market_cap": p.get("marketCapitalization") * 1e6 if p.get("marketCapitalization") else None,
-                      "ipo": p.get("ipo"), "industry": p.get("finnhubIndustry"), "logo": p.get("logo"),
+                      "ipo": p.get("ipo"), "industry": p.get("finnhubIndustry"),
                       "fname": p.get("name"), "as_of_day": today}
         except Exception as e:
             print(f"profile {s}: {e}")
         time.sleep(1.05)
     return out
-
-
-def previous():
-    try:
-        from huggingface_hub import hf_hub_download
-        p = hf_hub_download(SPACE, "data.json", repo_type="space", token=os.environ.get("HF_TOKEN"))
-        return json.load(open(p)).get("small_caps") or {}
-    except Exception as e:
-        print("no previous small_caps:", e)
-        return {}
 
 
 def listed_long_ago(ipo, today):
@@ -280,23 +267,23 @@ def run():
     names = {u["sym"]: {"name": u["name"], "exchange": u["exchange"]} for u in uni}
     syms = sorted(names)
     monthly = chunked_bars(syms, "1Month", "2016-01-01T00:00:00Z")
-    firsts = {s: datetime.fromisoformat(r[0]["t"].replace("Z", "+00:00")).date() for s, r in monthly.items() if r}
+    firsts = {s: ts(r[0]["t"]).date() for s, r in monthly.items() if r}
     cutoff = today - timedelta(days=int(365.25 * NEW_YEARS) + 100)
     newer = [s for s, f in firsts.items() if f >= cutoff and f > date(2016, 1, 31)]
     print(f"universe {len(uni)} stocks | monthly history {len(monthly)} | newer than {NEW_YEARS}y: {len(newer)} | "
           f"{time.time()-t0:.0f}s", flush=True)
     start = (today - timedelta(days=420)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw = chunked_bars(newer + ["SPY"], "1Day", start)
-    daily = {s: [{"d": datetime.fromisoformat(r["t"].replace("Z", "+00:00")).date(), "o": r["o"], "h": r["h"],
+    daily = {s: [{"d": ts(r["t"]).date(), "o": r["o"], "h": r["h"],
                   "l": r["l"], "c": r["c"], "v": r.get("v") or 0} for r in rows] for s, rows in raw.items()}
-    et = datetime.now(timezone.utc).astimezone(ZoneInfo("America/New_York"))
+    et = datetime.now(ET)
     if (et.hour, et.minute) < (16, 15):                     # today's bar is unfinished: rank on completed days only
         daily = {s: [b for b in v if b["d"] < et.date()] for s, v in daily.items()}
         daily = {s: v for s, v in daily.items() if v}
     spy = daily.pop("SPY", [])
     # full-market bars (the free plan has them once they are 15 minutes old): real dollar volume and true first trades
     end = (datetime.now(timezone.utc) - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    day_ = lambda r: datetime.fromisoformat(r["t"].replace("Z", "+00:00")).astimezone(ZoneInfo("America/New_York")).date()
+    day_ = lambda r: ts(r["t"]).astimezone(ET).date()
     sip_first = {s: day_(r[0]) for s, r in chunked_bars(newer, "1Month", "2016-01-01T00:00:00Z", feed="sip", end=end).items() if r}
     sip = chunked_bars(newer, "1Day", (today - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%SZ"), feed="sip", end=end)
     session, day_rows = spy[-1]["d"] if spy else today, []
@@ -307,7 +294,7 @@ def run():
         if k:
             day_rows.append({"sym": s, **k})
     rows = screen(daily, firsts, names, spy, today, today)
-    prev = previous()
+    prev = published().get("small_caps") or {}
     rows.sort(key=lambda r: score(r, {k: w for k, w in DEFAULT_WEIGHTS.items() if k != "small"}), reverse=True)
     prof = profiles([r["sym"] for r in rows[:PROFILE_N]], prev.get("profiles"))
     old = {r["sym"] for r in rows if listed_long_ago((prof.get(r["sym"]) or {}).get("ipo"), today)}
@@ -321,7 +308,7 @@ def run():
         p = prof.get(r["sym"])
         r["small"] = -p["market_cap"] if p and p.get("market_cap") else None
         if p:
-            r.update({k: p.get(k) for k in ("market_cap", "ipo", "industry", "logo")})
+            r.update({k: p.get(k) for k in ("market_cap", "industry")})
     percentiles(rows, "small")
     for r in rows:
         r["score"] = score(r, DEFAULT_WEIGHTS)
@@ -366,13 +353,13 @@ def run():
     for r in rows[:TOP_ROWS]:
         bars = daily[r["sym"]]
         wk = [bars[i]["c"] for i in range(len(bars) - 1, -1, -5)][::-1][-53:]
-        out_rows.append({k: (round(v, 5) if isinstance(v, float) else v) for k, v in r.items() if k != "small"}
+        out_rows.append({k: (round(v, 5) if isinstance(v, float) else v) for k, v in r.items() if k not in UNSHOWN}
                         | {"w": [round(x, 3) for x in wk], "w_end": bars[-1]["d"].isoformat()})
     res = {"version": VERSION, "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "as_of_day": today.isoformat(),
            "universe": {"assets": len(uni), "with_history": len(monthly), "newer": len(newer), "candidates": len(rows)},
            "rules": {"new_years": NEW_YEARS, "min_price": MIN_PRICE, "min_iex_dollar_volume": MIN_DV},
            "kpis": [{"key": k, "label": l} for k, l in KPIS], "default_weights": DEFAULT_WEIGHTS,
-           "rows": out_rows, "market": market, "validation": val, "profiles": prof, "research": RESEARCH}
+           "rows": out_rows, "market": market, "validation": val, "profiles": prof}
     print(f"small caps: {len(rows)} candidates, top {out_rows[0]['sym'] if out_rows else '-'} | validation "
           f"{json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in (val or {}).items() if k != 'top'})} | "
           f"{time.time()-t0:.0f}s", flush=True)
@@ -380,12 +367,8 @@ def run():
 
 
 if __name__ == "__main__":
-    res = None
-    if "--if-stale" in sys.argv:
-        p = previous()
-        if p.get("as_of_day") == datetime.now(timezone.utc).date().isoformat() and p.get("rows") and p.get("version") == VERSION and p.get("default_weights") == DEFAULT_WEIGHTS:
-            res = p
-            res["research"] = RESEARCH
-            print("reusing today's small caps from", p.get("as_of"))
-    res = res or run()
-    write_json("small_caps.json", res)
+    p = published().get("small_caps") or {} if "--if-stale" in sys.argv else {}
+    fresh = p.get("as_of_day") == datetime.now(timezone.utc).date().isoformat() and p.get("rows") and p.get("version") == VERSION and p.get("default_weights") == DEFAULT_WEIGHTS
+    if fresh:
+        print("reusing today's small caps from", p["as_of"])
+    write_run("small_caps", p if fresh else run())

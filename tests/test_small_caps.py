@@ -39,9 +39,9 @@ def _fake(monkey):
             out[s] = [{**r, "o": r["o"] * px, "h": r["h"] * px, "l": r["l"] * px, "c": r["c"] * px, "v": vol} for r in rows]
         return out
     monkey.append((A, "trade", A.trade)); monkey.append((A, "bars", A.bars))
-    monkey.append((SC, "previous", SC.previous)); monkey.append((SC, "profiles", SC.profiles))
+    monkey.append((SC, "published", SC.published)); monkey.append((SC, "profiles", SC.profiles))
     A.trade, A.bars = trade, bars
-    SC.previous = lambda: {}
+    SC.published = lambda: {}
     SC.profiles = lambda syms, cache: {syms[0]: {"market_cap": 5e8, "ipo": "2024-01-01", "industry": "Tech", "as_of_day": "x"}}
 
 
@@ -98,8 +98,8 @@ def test_day_list_ranks_by_what_makes_a_stock_tradable():
 
 
 def test_small_market_has_the_shape_of_the_trending_page():
-    import json
     import tempfile
+    import common
     import fetch_data as FD
     saved, old, cwd = [], (FD.daily_bars, FD.intraday_bars, FD.names), os.getcwd()
     try:
@@ -109,7 +109,7 @@ def test_small_market_has_the_shape_of_the_trending_page():
         FD.intraday_bars, FD.names = (lambda syms: {}), (lambda syms: {})
         os.chdir(tempfile.mkdtemp())
         assert FD.small_market() is None                                                  # the screen has not run yet
-        json.dump(res, open("small_caps.json", "w"))
+        common.write_run("small_caps", res)
         M = FD.small_market()
     finally:
         os.chdir(cwd)

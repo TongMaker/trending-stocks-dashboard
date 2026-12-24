@@ -1,15 +1,24 @@
-"""Render the dashboard: injects data and the font into templates/dashboard.html and returns a self-contained index.html."""
-import base64, json, pathlib
+"""Render the dashboard: puts styles, scripts, font and data into one self-contained index.html.
 
-TEMPLATE = pathlib.Path(__file__).parent / "templates" / "dashboard.html"
-FONT = TEMPLATE.parent / "fonts" / "geist-latin.woff2"
+templates/dashboard.html is the frame, page.css the styles, js/*.js the scripts (joined in the order of SCRIPTS)."""
+import base64
+import json
+import pathlib
+
+DIR = pathlib.Path(__file__).parent / "templates"
+SCRIPTS = ("core", "charts", "market", "trading", "options", "strategies", "app")
+
+
+def template() -> str:
+    """The page without font and data."""
+    read = lambda name: (DIR / name).read_text(encoding="utf-8").strip()
+    return read("dashboard.html").replace("__CSS__", read("page.css")).replace("__JS__", "\n".join(read(f"js/{s}.js") for s in SCRIPTS))
 
 
 def render_html(payload: dict) -> str:
-    # escape "</" so the JSON can never close the <script> tag
-    data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    page = TEMPLATE.read_text(encoding="utf-8").replace("__FONT__", base64.b64encode(FONT.read_bytes()).decode())
-    return page.replace("__DATA__", data)
+    font = base64.b64encode((DIR / "fonts" / "geist-latin.woff2").read_bytes()).decode()
+    data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")          # the data can never close the <script> tag
+    return template().replace("__FONT__", font).replace("__DATA__", data)
 
 
 if __name__ == "__main__":  # python render.py data.json out.html

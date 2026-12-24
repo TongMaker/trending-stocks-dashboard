@@ -23,9 +23,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, time as dtime, timedelta
-from zoneinfo import ZoneInfo
 
-ET = ZoneInfo("America/New_York")
+from common import ET
+
 SESSION_OPEN, SESSION_CLOSE = dtime(9, 30), dtime(16, 0)
 LUNCH = (dtime(11, 30), dtime(13, 30))
 
@@ -158,7 +158,7 @@ def add_indicators(bars: list[dict]) -> list[dict]:
                 dsma = sum(day_closes[-20:]) / 20 if len(day_closes) >= 20 else None
             day, pv, vv, prev_close, orng, c10, c15 = b["day"], 0.0, 0.0, last_close, {}, None, None
             if d_hlc:                                  # close out yesterday: daily true range, opening volume
-                h_, l_, c_, pc_ = d_hlc
+                h_, l_, _, pc_ = d_hlc
                 d_trs.append(max(h_ - l_, abs(h_ - pc_), abs(l_ - pc_)) if pc_ else h_ - l_)
                 datr = sum(d_trs[-14:]) / len(d_trs[-14:]) if len(d_trs) >= 5 else None
                 if first:

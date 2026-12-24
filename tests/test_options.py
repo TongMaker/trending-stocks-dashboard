@@ -58,7 +58,7 @@ def test_options_bot_sells_atm_put_and_buys_it_back_on_expiry_day():
         b.now = datetime(d0.year, d0.month, d0.day, 10, 30, tzinfo=S.ET).astimezone(timezone.utc)
         spot = b.price("SPY")
         exp = _chain(b, d0, spot)
-        out = _tick(T, b, "options_bot.json")
+        out = _tick(T, b)
         ent = [a for a in out["actions"] if a["kind"] == "entry"]
         assert ent and "SELL put" in ent[0]["msg"], out["actions"]
         short = [s for s, p in b.pos.items() if s.startswith("SPY2") and p["qty"] < 0]
@@ -67,16 +67,16 @@ def test_options_bot_sells_atm_put_and_buys_it_back_on_expiry_day():
         assert abs(k - spot) <= 1.0                                   # at the money
         qty = -b.pos[short[0]]["qty"]
         assert qty == int(100_000 * 0.75 // (k * 100))               # cash-secured sizing
-        assert not [a for a in _tick(T, b, "options_bot.json")["actions"] if a["kind"] == "entry"], "one at a time"
+        assert not [a for a in _tick(T, b)["actions"] if a["kind"] == "entry"], "one at a time"
         # expiry day: the put is in the money -> bought back before the close
         b.opt_snaps[short[0]]["latestQuote"] = {"bp": 3.00, "ap": 3.10}
         b.now = datetime(exp.year, exp.month, exp.day, 15, 35, tzinfo=S.ET).astimezone(timezone.utc)
-        out = _tick(T, b, "options_bot.json")
+        out = _tick(T, b)
     assert any(a["kind"] == "exit" and "expiry day" in a["msg"] for a in out["actions"]), out["actions"]
     assert short[0] not in b.pos
     tr = out["trades"][0]
-    credit = -tr["open"]
-    assert abs(tr["pnl"] - (credit - 3.10) * 100 * qty) < 1e-6 and tr["reason"] == "expiry_day"
+    assert abs(tr["pnl"] - (tr["entry"] - 3.10) * 100 * qty) < 1e-6 and tr["reason"] == "expiry day" and tr["side"] == "short"
+    assert tr["legs"] == [{"symbol": short[0], "side": "sell"}] and tr["sym"] == f"SPY {k:g} put"
 
 
 def test_options_bot_books_a_worthless_expiry():
@@ -88,13 +88,13 @@ def test_options_bot_books_a_worthless_expiry():
     with patched(b):
         b.now = datetime(d0.year, d0.month, d0.day, 11, 0, tzinfo=S.ET).astimezone(timezone.utc)
         exp = _chain(b, d0, b.price("SPY"))
-        _tick(T, b, "options_bot.json")
+        _tick(T, b)
         sym = next(s for s in b.pos if s.startswith("SPY2"))
         b.pos.pop(sym)                                                # expired out of the money
         b.now = datetime(exp.year, exp.month, exp.day, 17, 0, tzinfo=S.ET).astimezone(timezone.utc)
-        out = _tick(T, b, "options_bot.json")
+        out = _tick(T, b)
     tr = out["trades"][0]
-    assert tr["reason"] == "expired" and abs(tr["pnl"] - (-tr["open"]) * 100 * tr["qty"]) < 1e-6 and tr["pnl"] > 0
+    assert tr["reason"] == "expired" and abs(tr["pnl"] - tr["entry"] * 100 * tr["qty"]) < 1e-6 and tr["pnl"] > 0 and tr["exit"] == 0
     for k in ("OPT_STRATEGY", "OPT_ALLOC"):
         os.environ.pop(k, None)
 
@@ -135,15 +135,15 @@ def test_options_bot_runs_two_books_with_filters_and_keeps_a_retired_book_manage
         spot = b.price("SPY")
         _chain(b, d0, spot, 30)
         _chain(b, d0, spot, 7)
-        _tick(T, b, "options_bot.json")
+        _tick(T, b)
         old = {s for s, p in b.pos.items() if s.startswith("SPY2")}
         assert len(old) == 1
         # 2) the new two-book default; the trend filter is off today for the CSP book only
         T = _load("options_trader", OPT_STRATEGY="csp_atm_30+trend:0.75,bps_20d_7+trend:0.25", OPT_ALLOC="")
         assert T.KEYS == ["csp_atm_30+trend", "bps_20d_7+trend"] and T.WEIGHTS["csp_atm_30+trend"] == 0.75
-        T.gate_today = lambda: {"trend": True, "vix": True}
+        T.gate_today = lambda now: {"trend": True, "vix": True}
         b.now += timedelta(minutes=30)
-        out = _tick(T, b, "options_bot.json")
+        out = _tick(T, b)
     books = {x["key"]: x for x in out["books"]}
     assert set(books) == {"csp_atm_30+trend", "bps_20d_7+trend", "csp_atm_30"} and books["csp_atm_30"]["retired"]
     ent = [a for a in out["actions"] if a["kind"] == "entry"]
@@ -168,11 +168,11 @@ def test_committed_collateral_blocks_a_second_cash_secured_put():
         b.now = datetime(d0.year, d0.month, d0.day, 10, 30, tzinfo=S.ET).astimezone(timezone.utc)
         _chain(b, d0, b.price("SPY"), 30)
         _chain(b, d0, b.price("SPY"), 7)
-        _tick(T, b, "options_bot.json")
+        _tick(T, b)
         T = _load("options_trader", OPT_STRATEGY="csp_atm_30+trend:0.75,bps_20d_7+trend:0.25", OPT_ALLOC="")
-        T.gate_today = lambda: {"trend": True, "vix": True}
+        T.gate_today = lambda now: {"trend": True, "vix": True}
         b.now += timedelta(minutes=30)
-        out = _tick(T, b, "options_bot.json")
+        out = _tick(T, b)
     shorts = [s for s, p in b.pos.items() if s[9:10] == "P" and p["qty"] < 0 and s.startswith("SPY2")]
     csp = [a for a in out["actions"] if a.get("method") == "csp_atm_30+trend" and a["kind"] in ("entry", "skip")]
     assert csp and csp[0]["kind"] == "skip", (csp, shorts)          # no room left: the old put holds the collateral
@@ -197,12 +197,12 @@ def test_one_opening_order_at_a_time_and_a_stale_one_is_replaced():
         os.chdir(tempfile.mkdtemp())
         T = _load("options_trader", OPT_STRATEGY="csp_atm_30")
         for _ in range(9):                                               # nine one-minute ticks
-            _tick(T, b, "options_bot.json")
+            _tick(T, b)
             b.now += timedelta(minutes=1)
         live = lambda: [o for o in b.orders if o["status"] == "new"]
         assert len(b.orders) == 1 == len(live())
         for _ in range(4):                                               # past ten minutes: cancelled, then one new order
-            _tick(T, b, "options_bot.json")
+            _tick(T, b)
             b.now += timedelta(minutes=1)
         assert len(b.orders) == 2 and len(live()) == 1
 
@@ -225,9 +225,10 @@ def test_a_partly_filled_closing_order_leaves_the_rest_managed():
     back = [(s, "buy" if sd == "sell" else "sell") for s, sd in legs]
     pos = [{"symbol": legs[0][0], "qty": "-2"}, {"symbol": legs[1][0], "qty": "2"}]
     orders = [_fill(legs, "op-bps_20d_7.trend-1", 3, -1.5, "2026-12-28T15:00:00Z"), _fill(back, "opx-expiry_day-bps_20d_7.trend-2", 1, 0.5, "2026-12-30T20:40:00Z")]
-    cur, trips = T.structures(orders, pos)
-    assert cur["qty"] == 2 and [(t["qty"], round(t["pnl"], 2)) for t in trips] == [(1, 100.0)]
-    cur, trips = T.structures(orders + [_fill(back, "opx-expiry_day-bps_20d_7.trend-3", 2, 0.4, "2026-12-30T20:55:00Z")], [])
+    day = date(2026, 12, 30)
+    cur, trips = T.structures(orders, pos, day)
+    assert cur["qty"] == 2 and [(t["qty"], round(t["pnl"], 2), t["sym"]) for t in trips] == [(1, 100.0, "SPY 700/680 puts")]
+    cur, trips = T.structures(orders + [_fill(back, "opx-expiry_day-bps_20d_7.trend-3", 2, 0.4, "2026-12-30T20:55:00Z")], [], day)
     assert cur is None and round(sum(t["pnl"] for t in trips), 2) == 320.0
 
 
@@ -241,7 +242,7 @@ def test_expiry_day_on_a_half_day_is_closed_before_the_early_bell():
     with patched(b):
         b.now = datetime(d0.year, d0.month, d0.day, 10, 30, tzinfo=S.ET).astimezone(timezone.utc)
         _chain(b, d0, b.price("SPY"), 30)
-        _tick(T, b, "options_bot.json")
+        _tick(T, b)
         sym = next(s for s in b.pos if s.startswith("SPY2"))
         exp = T.parse(sym)["exp"]
         close = datetime(exp.year, exp.month, exp.day, 13, 0, tzinfo=S.ET)
@@ -249,9 +250,9 @@ def test_expiry_day_on_a_half_day_is_closed_before_the_early_bell():
         T.A.trade = lambda m, p, *a, **k: {**clock, "next_close": close.isoformat()} if p == "/v2/clock" else real(m, p, *a, **k)
         try:
             b.now = (close - timedelta(minutes=45)).astimezone(timezone.utc)
-            assert not [a for a in _tick(T, b, "options_bot.json")["actions"] if a["kind"] == "exit"]
+            assert not [a for a in _tick(T, b)["actions"] if a["kind"] == "exit"]
             b.now = (close - timedelta(minutes=29)).astimezone(timezone.utc)
-            assert [a["reason"] for a in _tick(T, b, "options_bot.json")["actions"] if a["kind"] == "exit"] == ["expiry day"]
+            assert [a["reason"] for a in _tick(T, b)["actions"] if a["kind"] == "exit"] == ["expiry day"]
         finally:
             T.A.trade = real
     for k in ("OPT_STRATEGY", "OPT_ALLOC"):
@@ -262,6 +263,6 @@ def test_collateral_counts_the_wider_side_of_a_four_leg_book():
     T = _load("options_trader", OPT_STRATEGY="")
     legs = [("SPY270108P00700000", "sell"), ("SPY270108P00690000", "buy"), ("SPY270108C00760000", "sell"), ("SPY270108C00780000", "buy")]
     pos = [{"symbol": s, "qty": "-2" if sd == "sell" else "2"} for s, sd in legs]
-    assert T.committed([_fill(legs, "op-ic_16d_30-1", 2, -3.0, "2026-12-28T15:00:00Z")], pos) == {"ic_16d_30": 4000.0}
+    assert T.committed([_fill(legs, "op-ic_16d_30-1", 2, -3.0, "2026-12-28T15:00:00Z")], pos, date(2026, 12, 30)) == {"ic_16d_30": 4000.0}
     put = {"client_order_id": "op-csp_atm_30-1", "filled_qty": "1", "filled_avg_price": "9", "filled_at": "2026-12-28T15:00:00Z", "symbol": "SPY270108P00700000", "side": "sell", "status": "filled"}
-    assert T.committed([put], [{"symbol": put["symbol"], "qty": "-1"}]) == {"csp_atm_30": 70000.0}
+    assert T.committed([put], [{"symbol": put["symbol"], "qty": "-1"}], date(2026, 12, 30)) == {"csp_atm_30": 70000.0}

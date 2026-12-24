@@ -1,4 +1,4 @@
-"""Backtest every method over the last year with the full cost model -> backtest.json.
+"""Backtest every method over the last year with the full cost model -> run/backtest.json, the page's `tests`.
 
 Intraday universe: the trending stocks the live bot trades — each day's top-10 Day-trade picks (picks.py), known
 at the previous close, so there is no look-ahead (today's most-active list would bias the test toward stocks that
@@ -10,20 +10,17 @@ same costs. Each method starts with the same capital and runs independently.
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import alpaca_api as A
 import strategy as S
-from common import write_json
+from common import published, write_run
 
-BASKET = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO", "NFLX"]
 DAYS = int(os.environ.get("BACKTEST_DAYS") or min(730, max(365, (datetime.now(timezone.utc) - datetime(2025, 12, 24, tzinfo=timezone.utc)).days)))      # from the first tuned day on
 CAPITAL = 100_000.0
-SPACE = os.environ.get("HF_SPACE", "Tongmaker/trending-stocks-dashboard")
 VERSION = 15  # bump when the backtest output format or rules change, to force a recompute
 
 
@@ -77,7 +74,6 @@ def run(live_keys=("orb",)):
             by_tf[tf][s_] = S.add_indicators(S.to_bars(rows if tf == 5 else S.resample(rows, tf), tf))
     spies = {tf: by_tf[tf].pop("SPY", None) for tf in tfs}
     series, spy = by_tf[5], spies[5]
-    from datetime import date
     split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
 
     def mk(key, improved=True):
@@ -124,7 +120,6 @@ def run(live_keys=("orb",)):
 def run_swing(live_key=None):
     """Daily swing methods over the same year, original vs improved, with the same in/out-of-sample split."""
     import swing as W
-    from datetime import date
     t0 = time.time()
     split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
     full = (split["is"][0], split["oos"][1])
@@ -168,7 +163,6 @@ def run_picks():
     universe and SPY, over the full year and the in/out-of-sample halves, with hit rates."""
     import picks as P
     import swing as W
-    from datetime import date
     split = {k: tuple(date.fromisoformat(x) for x in v) for k, v in S.SPLIT.items()}
     start = datetime(split["is"][0].year, split["is"][0].month, split["is"][0].day, tzinfo=timezone.utc) - timedelta(days=400)
     raw = A.bars(P.UNIVERSE + ["SPY"], "1Day", start.strftime("%Y-%m-%dT%H:%M:%SZ"), adjustment="all")
@@ -187,7 +181,6 @@ def run_picks():
             if k == "full":
                 rec["curve"] = {"d": [x for x, _ in res["curve"]], "e": [round(e, 2) for _, e in res["curve"]]}
         rec["universe"], rec["spy"] = uni["full"], spy["full"]
-        rec["universe_split"], rec["spy_split"] = {k: uni[k] for k in split}, {k: spy[k] for k in split}
         out[period] = rec
         h = rec["full"]["hits"]
         print(f"picks {period}: top5 {rec['full']['total_return']*100:+.2f}% vs universe {uni['full']['total_return']*100:+.2f}% "
@@ -199,18 +192,13 @@ def _weekly(curve):
     """Thin a daily curve to one point a week (plus the last) for the page."""
     out, last_wk = [], None
     for d, e in curve:
-        wk = date_wk(d)
+        wk = date.fromisoformat(d).isocalendar()[:2]
         if wk != last_wk:
             out.append((d, e))
             last_wk = wk
     if curve and out[-1][0] != curve[-1][0]:
         out.append(curve[-1])
     return {"d": [d for d, _ in out], "e": [round(e, 2) for _, e in out]}
-
-
-def date_wk(d):
-    from datetime import date
-    return date.fromisoformat(d).isocalendar()[:2]
 
 
 def run_options(live_keys=("bps_20d_7+trend",), real_top=8):
@@ -271,38 +259,31 @@ def run_options(live_keys=("bps_20d_7+trend",), real_top=8):
 
 
 def cached():
-    try:
-        from huggingface_hub import hf_hub_download
-        path = hf_hub_download(SPACE, "data.json", repo_type="space", token=os.environ.get("HF_TOKEN"))
-        bt = json.load(open(path)).get("backtest")
-        if bt and bt.get("version") == VERSION and bt.get("as_of_day") == datetime.now(S.ET).date().isoformat():
-            return bt
-    except Exception as e:
-        print("no cached backtest:", e)
-    return None
+    """Today's results from the published page, if they were computed with this version."""
+    bt = published().get("tests") or {}
+    t = bt.get("trending_5min") or {}
+    return bt if t.get("version") == VERSION and t.get("as_of_day") == datetime.now(S.ET).date().isoformat() else None
+
+
+def main():
+    """Every test that is computed anew each day -> run/backtest.json: {bot: result, "picks": track record of the lists}."""
+    import options_trader
+    import trader
+    bt = cached() if "--if-stale" in sys.argv else None
+    if bt:
+        print("reusing today's backtest from", bt["trending_5min"]["as_of"])
+        for s in bt["trending_5min"]["strategies"]:
+            s["live"] = s["key"] in trader.KEYS
+        return write_run("backtest", {k: bt[k] for k in ("trending_5min", "daily", "options", "picks") if k in bt})
+    bt = {"trending_5min": run(trader.KEYS)}
+    for name, fn in (("picks", run_picks), ("daily", lambda: run_swing((os.environ.get("SWING_STRATEGY") or "core").strip().lower())),
+                     ("options", lambda: run_options(tuple(options_trader.KEYS)))):
+        try:                                                     # one failed test must not hide the others
+            bt[name] = fn()
+        except Exception as e:
+            print(f"{name} backtest failed:", e)
+    write_run("backtest", bt)
 
 
 if __name__ == "__main__":
-    import trader as T
-    live = T.KEYS
-    bt = cached() if "--if-stale" in sys.argv else None
-    if bt:
-        print("reusing today's backtest from", bt["as_of"])
-        for s in bt["strategies"]:
-            s["live"] = s["key"] in live
-    else:
-        bt = run(live)
-        try:
-            bt["picks"] = run_picks()
-        except Exception as e:
-            print("picks backtest failed:", e)
-        try:
-            bt["swing"] = run_swing((os.environ.get("SWING_STRATEGY") or "core").strip().lower())
-        except Exception as e:
-            print("swing backtest failed:", e)
-        try:
-            import options_trader as OT
-            bt["options"] = run_options(tuple(OT.KEYS))
-        except Exception as e:
-            print("options backtest failed:", e)
-    write_json("backtest.json", bt)
+    main()

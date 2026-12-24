@@ -250,12 +250,12 @@ def equal_weight(series: dict, prep: dict, span: tuple, capital=100_000.0, costs
 
 
 def main():
-    """Live lists for the dashboard and the bots -> picks.json (as of the latest completed session)."""
+    """Live lists for the dashboard and the bots -> run/picks.json (as of the latest completed session)."""
     from datetime import datetime, time as dtime, timedelta, timezone
 
     import alpaca_api as A
     import swing as W
-    from common import write_json
+    from common import write_run
     from strategy import ET
 
     now = datetime.now(timezone.utc)
@@ -277,7 +277,7 @@ def main():
         out["periods"][p] = {"label": cfg["label"], "weights": cfg["weights"], "top": ranked}
         print(f"{p}: " + ", ".join(f"{r['sym']} {r['score']:+.2f}" for r in ranked[:10]))
     out["feature_label"] = FEATURE_LABEL
-    write_json("picks.json", out)
+    write_run("picks", out)
 
 
 if __name__ == "__main__":

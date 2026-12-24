@@ -12,25 +12,21 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
 1. `python3 -I tests/run.py` → commit → `git pull --ff-only origin main` (the evening journal and the monthly training commit there on their own) →
    push to `main` (or PR → CI → merge). Changes to docs, studies, `journal.py`, `livecheck.py` or `retrain.py` need no restart.
 2. UI changes: `python3 -I tools/preview.py /tmp/p.html` (fake data incl. picks + fundamentals) and one
-   Playwright screenshot per changed view. `node tools/check_page.js /tmp/p.html` opens all 13 views at 10 widths (script errors,
-   broken values, page wider than the screen, cut-off texts). The same with the real data: dispatch `research.yml` with
+   Playwright screenshot per changed view. `node tools/check_page.js /tmp/p.html` opens all 14 views at 10 widths, every folded section open (script errors,
+   broken values, page or table wider than its place, cut-off texts). The same with the real data: dispatch `research.yml` with
    `inputs[mode]=live_page`, then `python3 tools/live_page.py /tmp/live.html` and check that file too.
-   Views by link: `#v=market&m=trend|small`, `#v=trade&b=all|intraday|small|daily|options|crypto`, `#v=strat&r=intraday|small|daily|options|crypto`.
+   Views by link: `#v=market&m=trend|small`, `#v=trade&b=all|<bot>`, `#v=strat&r=<bot>`; the bots' names are in CLAUDE.md (older link names still work).
 3. Rebuild now (also runs the paper bots — a normal tick in market hours, idle when closed):
    ```bash
    gh api -X POST repos/TongMaker/trending-stocks-dashboard/actions/workflows/update.yml/dispatches -f ref=main
    sleep 150; python3 -I tools/run_log.py update.yml
    ```
-   Healthy lines: `bot status: active|market closed`, `swing bot: trading day|market closed`,
-   `crypto bot: active | filter: on|off | new highs: … | open: N | actions: N` (day and night),
-   `options bot: trading day|market closed | books: N`, `options backtest: 44 strategies, real replays N`,
+   Healthy lines, one per bot and round: `[trending_5min] paused | …`, `[small] active | 10 open | 0 actions`, `[crypto] active | …` (day and night), then
+   `[account] $…`; `options backtest: 44 strategies, real replays N`,
    `fundamentals: key set | 31 symbols | …`, `uploaded N stocks`. `halted` = daily loss limit;
    `key MISSING` = repository secret `FINNHUB_API_KEY` not visible; errors: `--grep 'Error|Traceback'`.
-4. Space spot-check (HF MCP): `hf_fs stat …/data.json` (~1.42 MB), then `cat --offset N --max-bytes 1500`.
-   Rough layout in KB: stocks 0 → lists/picks → small_market 460 → fundamentals 830 → bot 858 → backtest 877
-   (intraday, picks, swing, options with real replays) → swing_bot 1,148 → options_bot → small_caps 1,150 →
-   small_swing 1,294 → small_intraday 1,296 → crypto_bot 1,302 → bt_small → bt_crypto → curves (the end). Bot positions of the Trading tab come from `bot`;
-   `small_intraday.positions` is that bot's own view (labels others "other", bracket stops show as null).
+4. Page data spot-check: `python3 tools/live_page.py OUT.html` (step 2) or HF MCP `hf_fs stat …/data.json` (~1.7 MB), then `cat --offset N --max-bytes 1500`.
+   Order: account → bots → curves → market (trend, small; the largest part, 1 MB) → small_caps → fundamentals → tests → training → compare.
    Never cat the whole file.
    To ship code mid-session, cancel the in-progress `update.yml` run (not a queued one) and dispatch a new one — the
    bots are stateless, so a restart is safe. A dispatched run in market hours stays up (loop) until the close or its 330-min budget, then dispatches the next:
@@ -40,7 +36,7 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
    end more than 5 minutes after the close (`live.hand_over`), and the daily bot sends its orders from 08:00 ET. On a normal day (6.5 h) one
    hand-over during the session cannot be avoided.
 5. Repository variables that change live behaviour without code: `BOT_ENABLED`, `BOT_STRATEGY`,
-   `BOT_UNIVERSE`, `SWING_STRATEGY`, `INTRADAY_ALLOC`, `SWING_ALLOC`, `LIVE_LOOP` (off = one cycle per run),
+   `SWING_STRATEGY`, `INTRADAY_ALLOC`, `SWING_ALLOC`, `LIVE_LOOP` (off = one cycle per run),
    `OPT_STRATEGY`, `OPT_ALLOC` (options bot), `CRYPTO_ALLOC` (default 0.02; 0 = no new buys), `NIGHT_DATA` (s, default 600; needs adding to `update.yml` first), `BOT_EVERY` (s, default 60), `DATA_EVERY` (s, default 120), `LIVE_CHAIN` (off = no overnight chain; cron only).
    One `update.yml` run is normally in progress at any time (the chain); a second one waits in the queue.
 6. Live page: https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard
@@ -53,6 +49,6 @@ Research and training runs share Alpaca's request limit with the live bots: one 
 `updated` time stalls, look for HTTP 429 in the log.
 
 Timing notes: bumping `small_caps.VERSION` makes the next run rebuild the screen (~5 minutes, in the background): the two small-company
-bots have no list until it arrives, everything else keeps running (positions keep their stops at Alpaca); change `RESEARCH` text without a bump.
+bots have no list until it arrives, everything else keeps running (positions keep their stops at Alpaca).
 The same happens when `data/trained.json` brings other weights: list and test results are rebuilt first, so the page stands still for ~10 minutes after that restart. Run `tools/preview.py` alone, not beside the
 tests, and check that it printed "wrote" before trusting a screenshot.

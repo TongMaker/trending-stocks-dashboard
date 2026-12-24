@@ -145,3 +145,14 @@ def test_costs_need_quotes_and_enough_fills():
     assert L.normal([0.01] * 5, 10, 21) is None and L.normal([0.0, 0.02] * 12, 0, 21) is None
     lo, hi = L.normal([0.0, 0.02] * 12, 21, 21)
     assert lo < 0 < hi and abs((lo + hi) / 2 - 0.01) < 1e-4
+
+
+def test_a_day_is_over_twenty_minutes_after_its_own_close():
+    from datetime import datetime, timezone
+    bar = lambda d: {"t": f"2026-12-{d}T05:00:00Z", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0}
+    old, L.A.bars, L.A.trade = (L.A.bars, L.A.trade), lambda syms, *a, **k: {s: [bar(23), bar(24)] for s in syms}, lambda *a, **k: [{"date": "2026-12-24", "open": "09:30", "close": "13:00"}]
+    try:
+        last = lambda h, m: max(L.daily(["SPY"], date(2026, 12, 23), datetime(2026, 12, 24, h, m, tzinfo=timezone.utc))["SPY"]).day
+        assert last(18, 19) == 23 and last(18, 20) == 24          # the session ended at 18:00
+    finally:
+        L.A.bars, L.A.trade = old

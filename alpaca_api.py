@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -117,6 +118,31 @@ def all_orders(after: str, nested: bool = False, pages: int = 20) -> list[dict]:
     return list(got.values())
 
 
+def open_orders() -> list[dict]:
+    return trade("GET", "/v2/orders", status="open", nested="true", limit=500) or []
+
+
+def cancel(order_id: str) -> None:
+    """Cancel an order; one that has just filled or ended is fine."""
+    try:
+        trade("DELETE", f"/v2/orders/{order_id}")
+    except AlpacaError as e:
+        if e.status not in (404, 422):
+            raise
+
+
+def cancel_for(sym: str) -> bool:
+    """Cancel every working order of a symbol and wait (up to 10 s) until its shares are released."""
+    for o in open_orders():
+        if o["symbol"] == sym:
+            cancel(o["id"])
+    for _ in range(10):
+        if not any(o["symbol"] == sym for o in open_orders()):
+            return True
+        time.sleep(1)
+    return False
+
+
 def option_contracts(underlying: str, **params) -> list[dict]:
     """Option contracts (trading API, paper) for an underlying, following pagination."""
     out, token = [], None
@@ -161,6 +187,5 @@ def latest_trade(symbol: str, feed: str = "iex") -> float:
 
 
 def most_active(n: int = 50) -> list[str]:
-    import re
     j = call("GET", f"{DATA}/v1beta1/screener/stocks/most-actives" + _q({"by": "volume", "top": n}))
     return [m["symbol"] for m in j["most_actives"] if re.fullmatch(r"[A-Z]{1,5}", m["symbol"])]

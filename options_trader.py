@@ -1,4 +1,4 @@
-"""Options bot on the Alpaca PAPER account: one SPY option structure per book (options.SPECS) -> options_bot.json.
+"""The options bot on the Alpaca PAPER account: one SPY option structure per book (options.SPECS) -> run/options.json.
 
 Default book: weekly SPY bull put spreads (short put at 20 delta), opened only while SPY is above its 200-day average, with at
 most a quarter of the account as collateral. A book that is no longer configured is managed until its last position is gone.
@@ -17,13 +17,11 @@ from __future__ import annotations
 import os
 import re
 import time
-import traceback
 from datetime import date, datetime, time as dtime, timedelta
 
 import alpaca_api as A
 import options as O
-import strategy as S
-from common import LIVE, Actions, bot_enabled, f, now_utc, read_json, spy_trend, trade_stats, ts, write_json
+from common import ET, LIVE, Actions, f, position, read_run, run_bot, spy_trend, trade_stats, trip, ts, write_run
 
 TAG, XTAG = "op-", "opx-"
 # Books (research_options.py --v2, Dec 22 2026): the best strategies by robust in-sample Sharpe (2018–2023) that need
@@ -38,10 +36,10 @@ _parsed = [(x.split(":")[0], float(x.split(":")[1]) if ":" in x else None) for x
 _parsed = [(k, w) for k, w in _parsed if k in O.SPECS] or [("bps_20d_7+trend", 0.25)]
 KEYS = [k for k, _ in _parsed]
 SPECS = {k: O.SPECS[k] for k in KEYS}
-ALLOC = float(os.environ.get("OPT_ALLOC") or 1.0)        # multiplies the book weights (share of account equity)
-WEIGHTS = {k: (w if w is not None else 1 / len(KEYS)) for k, w in _parsed}
+WEIGHTS = {k: (w if w is not None else 1 / len(KEYS)) * float(os.environ.get("OPT_ALLOC") or 1.0) for k, w in _parsed}      # share of the account per book
+ALLOC = sum(WEIGHTS.values())
 UNDER = "SPY"
-ACTIONS = act = Actions()
+act = Actions("options ")
 OCC = re.compile(r"^([A-Z]{1,6})(\d{6})([CP])(\d{8})$")
 
 
@@ -63,8 +61,8 @@ def mid(snap):
 
 
 # ---------------------------------------------------------------- orders and history
-def my_orders(days=400):
-    after = (now_utc() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+def my_orders(now, days=400):
+    after = (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return [o for o in A.all_orders(after, nested=True) if (o.get("client_order_id") or "").startswith((TAG, XTAG))]
 
 
@@ -75,8 +73,15 @@ def legs_of(o):
     return [(o["symbol"], o["side"], 1)]
 
 
-def structures(orders, positions):
-    """(open structure or None, closed round trips) from tagged orders + current option positions."""
+def label(legs):
+    """[(symbol, ...)] -> "SPY 726 put", "SPY 720/705 puts", "SPY 4-leg spread"."""
+    p = [parse(s) or {"kind": "option", "k": 0} for s, *_ in legs]
+    strikes = "/".join(f"{x['k']:g}" for x in p)
+    return f"{UNDER} {strikes} {p[0]['kind']}{'s' * (len(p) > 1)}" if len({x["kind"] for x in p}) == 1 else f"{UNDER} {len(p)}-leg spread"
+
+
+def structures(orders, positions, today):
+    """(open structure or None, closed trades newest first) from tagged orders + current option positions."""
     held = {p["symbol"]: f(p["qty"], 0) for p in positions if parse(p["symbol"])}
     fills = sorted((o for o in orders if f(o.get("filled_qty"), 0) > 0), key=lambda o: o.get("filled_at") or "")
     trips, cur = [], None
@@ -88,29 +93,28 @@ def structures(orders, positions):
             legs = legs_of(o)
             if o.get("order_class") != "mleg":             # single leg: signed like mleg (sell = credit = negative)
                 net = -net if o["side"] == "sell" else net
-            cur = {"spec": cid.split("-")[1], "legs": legs, "qty": qty, "open": net, "t0": o["filled_at"],
+            cur = {"spec": cid.split("-")[1].replace(".", "+"), "legs": legs, "qty": qty, "open": net, "t0": o["filled_at"],
                    "exp": min(parse(s)["exp"] for s, _, _ in legs)}
         elif cid.startswith(XTAG) and cur:
             if o.get("order_class") != "mleg":
                 net = net if o["side"] == "buy" else -net  # buying back = paying = positive
             q = min(qty, cur["qty"])                           # a closing order can fill in part: the rest stays open and managed
-            trips.append(_trip({**cur, "qty": q}, net, o["filled_at"], cid.split("-")[1]))
+            trips.append(closed({**cur, "qty": q}, net, o["filled_at"], cid.split("-")[1]))
             cur["qty"] -= q
             if cur["qty"] <= 0:
                 cur = None
     if cur and not any(abs(held.get(s, 0)) > 0 for s, _, _ in cur["legs"]):
-        if now_utc().astimezone(S.ET).date() >= cur["exp"]:
-            trips.append(_trip(cur, 0.0, cur["exp"].isoformat() + "T21:00:00Z", "expired"))
+        if today >= cur["exp"]:
+            trips.append(closed(cur, 0.0, cur["exp"].isoformat() + "T21:00:00Z", "expired"))
             cur = None
     trips.sort(key=lambda t: t["t1"], reverse=True)
     return cur, trips
 
 
-def _trip(cur, close_net, t1, why):
-    """P&L per structure: opening net (credit < 0) and closing net (paid > 0) are per share."""
-    pnl = -(cur["open"] + close_net) * 100 * cur["qty"]
-    return {"spec": cur["spec"], "legs": [s for s, _, _ in cur["legs"]], "qty": cur["qty"], "t0": cur["t0"], "t1": t1,
-            "open": cur["open"], "close": close_net, "pnl": pnl, "reason": why}
+def closed(cur, close_net, t1, why):
+    """Opening net (credit < 0) and closing net (paid > 0) are per share; a contract is 100 shares."""
+    return trip(label(cur["legs"]), cur["spec"], "short" if cur["open"] < 0 else "long", cur["qty"], abs(cur["open"]), abs(close_net), cur["t0"], t1, why,
+                pnl=-(cur["open"] + close_net) * 100 * cur["qty"], legs=[{"symbol": s, "side": sd} for s, sd, _ in cur["legs"]])
 
 
 # ---------------------------------------------------------------- chain
@@ -184,16 +188,15 @@ def flip(legs):
 
 
 # ---------------------------------------------------------------- filters (trend / VIX), once a day
-def gate_today():
+def gate_today(now):
     """(SPY above its 200-day average, VIX at or above its 1-year median) as of the previous close; cached per day."""
-    path = "options_gate.json"
-    today = now_utc().astimezone(S.ET).date().isoformat()
-    g = read_json(path)
+    today = now.astimezone(ET).date().isoformat()
+    g = read_run("options_gate")
     if g.get("day") == today:
         return g
     g = {"day": today, "trend": None, "vix": None}
     try:
-        t = spy_trend(now_utc())
+        t = spy_trend(now)
         g["trend"], g["spy"], g["sma200"] = t["on"], t["spy"], t["ma200"]
         try:
             v = O.cboe_vix()
@@ -207,7 +210,7 @@ def gate_today():
         g["error"] = str(e)[:120]
     needs_vix = any(SPECS[k].extra.get("filter") in ("vix", "both") for k in KEYS)
     if g["trend"] is not None and (g["vix"] is not None or not needs_vix):      # a failed download is tried again next tick
-        write_json(path, g)
+        write_run("options_gate", g)
     return g
 
 
@@ -222,7 +225,7 @@ def allowed(spec, gate):
     return True, ""
 
 
-def committed(orders, positions):
+def committed(orders, positions, today):
     """Collateral / maximum loss already tied up by every open option structure, per strategy family (the key
     before any "+filter"), in dollars: cash-secured puts = strike x 100; spreads = width x 100."""
     total, seen = {}, set()
@@ -234,7 +237,7 @@ def committed(orders, positions):
         if k in seen:
             continue
         seen.add(k)
-        cur, _ = structures(book_orders(orders, k), positions)
+        cur, _ = structures(book_orders(orders, k), positions, today)
         if not cur:
             continue
         legs = [(parse(s) or {}) | {"side": sd} for s, sd, _ in cur["legs"]]
@@ -267,13 +270,12 @@ def book_orders(orders, key):
 # ---------------------------------------------------------------- the tick
 
 def run_book(spec, alloc, ctx, can_open=True):
-    """Manage or open one strategy's structure. Returns its report for options_bot.json."""
+    """Manage or open one strategy's structure -> (its report, its open position or None)."""
     key, today, t_et, now = spec.key, ctx["today"], ctx["t_et"], ctx["now"]
     orders = book_orders(ctx["orders"], key)
-    cur, trips = structures(orders, ctx["positions"])
-    pending = [o for o in orders if o.get("status") in LIVE]
-    rep = {"key": key, "name": spec.name, "alloc": alloc, "dte": spec.dte, "managed": spec.manage,
-           "filter": spec.extra.get("filter")}
+    cur, _ = structures(orders, ctx["positions"], today)
+    pending, pos = [o for o in orders if o.get("status") in LIVE], None
+    rep = {"key": key, "name": spec.name, "alloc": alloc, "dte": spec.dte, "managed": spec.manage, "filter": spec.extra.get("filter"), "retired": not can_open}
     ok, why_not = allowed(spec, ctx["gate"])
     rep["filter_ok"], rep["filter_note"] = ok, why_not
     snaps = {}
@@ -281,7 +283,7 @@ def run_book(spec, alloc, ctx, can_open=True):
         for o in pending:
             age = now - ts(o.get("submitted_at") or o.get("created_at"))
             if age > timedelta(minutes=10) and o["status"] != "pending_cancel":
-                A.trade("DELETE", f"/v2/orders/{o['id']}")
+                A.cancel(o["id"])
                 act("cancel", f"{key}: cancelled unfilled order after {age.seconds//60} min", method=key)
     if cur:
         for s_, _, _ in cur["legs"]:
@@ -308,10 +310,9 @@ def run_book(spec, alloc, ctx, can_open=True):
             m_, b_, a_ = mid(sn)
             return {"iv": f(sn.get("impliedVolatility")), "delta": f(g.get("delta")), "theta": f(g.get("theta")),
                     "mid": m_, "bid": b_, "ask": a_}
-        rep["position"] = {"legs": [{"symbol": s_, "side": sd, **(parse(s_) or {}), **leg_info(s_)} for s_, sd, _ in cur["legs"]],
-                           "qty": cur["qty"], "open": cur["open"], "value": val, "t0": cur["t0"],
-                           "exp": cur["exp"].isoformat(), "dte": (cur["exp"] - today).days,
-                           "upl": None if val is None else (val - cur["open"]) * 100 * cur["qty"]}
+        pos = position(label(cur["legs"]), key, "short" if cur["open"] < 0 else "long", cur["qty"], abs(cur["open"]), cur["t0"], None if val is None else abs(val),
+                       None if val is None else (val - cur["open"]) * 100 * cur["qty"], exp=cur["exp"].isoformat(), dte=(cur["exp"] - today).days,
+                       legs=[{"symbol": s_, "side": sd, **(parse(s_) or {}), **leg_info(s_)} for s_, sd, _ in cur["legs"]])
         if why and ctx["is_open"] and not pending:
             close_legs = flip([(s_, sd) for s_, sd, _ in cur["legs"]])
             cval = structure_value(close_legs, snaps)
@@ -323,7 +324,7 @@ def run_book(spec, alloc, ctx, can_open=True):
                    f"{XTAG}{why.replace(' ', '_').replace('%', 'pct')}-{slug(key)}-{int(time.time())}")
             act("exit", f"{key}: closing ({why}) at {lim:.2f}/share", reason=why, method=key)
     elif not can_open:
-        rep["note"] = "retired book: no new positions"
+        rep["note"] = "retired: no new positions"
     elif ctx["is_open"] and not pending and dtime(10, 0) <= t_et <= dtime(15, 0) and not ok:
         rep["note"] = why_not
     elif ctx["is_open"] and not pending and dtime(10, 0) <= t_et <= dtime(15, 0):
@@ -352,7 +353,7 @@ def run_book(spec, alloc, ctx, can_open=True):
                                                     for _, sd, kd, k in legs], -val)) * 100 / spec.risk_pct
                     fam = key.split("+")[0]
                     used_all = sum(ctx["committed"].values())
-                    room = max(0.0, ctx["equity"] * ctx["alloc_total"] - used_all)        # all books together
+                    room = max(0.0, ctx["equity"] * ALLOC - used_all)                    # all books together
                     mine = max(0.0, eq - ctx["committed"].get(fam, 0.0))                 # this book's family
                     qty = int(min(mine, room) // per)
                     spread = sum((mid(snaps.get(s_))[2] or 0) - (mid(snaps.get(s_))[1] or 0) for s_, *_ in legs) / 2
@@ -371,59 +372,36 @@ def run_book(spec, alloc, ctx, can_open=True):
                             f"({'credit' if lim < 0 else 'debit'}; SPY {ctx['spot']:.2f})", method=key)
                 else:
                     act("info", f"{key}: no quotes for the {exp} chain yet", method=key)
-    return rep
+    return rep, pos
+
+
+def tick(out, now):
+    et = now.astimezone(ET)
+    clock, today = A.trade("GET", "/v2/clock"), et.date()
+    ctx = {"now": now, "today": today, "t_et": et.time(), "is_open": bool(clock.get("is_open")), "closes": ts(clock.get("next_close")) if clock.get("is_open") else None,
+           "orders": my_orders(now), "positions": A.trade("GET", "/v2/positions") or [], "enabled": out["enabled"], "spot": A.latest_trade(UNDER), "used": set(),
+           "gate": gate_today(now) if any(SPECS[k].extra.get("filter") for k in KEYS) else {}, "equity": f(A.trade("GET", "/v2/account")["equity"])}
+    ctx["committed"] = committed(ctx["orders"], ctx["positions"], today)
+    books = [run_book(SPECS[k], WEIGHTS[k], ctx) for k in KEYS]
+    # books no longer configured but still holding a structure (e.g. after a strategy change): manage only
+    known = {o["client_order_id"].split("-")[1].replace(".", "+") for o in ctx["orders"] if o["client_order_id"].startswith(TAG)}
+    for k in sorted(known - set(KEYS)):
+        if k in O.SPECS and structures(book_orders(ctx["orders"], k), ctx["positions"], today)[0]:
+            books.append(run_book(O.SPECS[k], 0.0, ctx, can_open=False))
+    if act:                                                       # state after this round's orders
+        ctx["orders"], ctx["positions"] = my_orders(now), A.trade("GET", "/v2/positions") or []
+    positions, trades = [], []
+    for b, pos in books:
+        cur, trips = structures(book_orders(ctx["orders"], b["key"]), ctx["positions"], today)
+        positions += [pos] if cur and pos else []
+        trades += trips
+        b["stats"] = trade_stats(trips)
+    out["books"], out["gate"], out["spot"] = [b for b, _ in books], ctx["gate"], ctx["spot"]
+    return positions, sorted(trades, key=lambda t: t["t1"], reverse=True), ctx["orders"], "active" if ctx["is_open"] else "market closed"
 
 
 def main():
-    enabled = bot_enabled()
-    out = {"as_of": now_utc().isoformat(timespec="seconds"), "enabled": enabled, "strategy": ",".join(KEYS),
-           "name": " + ".join(SPECS[k].name.split(",")[0] for k in KEYS), "alloc": ALLOC, "underlying": UNDER,
-           "dte": SPECS[KEYS[0]].dte, "managed": SPECS[KEYS[0]].manage}
-    try:
-        now = now_utc()
-        et = now.astimezone(S.ET)
-        clock = A.trade("GET", "/v2/clock")
-        ctx = {"now": now, "today": et.date(), "t_et": et.time(), "is_open": bool(clock.get("is_open")),
-               "closes": ts(clock.get("next_close")) if clock.get("is_open") else None, "orders": my_orders(), "positions": A.trade("GET", "/v2/positions") or [], "enabled": enabled,
-               "spot": A.latest_trade(UNDER), "used": set(),
-               "gate": gate_today() if any(SPECS[k].extra.get("filter") for k in KEYS) else {}}
-        ctx["equity"] = f(A.trade("GET", "/v2/account")["equity"])
-        ctx["alloc_total"] = sum(WEIGHTS.values()) * ALLOC
-        ctx["committed"] = committed(ctx["orders"], ctx["positions"])
-        books = [run_book(SPECS[k], WEIGHTS[k] * ALLOC, ctx) for k in KEYS]
-        # books no longer configured but still holding a structure (e.g. after a strategy change): manage only
-        held = {(o.get("client_order_id") or "").split("-")[1].replace(".", "+") for o in ctx["orders"]
-                if (o.get("client_order_id") or "").startswith(TAG)}
-        for k in sorted(held - set(KEYS)):
-            if k in O.SPECS and structures(book_orders(ctx["orders"], k), ctx["positions"])[0]:
-                b = run_book(O.SPECS[k], 0.0, ctx, can_open=False)
-                b["retired"] = True
-                books.append(b)
-        if ACTIONS:                                           # state after this tick's orders
-            ctx["orders"], ctx["positions"] = my_orders(), A.trade("GET", "/v2/positions") or []
-        trips_all = []
-        for b in books:
-            orders = book_orders(ctx["orders"], b["key"])
-            cur, trips = structures(orders, ctx["positions"])
-            if not cur:
-                b.pop("position", None)
-            b["trades"] = trips[:30]
-            b["stats"] = trade_stats(trips)
-            b["pending"] = [{"t": o.get("submitted_at"), "limit": f(o.get("limit_price")), "status": o["status"]}
-                            for o in orders if o.get("status") in LIVE]
-            trips_all += [{**t, "book": b["key"]} for t in trips]
-        out["books"] = books
-        out["gate"] = ctx["gate"]
-        trips_all.sort(key=lambda t: t["t1"], reverse=True)
-        out["trades"], out["stats"] = trips_all[:40], trade_stats(trips_all)
-        out["spot"] = ctx["spot"]
-        out["status"] = "disabled" if not enabled else ("trading day" if ctx["is_open"] else "market closed")
-    except Exception as e:
-        traceback.print_exc()
-        out["status"], out["error"] = "error", str(e)[:300]
-    out["actions"] = ACTIONS
-    write_json("options_bot.json", out)
-    print("options bot:", out.get("status"), "| books:", len(KEYS), "| actions:", len(ACTIONS))
+    return run_bot("options", ALLOC, tick, act)
 
 
 if __name__ == "__main__":

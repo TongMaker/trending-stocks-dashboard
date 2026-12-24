@@ -1,15 +1,19 @@
-"""Small helpers shared by every bot: clock, parsing, market filter, action log, trade statistics and report files."""
+"""What every bot shares: clock, parsing, the market filter, the shape of positions, trades and reports, and the files of a run."""
 from __future__ import annotations
 
 import json
 import os
 import re
+import traceback
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import alpaca_api as A
 
 ET = ZoneInfo("America/New_York")
+SPACE = os.environ.get("HF_SPACE") or "Tongmaker/trending-stocks-dashboard"       # the dashboard
+BOTS = ("trending_5min", "small_5min", "small", "daily", "options", "crypto")     # one name each: file run/<name>.json, page, record, comparison
+RUN = "run"                                                                     # reports, lists and caches of the running machine; nothing in it is committed
 LIVE = ("new", "accepted", "pending_new", "partially_filled", "held", "accepted_for_bidding", "pending_cancel")   # order still working
 
 
@@ -38,7 +42,7 @@ def spy_trend(now) -> dict:
     """The one market filter of the daily, small-company and options bots: SPY's last finished close against the average of its last 200,
     on plain prices as charts show them (no dividends added back). Read once a day; "on" is None while the history is missing."""
     today = now.astimezone(ET).date()
-    t = read_json("spy_trend.json")
+    t = read_run("spy_trend")
     if t.get("day") == today.isoformat():
         return t
     rows = A.bars(["SPY"], "1Day", (now - timedelta(days=330)).strftime("%Y-%m-%dT%H:%M:%SZ")).get("SPY") or []
@@ -47,7 +51,7 @@ def spy_trend(now) -> dict:
         return {"day": today.isoformat(), "on": None, "spy": c[-1] if c else None, "ma200": None}
     avg = sum(c[-200:]) / 200
     t = {"day": today.isoformat(), "on": c[-1] > avg, "spy": c[-1], "ma200": round(avg, 2)}
-    write_json("spy_trend.json", t)
+    write_run("spy_trend", t)
     return t
 
 
@@ -75,6 +79,66 @@ def trade_stats(trips):
             "best": max(t["pnl"] for t in trips), "worst": min(t["pnl"] for t in trips)}
 
 
+def position(sym, method, side, qty, entry, t0, price=None, upl=None, stop=None, **more) -> dict:
+    """An open position as every report shows it (upl = gain in $ now)."""
+    return {"sym": sym, "method": method, "side": side, "qty": qty, "entry": entry, "price": price, "upl": upl, "stop": stop, "t0": t0, **more}
+
+
+def trip(sym, method, side, qty, entry, exit, t0, t1, reason, pnl=None, r=None, **more) -> dict:
+    """A closed trade as every report shows it (r = gain as a multiple of the risk to the stop)."""
+    gain = (entry - exit if side == "short" else exit - entry) * qty
+    return {"sym": sym, "method": method, "side": side, "qty": qty, "entry": entry, "exit": exit, "pnl": gain if pnl is None else pnl, "r": r,
+            "reason": reason.replace("_", " "), "t0": t0, "t1": t1, **more}
+
+
+def long_book(orders, tag, method, risk=None) -> tuple:
+    """({(method, symbol): {qty, entry, t0}}, closed trades newest first) of a long-only bot from its own filled orders, at average cost.
+    Orders tagged `tag` are buys, the others exits named <tag>-<reason>-...; method(order) = the method it belongs to; risk = distance of the stop."""
+    held, trips = {}, []
+    for o in sorted((o for o in orders if f(o.get("filled_qty"), 0) > 0), key=lambda o: o["filled_at"]):
+        k, q, p, t = (method(o), o["symbol"]), f(o["filled_qty"]), f(o["filled_avg_price"]), o["filled_at"]
+        if o["client_order_id"].startswith(tag):
+            h = held.setdefault(k, {"qty": 0.0, "entry": 0.0, "t0": t})
+            h["entry"] = (h["entry"] * h["qty"] + p * q) / (h["qty"] + q)
+            h["qty"] += q
+        elif k in held:
+            h = held[k]
+            q = min(q, h["qty"])
+            trips.append(trip(k[1], k[0], "long", q, h["entry"], p, h["t0"], t, o["client_order_id"].split("-")[1], r=(p / h["entry"] - 1) / risk if risk else None))
+            h["qty"] -= q
+            if h["qty"] < 1e-6:
+                del held[k]
+    return held, trips[::-1]
+
+
+def run_bot(name, alloc, tick, act, live=True) -> dict:
+    """One round of a bot -> run/<name>.json, in the same shape for every bot and whatever happens in tick(out, now).
+
+    tick puts the bot's own details into `out` and returns (open positions, all closed trades, its orders, status):
+      positions  its own open positions, see position()
+      trades     the latest 60 closed trades, newest first, see trip(); stats = of all of them, by_method = the same per method
+      pending    its orders that are still working
+      status     active | market closed | in cash | halted; paused when it may not open trades; error
+    A failed round keeps what the last good one reported, so that one refused request never empties the page."""
+    act.clear()
+    now, last = now_utc(), read_run(name)
+    head = {"bot": name, "as_of": now.isoformat(timespec="seconds"), "enabled": live and alloc > 0 and bot_enabled(), "alloc": alloc}
+    out = dict(head)
+    try:
+        positions, trades, orders, status = tick(out, now)
+        out |= {"positions": positions, "trades": trades[:60], "stats": trade_stats(trades), "status": status if out["enabled"] else "paused",
+                "by_method": {m: trade_stats([t for t in trades if t["method"] == m]) for m in dict.fromkeys(t["method"] for t in trades)},
+                "pending": [{"sym": o.get("symbol") or "", "side": o.get("side"), "qty": f(o.get("qty")), "status": o["status"], "t": o.get("submitted_at"),
+                             "tag": o.get("client_order_id")} for o in orders if o.get("status") in LIVE]}
+    except Exception as e:
+        traceback.print_exc()
+        out = {**last, **head, "status": "error", "error": str(e)[:300]}
+    out["actions"] = act
+    write_run(name, out)
+    print(f"[{name}] {out['status']} | {len(out.get('positions') or [])} open | {len(act)} actions", flush=True)
+    return out
+
+
 def read_json(path) -> dict:
     """A report written by another step ({} when missing or unreadable)."""
     try:
@@ -99,6 +163,25 @@ def trained(bot, keys, fixed) -> dict:
 
 def write_json(path, obj) -> None:
     """Replace the file in one step: the page is built while the bots run and must never read half a report."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path + ".tmp", "w") as fh:
         json.dump(obj, fh, separators=(",", ":"), default=str)
     os.replace(path + ".tmp", path)
+
+
+def read_run(name) -> dict:
+    return read_json(os.path.join(RUN, name + ".json"))
+
+
+def write_run(name, obj) -> None:
+    write_json(os.path.join(RUN, name + ".json"), obj)
+
+
+def published() -> dict:
+    """The data of the page as it was published last: what a new machine starts from ({} when unreachable)."""
+    try:
+        from huggingface_hub import hf_hub_download
+        return read_json(hf_hub_download(SPACE, "data.json", repo_type="space", token=os.environ.get("HF_TOKEN")))
+    except Exception as e:
+        print("no published page:", str(e)[:200])
+        return {}

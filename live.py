@@ -6,14 +6,15 @@ entries only restart a broken chain. One loop, once a minute:
 
   always      crypto_trader.py (crypto never closes)
   stock bots  every BOT_EVERY s while the market is open, every 5 min in the 90 min before the open (the daily bot
-              sends its orders for the open then), otherwise only trader.py every NIGHT_DATA s (it reports the account);
-              one full round at the start, after the close, and when a new small-company list or the first crypto
-              report has come in
+              sends its orders for the open then), then account.py; otherwise only account.py every NIGHT_DATA s; one
+              full round at the start, after the close, and when a new small-company list or the first crypto report
+              has come in
   page        fetch_data.py every DATA_EVERY s (open) / 5 min (pre-open) / NIGHT_DATA s (closed), in the background so
               the bots never wait for it
   once a day  picks.py, then small_caps.py and backtest.py in the background: at the start and before each open
 
-Each step is its own process: a failing step never stops the others. LIVE_LOOP=off runs one round and exits.
+Each step is its own process and writes to run/ (common.py): a failing step never stops the others. LIVE_LOOP=off runs
+one round and exits.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ import time
 from datetime import timedelta
 
 import alpaca_api as A
-from common import now_utc, ts
+from common import RUN, now_utc, ts
 
 BOT_EVERY = int(os.environ.get("BOT_EVERY") or 60)
 DATA_EVERY = int(os.environ.get("DATA_EVERY") or 120)
@@ -33,21 +34,19 @@ NIGHT_DATA = int(os.environ.get("NIGHT_DATA") or 600)
 PRE_OPEN_MIN, PRE_EVERY, STEP_TIMEOUT = 90, 300, 240
 BOTS = {"open": 0, "pre": PRE_EVERY, "closed": NIGHT_DATA}          # seconds between stock-bot rounds, per phase
 PAGE = {"open": DATA_EVERY, "pre": PRE_EVERY, "closed": NIGHT_DATA}
-SMALL_BOT = {"BOT_TAG": "sc", "BOT_OUT": "small_intraday.json", "BOT_UNIVERSE": "smallcaps", "MIN_PRICE": "2", "BOT_PROFILE": "small",
-             "INTRADAY_ALLOC": os.environ.get("SMALL_INTRADAY_ALLOC") or "0.05",
-             "BOT_STRATEGY": os.environ.get("SMALL_STRATEGY") or ""}      # small-company paper bot (trader.py again)
+STOCK_BOTS = (("trader.py", "trending_5min"), ("small_swing.py",), ("trader.py", "small_5min"), ("swing_trader.py",), ("options_trader.py",))
 sleep = time.sleep                                                 # patched in tests
 _jobs: dict[str, threading.Thread] = {}
 
 
-def run(script: str, *args: str, timeout: int = STEP_TIMEOUT, env: dict | None = None) -> bool:
+def run(script: str, *args: str, timeout: int = STEP_TIMEOUT) -> bool:
     t = time.time()
     try:
-        ok = subprocess.run([sys.executable, script, *args], timeout=timeout, env={**os.environ, **env} if env else None).returncode == 0
+        ok = subprocess.run([sys.executable, script, *args], timeout=timeout).returncode == 0
     except subprocess.TimeoutExpired:
         ok = False
         print(f"[live] {script} timed out after {timeout}s", flush=True)
-    print(f"[live] {script} {'ok' if ok else 'FAILED'} in {time.time() - t:.0f}s", flush=True)
+    print(f"[live] {' '.join((script, *args))} {'ok' if ok else 'FAILED'} in {time.time() - t:.0f}s", flush=True)
     return ok
 
 
@@ -81,7 +80,8 @@ def hand_over(c: dict | None, now, deadline) -> bool:
 
 def arrived() -> tuple:
     """Changes when a new small-company list comes in and when the crypto bot has reported for the first time."""
-    return os.path.exists("small_caps.json") and os.path.getmtime("small_caps.json"), os.path.exists("crypto_bot.json")
+    lists = os.path.join(RUN, "small_caps.json")
+    return os.path.exists(lists) and os.path.getmtime(lists), os.path.exists(os.path.join(RUN, "crypto.json"))
 
 
 def dispatch_next() -> None:
@@ -131,14 +131,9 @@ def crypto() -> None:
 
 
 def stock_bots() -> None:
-    run("trader.py")
-    mode = (os.environ.get("SMALL_MODE") or "both").strip().lower()       # small companies: both | swing | intraday
-    if mode != "intraday":
-        run("small_swing.py")
-    if mode != "swing":
-        run("trader.py", env=SMALL_BOT)                            # 5-minute bars, flat every evening
-    run("swing_trader.py")
-    run("options_trader.py")
+    for step in STOCK_BOTS:
+        run(*step)
+    run("account.py")                                              # last: it reads what the bots have just reported
 
 
 def main(argv: list[str]) -> None:
@@ -168,10 +163,10 @@ def main(argv: list[str]) -> None:
         if turned or due(last_bots, BOTS[phase]):
             last_bots = now
             if phase == "closed" and not turned:
-                run("trader.py")
+                run("account.py")
             else:
                 stock_bots()
-        ready = os.path.exists("backtest.json") or not busy("lists")              # a fresh run has no test results yet
+        ready = os.path.exists(os.path.join(RUN, "backtest.json")) or not busy("lists")      # a fresh run has no test results yet
         if (turned or due(last_page, PAGE[phase])) and ready and not busy("page"):
             last_page = now
             background("page", lambda night=phase == "closed": page(night))

@@ -1,4 +1,4 @@
-"""Crypto paper bot: buys coins that break out to a new high, best KPI score first, and holds them for days (long only).
+"""The crypto bot on the Alpaca PAPER account -> run/crypto.json: buys coins that break out to a new high, best KPI score first, and holds them for days (long only).
 live.py calls it every minute, day and night; the decision is made once a day from completed UTC days, with the KPIs and
 the rule of research_crypto.py (same code: crypto_signals.py).
 
@@ -12,7 +12,6 @@ from __future__ import annotations
 import math
 import os
 import time
-import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from zipfile import BadZipFile
@@ -20,9 +19,8 @@ from zipfile import BadZipFile
 import numpy as np
 
 import alpaca_api as A
-import common
 import crypto_signals as C
-from common import LIVE, Actions, bot_enabled, f, trade_stats, trained, ts, write_json
+from common import LIVE, RUN, Actions, f, position, run_bot, trained, trip, ts
 
 TAG, XTAG = "cr-", "crx-"
 ALLOC = float(os.environ.get("CRYPTO_ALLOC") or 0.02)
@@ -39,8 +37,9 @@ NAMES = {"mom7": ("Up this week", "No recent jump", "did not just jump last week
          "nolotto": ("No huge jump", "Had a jump", "had a huge jump"), "rev1": ("Fell yesterday", "Rose yesterday", "rose yesterday"),
          "resid": ("Beat Bitcoin", "Behind Bitcoin", "lagged Bitcoin over 30 days")}
 EPOCH = date(2021, 4, 1)                                # the study's first day: "every N days" counts from here
-CACHE, DAYS = "crypto_cache.npz", 130                   # completed days the KPIs need (longest: 100-day average)
+CACHE, DAYS = os.path.join(RUN, "crypto_cache.npz"), 130                   # completed days the KPIs need (longest: 100-day average)
 MAX_GAP, ENTRY_MIN = 0.015, 10                          # no buying across a wider bid-ask gap; unfilled entries end after 10 min
+act = Actions("crypto ")
 flat = lambda s: s.replace("/", "")
 iso = lambda e: datetime.fromtimestamp(e, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -70,8 +69,10 @@ def load_hours(pairs, now):
                 if 0 <= i < n:
                     X[row[s], i] = r["o"], r["h"], r["l"], r["c"], r.get("v") or 0
             upto[row[s]] = int(now.timestamp())
-        np.savez("tmp_" + CACHE, t0=t0, upto=upto, pairs=np.array(pairs), X=X)
-        os.replace("tmp_" + CACHE, CACHE)
+        os.makedirs(os.path.dirname(CACHE) or ".", exist_ok=True)
+        tmp = CACHE.replace(".npz", ".tmp.npz")
+        np.savez(tmp, t0=t0, upto=upto, pairs=np.array(pairs), X=X)
+        os.replace(tmp, CACHE)
     return X, t0
 
 
@@ -89,35 +90,11 @@ def round_trips(orders):
             h["got"] += p * q * (1 - C.TAKER)
             h["sold"] += q
             if h["sold"] >= h["qty"] * (1 - 2 * C.TAKER) - 1e-9:
-                trips.append({"sym": s, "side": "long", "method": "crypto", "t0": h["t0"], "t1": t, "entry": h["cost"] / h["qty"], "exit": p,
-                              "qty": h["qty"], "pnl": h["got"] - h["cost"], "r": None, "reason": o["client_order_id"].split("-")[1].replace("_", " ")})
+                trips.append(trip(s, "crypto", "long", h["qty"], h["cost"] / h["qty"], p, h["t0"], t, o["client_order_id"].split("-")[1], pnl=h["got"] - h["cost"]))
                 del held[s]
     for h in held.values():
         h["entry"] = h["cost"] / h["qty"]
     return held, trips[::-1]
-
-
-def curve(trips, held, X, row, t0, now):
-    """[[time, $]] total gain, open and closed, after fees; rebuilt from the hourly bars, last point live."""
-    legs = [(t["sym"], ts(t["t0"]).timestamp(), ts(t["t1"]).timestamp(), t["entry"], t["qty"], t["pnl"]) for t in trips]
-    legs += [(s, ts(h["t0"]).timestamp(), math.inf, h["entry"], h["qty"], None) for s, h in held.items()]
-    if not legs:
-        return []
-    stamp = lambda e: datetime.fromtimestamp(e, timezone.utc).isoformat(timespec="seconds")
-    first = min(l[1] for l in legs)
-    start = max(first, t0)
-    out = [[stamp(start), 0.0 if start == first else round(sum(l[5] for l in legs if l[2] <= start), 2)]]
-    for i in range(int(start - t0) // 3600, int(now.timestamp() - t0) // 3600):
-        t, tot = t0 + (i + 1) * 3600, 0.0
-        for s, a, b, entry, qty, pnl in legs:
-            if b <= t:
-                tot += pnl
-            elif a < t and s in row:
-                seen = X[row[s], :i + 1, 3]
-                seen = seen[np.isfinite(seen)]
-                tot += (seen[-1] - entry) * qty - entry * qty * C.TAKER if len(seen) else 0.0
-        out.append([stamp(t), round(tot, 2)])
-    return out[-600:] + [[stamp(now.timestamp()), round(sum(t["pnl"] for t in trips) + sum(h.get("upl") or 0 for h in held.values()), 2)]]
 
 
 def num(x, inc):
@@ -150,7 +127,7 @@ def expired(e, i, F):
     return False
 
 
-def tick(out, act, now):
+def tick(out, now):
     today, day = now.replace(hour=0, minute=0, second=0, microsecond=0), now.strftime("%Y%m%d")
     after = (now - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ")
     with ThreadPoolExecutor(4) as ex:
@@ -169,13 +146,6 @@ def tick(out, act, now):
     keep, buy, F, S, bars = plan(X, t0, pairs, held)
     working = [o for o in orders if o["status"] in LIVE]
 
-    def cancel(o):
-        try:
-            A.trade("DELETE", f"/v2/orders/{o['id']}")
-        except A.AlpacaError as e:
-            if e.status not in (404, 422):
-                raise
-
     def send(kind, msg, sym, **body):
         try:
             A.trade("POST", "/v2/orders", {"symbol": sym, "time_in_force": "gtc", **body})
@@ -191,7 +161,7 @@ def tick(out, act, now):
     details()
     for o in working:                                                  # an entry that did not fill: try again at a new price
         if o["client_order_id"].startswith(TAG) and now - ts(o["submitted_at"]) >= timedelta(minutes=ENTRY_MIN):
-            cancel(o)
+            A.cancel(o["id"])
     gate = F["G"][RULE["gate"]][:, -1]
     for s, h in held.items():
         p = positions.get(flat(s))
@@ -208,7 +178,7 @@ def tick(out, act, now):
         inc, pinc, stamp = assets[s].get("min_trade_increment"), assets[s].get("price_increment"), int(now.timestamp())
         if why:
             for o in guard:
-                cancel(o)
+                A.cancel(o["id"])
             for _ in range(10 if guard else 0):                        # cancelled asynchronously
                 if not {g["id"] for g in guard} & {o["id"] for o in A.trade("GET", "/v2/orders", status="open", limit=500) or []}:
                     break
@@ -252,12 +222,14 @@ def tick(out, act, now):
         orders, positions = mine(A.all_orders(after)), where(A.trade("GET", "/v2/positions"))
         held, trips = round_trips(orders)
         details()
-    report(out, now, today, X, t0, pairs, F, S, bars, held, trips, positions, buy, notes)
+    ranking(out, now, X, t0, pairs, F, S, bars, held, buy, notes)
+    return ([position(s, "crypto", "long", f(positions[flat(s)]["qty"]), h["entry"], h["t0"], h["price"], h["upl"], h["stop"]) for s, h in held.items() if flat(s) in positions],
+            trips, orders, "active")
 
 
-def report(out, now, today, X, t0, pairs, F, S, bars, held, trips, positions, buy, notes):
-    """The coin ranking with every KPI (0-100, higher = better), the market filter, positions, trades and the gain curve."""
-    row, sc, gate = {s: i for i, s in enumerate(pairs)}, S[RULE["score"]][:, -1], F["G"][RULE["gate"]][:, -1]
+def ranking(out, now, X, t0, pairs, F, S, bars, held, buy, notes):
+    """For the page and the record: every coin with its KPIs (0-100, higher = better) and what the bot does with it, and the market filter."""
+    sc, gate = S[RULE["score"]][:, -1], F["G"][RULE["gate"]][:, -1]
     use = {"fitted": WEIGHTS or C.PRIOR, "prior": C.PRIOR}.get(RULE["score"], {RULE["score"]: 1})
     good = lambda k, i: F["P"][k][i, -1] if use[k] > 0 else 1 - F["P"][k][i, -1]
     n = RULE.get("n") or 20
@@ -279,30 +251,14 @@ def report(out, now, today, X, t0, pairs, F, S, bars, held, trips, positions, bu
                          "waiting for Bitcoin" if not gate[i] else f"waiting for a new {n}-day high" if RULE["kind"] == "breakout" else "ranked too low")})
     c, k = bars[3][F["btc"]], int(RULE["gate"].rsplit(">", 1)[-1].rstrip("d")) if "BTC" in RULE["gate"] else 0
     out["filter"] = {"days": k, "btc": fin(c[-1], 2), "average": fin(np.nanmean(c[-k:]), 2), "on": bool(F["ma"][k][F["btc"], -1])} if k else None
+    out["rule"], out["universe"] = RULE, buy[:RULE["N"]]
     out["ranking"], out["weights"] = rows, {k: fin(abs(w) / max(map(abs, use.values()))) for k, w in use.items()}
     out["kpis"] = {k: NAMES[k][2] if w < 0 else C.KPIS[k] for k, w in use.items()}
     out["labels"] = {k: NAMES[k][w < 0] for k, w in use.items()}
-    out["universe"] = buy[:RULE["N"]]
-    out["positions"] = [{"sym": s, "managed": True, "method": "crypto", "side": "long", "qty": f(positions[flat(s)]["qty"]), "entry": p["entry"],
-                         "price": p["price"], "t0": p["t0"], "stop": p["stop"], "upl": p["upl"]} for s, p in held.items() if flat(s) in positions]
-    out["trades"], out["stats"] = trips[:60], trade_stats(trips)
-    out["today"] = round(sum(t["pnl"] for t in trips if ts(t["t1"]) >= today)
-                         + sum(f(positions[flat(s)].get("unrealized_intraday_pl"), p["upl"]) for s, p in held.items() if flat(s) in positions), 2)
-    out["curve"] = curve(trips, held, X, row, t0, now)
 
 
 def main():
-    act, now = Actions("crypto "), common.now_utc()
-    out = {"as_of": now.isoformat(timespec="seconds"), "enabled": bot_enabled() and ALLOC > 0, "alloc": ALLOC, "rule": RULE}
-    try:
-        tick(out, act, now)
-        out["status"] = "active" if out["enabled"] else "disabled"
-    except Exception as e:
-        traceback.print_exc()
-        out["status"], out["error"] = "error", str(e)[:300]
-    out["actions"] = act
-    write_json("crypto_bot.json", out)
-    print("crypto bot:", out["status"], "| filter:", "on" if (out.get("filter") or {}).get("on", True) else "off", "| new highs:", " ".join(out.get("universe") or []) or "none", "| open:", len(out.get("positions") or []), "| actions:", len(act))
+    return run_bot("crypto", ALLOC, tick, act)
 
 
 if __name__ == "__main__":

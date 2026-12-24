@@ -54,7 +54,7 @@ def one(sym: str, today: str) -> dict:
     time.sleep(1.05)
     out = {"name": prof.get("name"), "industry": prof.get("finnhubIndustry"), "country": prof.get("country"),
            "market_cap": prof.get("marketCapitalization") * 1e6 if prof.get("marketCapitalization") else None,
-           "logo": prof.get("logo"), "etf": not prof}
+           "etf": not prof}
     for k, names in KPIS.items():
         out[k] = next((met[n] for n in names if isinstance(met.get(n), (int, float))), None)
     if rec:

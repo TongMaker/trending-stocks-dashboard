@@ -5,7 +5,7 @@ Live page: https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard
 A scheduled GitHub Action (`.github/workflows/update.yml`) runs `fetch_data.py`, which
 1. gets the most active US stocks by volume from Alpaca's screener API,
 2. pulls ~1 year of daily bars plus the last 5 sessions of 15-minute bars (free IEX feed) from Alpaca,
-3. renders a fresh, self-contained `index.html` (data baked in) from `templates/dashboard.html` via `render.py`,
+3. renders a fresh, self-contained `index.html` (data baked in) from `templates/` via `render.py`,
    and uploads it with `data.json` to the Hugging Face Space in one commit.
 
 ## Dashboard features
@@ -65,7 +65,7 @@ strategy.py  swing.py     intraday / daily methods, costs and engines
 picks.py  fundamentals.py  top-picks scoring / Finnhub company fundamentals
 trader.py  swing_trader.py  live paper bots (one tick per workflow run)
 research.py  backtest.py  walk-forward selection / daily dashboard backtest
-fetch_data.py  render.py  templates/dashboard.html   market data + page build
+fetch_data.py  render.py  templates/                 market data + page build
 alpaca_api.py             REST client (trading hard-wired to the paper endpoint)
 tests/                    offline test suite (`python -I tests/run.py`), CI in .github/workflows/tests.yml
 tools/                    run_log.py (condensed Actions logs) · preview.py (offline UI preview)

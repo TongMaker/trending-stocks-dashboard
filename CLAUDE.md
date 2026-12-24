@@ -7,18 +7,27 @@ Static dashboard on the HF Space `Tongmaker/trending-stocks-dashboard`, fed by o
 |---|---|---|
 | daily: SPY above its 200-day average + month turn + year end (`core`) | 70% (`SWING_ALLOC`; default = what the others leave) | swing_trader.py |
 | trending stocks, 5 intraday methods — **paused since Dec 24, like the small 5-minute bot** (`INTRADAY_LIVE=on` resumes both) | 10%, in cash (`INTRADAY_ALLOC`, `BOT_STRATEGY`) | trader.py |
-| small companies: held for days / 5-minute | 10% (`SMALL_ALLOC`) / 5% (`SMALL_INTRADAY_ALLOC`), `SMALL_MODE` | small_swing.py / trader.py |
+| small companies: held for days / 5-minute | 10% (`SMALL_ALLOC`) / 5% (`SMALL_INTRADAY_ALLOC`) | small_swing.py / trader.py |
 | options: weekly SPY put spread | 25% of equity as maximum collateral (`OPT_STRATEGY`) | options_trader.py |
 | crypto, around the clock | 2% (`CRYPTO_ALLOC`) | crypto_trader.py |
 
 History, results and decisions: `.claude/PROGRESS.md` (read its "Current state" first — not the whole file).
 
 ## Flow (`.github/workflows/update.yml` → `live.py`, one loop once a minute, hands over to a new run every 330 min)
-crypto_trader every minute, always · stock bots every 60 s in the session, every 5 min in the 90 min before the open ·
+crypto_trader every minute, always · stock bots every 60 s in the session, every 5 min in the 90 min before the open, then `account.py` ·
 once a day in the background: the newest `data/` from main (monthly weights; at night also before every page update: the evening record), `picks.py`, `backtest.py --if-stale`, `small_caps.py --if-stale` · `fetch_data.py` in the
-background every 2 min (10 min while the market is closed): market data + every bot's JSON report → `render.py` →
-index.html + data.json on the Space. Reports are written with `common.write_json` (atomic), because the page is built
-while the bots run.
+background every 2 min (10 min while the market is closed): market data + everything in `run/` + `data/` → `render.py` →
+index.html + data.json on the Space.
+
+## Data: three places, one name per bot
+Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `small` · `daily` · `options` · `crypto`. "other" = orders no bot placed.
+- **`run/<name>.json`** — what the running machine knows now; never committed. Written only through `common.run_bot` / `write_run` (atomic: the page is built
+  while the bots run). Every bot's report has one shape: `bot, as_of, enabled, alloc, status (active | market closed | in cash | halted | paused | error),
+  positions, trades (latest 60, newest first), stats, by_method, pending, actions` + the bot's own details. Rows come from `common.position` / `common.trip`.
+  A failed round keeps the last good report with `status: error`. Also there: `account`, `picks`, `backtest`, `small_caps`, caches.
+- **page data** (`fetch_data.collect`, `DATA` in the scripts, data.json on the Space): `code, updated, feed, source · account · bots{name} · curves{name} ·
+  market{trend, small}{stocks, lists, picks} · small_caps · fundamentals · tests{trending_5min, daily, options, picks, small, crypto} · training · compare`.
+- **`data/`** — the permanent record, committed by the evening journal and the monthly training (columns: `data/live/README.md`).
 
 ## Files
 | file | what | key symbols |
@@ -27,13 +36,13 @@ while the bots run.
 | swing.py | daily methods (long/short), engine | `Trend` `Pullback` `Regime` `Rotation` `TurnOfMonth` `PicksMomentum`, `SWING_IMPROVED`, `add_ranks`, `simulate` |
 | picks.py | day/swing/position pick scores (prev close only), list backtest + hit rates | `UNIVERSE`, `PERIODS`, `rank`, `evaluate`, `annotate_ranks`, `allowed_by_day` |
 | fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
-| trader.py (2nd instance) | small-company paper bot: `BOT_TAG=sc`, `BOT_UNIVERSE=smallcaps` (screen top 10), `SMALL_INTRADAY_ALLOC` (0.05), `SMALL_STRATEGY` | run by `live.py` (`SMALL_BOT` env) → small_intraday.json |
-| trader.py / swing_trader.py | live paper ticks; trader runs several methods, long/short, bracket orders, no entry when bid and ask are > 0.3% apart (`MAX_GAP`), half days end earlier (`last_flatten`, `entry_end`); swing decides once a day and sends a market order that waits for the open (no `opg`: the paper account let one expire), another follows if that one is rejected or expires | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
+| trader.py | both 5-minute bots (`python trader.py trending_5min` / `small_5min`): several methods, long/short, bracket orders, no entry when bid and ask are > 0.3% apart (`MAX_GAP`), half days end earlier (`last_flatten`, `entry_end`) | `setup`, `LIVE_ENTRIES`, tags `mp3-<m>-`/`mp3x-<why>-<m>-`, `sc-`/`scx-` |
+| swing_trader.py | daily SPY bot: decides once a day and sends a market order that waits for the open (no `opg`: the paper account let one expire); another follows if that one is rejected or expires | tags `sw-<m>-`/`swx-<why>-<m>-` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
 | options_trader.py | options paper bot: several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |
-| small_swing.py | small-company paper bot: daily re-ranked top 10 held for days, trades from 10:35 ET (`ss-` tags) → small_swing.json | `TOP`, `KEEP`, `STOP`, `FROM`, `SMALL_ALLOC`, `SMALL_WEAK` |
-| crypto_trader.py | crypto paper bot, every minute 24/7 (`cr-`/`crx-` tags, no fixed stop while `RULE["stop"]` is 0), one decision per UTC day → crypto_bot.json (KPI ranking) | `RULE`, `WEIGHTS` (from data/trained.json), `FIXED_WEIGHTS` (fallback), `CRYPTO_ALLOC` |
+| small_swing.py | small-company paper bot: daily re-ranked top 10 held for days, trades from 10:35 ET (`ss-` tags) | `TOP`, `KEEP`, `STOP`, `FROM`, `SMALL_ALLOC`, `SMALL_WEAK` |
+| crypto_trader.py | crypto paper bot, every minute 24/7 (`cr-`/`crx-` tags, no fixed stop while `RULE["stop"]` is 0), one decision per UTC day; reports the KPI ranking | `RULE`, `WEIGHTS` (from data/trained.json), `FIXED_WEIGHTS` (fallback), `CRYPTO_ALLOC` |
 | crypto_signals.py / research_crypto.py | coin KPIs, scores, filters and rules shared by bot and study / the study (modes `crypto`, `crypto_refine`) | `KPIS`, `rule`, `build`, `BASE` |
 | retrain.py | **monthly training** (`retrain.yml`, first days of the month): learns the KPI weights of the small-company and coin rankings again from the last 3 years (`MEMORY`) and commits `data/trained.json` + test histories. The bots always trade the newest usable weights; the comparison with the fixed ones is information only. Dry run: `research.yml` mode `daily_crypto_retrain` | `Small`, `Coins`, `MEMORY`, `compare`, `live_lists` |
 | journal.py | **permanent record of the live bots** (`journal.yml`, evenings, commits `data/live/<month>/`): orders, fills with bid/ask and cost, cash, closed trades with their best and worst moment, holdings, day results, rankings used (columns: `data/live/README.md`). Catches up missed days; never writes the account number | `load(name)`, `decisions()`, `private`, `quote` |
@@ -52,10 +61,12 @@ while the bots run.
 | blend.py | best daily model: fixed / trailing-performance mixes of the daily methods | `RULES`, `blend`, `weights` |
 | backtest.py | daily full-cost backtest for the dashboard | `VERSION` (bump when rules/format change) |
 | alpaca_api.py | stdlib REST client; trading hard-wired to the PAPER endpoint | `trade`, `bars` |
-| templates/dashboard.html | whole UI (~1600 lines; tabs Market / Trading / Strategies; font embedded by render.py) — grep, don't read | `allBots`, `botHow`, `nextSteps`, `palItems`, `renderTrade`, `renderStrat`, `renderBT`, `renderOptions`, `renderSmall`, `renderLists`, `renderFund`, `renderWhy`, `METHOD_INFO`, `lineChart` |
+| templates/ + render.py | the page, joined into one self-contained index.html: `dashboard.html` (frame), `page.css`, `js/` = `core` (helpers, `block`, `tiles`, `table`, number formats), `charts` (`lineChart`, `barChart`, …), `market`, `trading`, `options`, `strategies`, `app` (views, links, search, refresh) | every view returns blocks from `block({title, sub, w, tools, note}, …)`; one render path: `update()` |
 | tests/ | offline suite + in-memory broker | `python -I tests/run.py` |
-| live.py | the runner: phases open / pre / closed, background jobs, hand-over | `BOTS`, `PAGE`, `LIVE_LOOP=off` |
-| common.py | helpers every bot shares: `ts`, `f`, `Actions` (log), `trade_stats`, `read_json`, `write_json`, `trained` (weights of the last training or the fixed ones), `LIVE` | |
+| live.py | the runner: phases open / pre / closed, background jobs, hand-over | `STOCK_BOTS`, `BOTS`, `PAGE`, `LIVE_LOOP=off` |
+| fetch_data.py | builds the page data and uploads the page | `collect` |
+| account.py / curves.py | the account report (day's gain per bot, so that the parts add up to the account) / each bot's gain over time, from price bars or the record | `today`, `all_curves` |
+| common.py | what every bot shares: names, clock, `position`, `trip`, `long_book` (orders → holdings and trades), `run_bot` (the frame of a report), `spy_trend`, `Actions` (log), `trade_stats`, `read_run`/`write_run`, `published` (last page data), `trained` (weights of the last training or the fixed ones) | `BOTS`, `ET` |
 | tools/ | `run_log.py` (condensed Actions logs), `preview.py` (offline UI preview), `live_page.py` (the same with the real published data, via mode `live_page`), `check_page.js` (all views at 10 widths), `order_check.py` (mode `order_check`: a $12 Bitcoin round trip on the paper account), `rehearsal.py` (a whole simulated session of all stock bots sharing one account) | |
 
 ## Rules

@@ -575,7 +575,7 @@ def main_improve():
     thr = max(ML_THRESHOLDS, key=lambda t: sum(valid[(k, t)]["total_return"] for k in BENCH))
     print(f"   base (no filter) IS-B sum {base_isb*100:+.2f}% | chosen threshold {thr}", flush=True)
     model = ML.fit(XI, yI)
-    oos_X, oos_y, oos_p = [], [], []
+    oos_y, oos_p = [], []
     for key in BENCH:
         r = {"method": key, "variant": f"ML filter p>={thr}", "tf": 5, "cfg": {"ml_thr": thr}, "isb": valid[(key, thr)]}
         res = run(ML.Vetoed(mk(key, 5, {}), model, thr, mi[key]), 5, OOS)
@@ -586,7 +586,6 @@ def main_improve():
         X, y, _ = ML.trade_rows(bo, stocks[5], spy[5], mi[key])
         if X:
             import numpy as np
-            oos_X += X
             oos_y += y
             oos_p += list(model.predict_proba(np.array(X, dtype=float))[:, 1])
         print("RESULT " + json.dumps(r, default=str), flush=True)

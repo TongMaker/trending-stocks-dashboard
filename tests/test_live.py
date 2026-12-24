@@ -19,7 +19,7 @@ def _fake(start, open_at, close_at, step=5):
         nxt_open = open_at if n < open_at else open_at + timedelta(days=1)
         return {"is_open": open_at <= n < close_at, "next_open": nxt_open.isoformat(), "next_close": close_at.isoformat()}
 
-    def run(script, *args, timeout=None, env=None):
+    def run(script, *args, timeout=None):
         calls.append((t["now"], script))
         t["now"] += timedelta(seconds=step)       # each step takes a little time
         return True
@@ -83,7 +83,7 @@ def test_loop_off_runs_one_round():
     finally:
         os.environ.pop("LIVE_LOOP")
     assert [s for _, s in calls] == ["crypto_trader.py", "picks.py", "small_caps.py", "backtest.py", "trader.py", "small_swing.py", "trader.py",
-                                     "swing_trader.py", "options_trader.py", "fetch_data.py"] and not dispatched
+                                     "swing_trader.py", "options_trader.py", "account.py", "fetch_data.py"] and not dispatched
 
 
 def test_overnight_only_crypto_trades_and_the_page_stays_fresh():
@@ -140,27 +140,28 @@ def test_never_hands_over_around_a_bell():
 
 def test_bots_run_again_when_the_days_list_comes_in():
     os.chdir(tempfile.mkdtemp())
+    os.mkdir("run")
     open_at, close_at = _day()
     calls, _ = _fake(open_at - timedelta(hours=5), open_at, close_at)
     plain = L.run
 
     def run(script, *args, **kw):
         if script == "small_caps.py":                                     # written while the first round is running
-            with open("small_caps.json", "w") as f:
+            with open("run/small_caps.json", "w") as f:
                 f.write("{}")
         return plain(script, *args, **kw)
     L.run = run
     L.main(["--budget", "30"])
     rounds = [t for t, x in calls if x == "small_swing.py"]
     assert len(rounds) == 1                                               # the list was there before the first round
-    os.remove("small_caps.json")
+    os.remove("run/small_caps.json")
     calls, _ = _fake(open_at - timedelta(hours=5), open_at, close_at)
     plain2, seen = L.run, []
 
     def late(script, *args, **kw):
         if script == "small_swing.py" and not seen:                       # the list arrives after the bots looked for it
             seen.append(1)
-            with open("small_caps.json", "w") as f:
+            with open("run/small_caps.json", "w") as f:
                 f.write("{}")
         return plain2(script, *args, **kw)
     L.run = late

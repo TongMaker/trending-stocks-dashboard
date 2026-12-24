@@ -22,7 +22,7 @@ Intraday (5-min) → `strategy.py`; daily → `swing.py`; ranked lists → `pick
 4. **Research**: add variants (walk-forward-research skill); adopt via `IMPROVED` / `SWING_IMPROVED`.
 5. **Backtest**: add the key to `backtest.run` / `backtest.run_swing`; bump `VERSION`. Chart colours: 6 slots
    (`--s1`…`--s6`) + SPY per section.
-6. **Dashboard**: one-line description in `METHOD_INFO` (grep it in the template).
+6. **Dashboard**: one-line description in `METHOD_INFO` (templates/js/strategies.js).
 7. **Tests**: engine tests iterate all registered methods automatically; add a rule-specific test.
 8. **Live** (optional): intraday `BOT_STRATEGY`; daily `SWING_STRATEGY` (comma-separated, each gets
    `SWING_ALLOC`). Client order ids keep their prefixes (`mp3-<key>-`, `sw-<key>-`, exits `mp3x-`/`swx-<reason>-<key>-`)

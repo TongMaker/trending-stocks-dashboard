@@ -10,6 +10,7 @@ import numpy as np
 
 import helpers  # noqa: F401  (puts the repo on sys.path)
 import alpaca_api as A
+import common
 import crypto_signals as C
 import crypto_trader as X
 import research_crypto as R
@@ -78,22 +79,22 @@ class Desk:
 
 @contextmanager
 def desk(**rule):
-    keep = A.call, X.common.now_utc, X.RULE, os.getcwd()
+    keep = A.call, common.now_utc, X.RULE, os.getcwd()
     os.chdir(tempfile.mkdtemp())
     d = Desk()
     for s, x in zip(PAIRS, (0.012, 0.009, 0.002, 0.001, -0.002, -0.004)):
         d.path(s, x)
-    A.call, X.common.now_utc, X.RULE = d.call, lambda: d.now, {**RULE, **rule}
+    A.call, common.now_utc, X.RULE = d.call, lambda: d.now, {**RULE, **rule}
     try:
         yield d
     finally:
-        A.call, X.common.now_utc, X.RULE = keep[:3]
+        A.call, common.now_utc, X.RULE = keep[:3]
         os.chdir(keep[3])
 
 
 def tick(d):
     X.main()
-    r = json.load(open("crypto_bot.json"))
+    r = json.load(open("run/crypto.json"))
     assert r["status"] == "active", r.get("error")
     return r, [a["kind"] for a in r["actions"]]
 
@@ -110,7 +111,8 @@ def test_buys_the_top_coins_once_and_protects_them():
         stops = [o for o in d.orders if o["type"] == "stop_limit"]
         assert all(abs(float(o["stop_price"]) / p["entry"] - 0.85) < 1e-3 for o, p in zip(sorted(stops, key=lambda o: o["symbol"]), sorted(r["positions"], key=lambda p: p["sym"])))
         d.now += timedelta(hours=5)
-        assert not tick(d)[1] and len(r["curve"]) >= 2
+        r, kinds = tick(d)
+        assert not kinds and [o["side"] for o in r["pending"]] == ["sell", "sell"] and r["universe"] == ["AAA/USD", "BBB/USD"], (r["pending"], r["universe"])
 
 
 def test_sells_when_the_rank_is_lost_and_buys_the_next_coin():

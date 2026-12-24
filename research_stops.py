@@ -182,7 +182,7 @@ def intraday():
     print(f"{len(ever)} stocks | {time.time()-t0:.0f}s", flush=True)
     res = {}
     for name, kw in INTRA.items():
-        for key in T.DEFAULT.split(","):
+        for key in T.KEYS:
             v = S.LIVE_VARIANTS.get(key, {"tf": 5, "cfg": {}})
             for lab, span in (("is", IS), ("oos", OOS)):
                 m = with_stop(S.make(key, spy[v["tf"]], **v["cfg"]), **kw)
@@ -191,7 +191,7 @@ def intraday():
                 res[(name, key, lab)] = (S.metrics(r), [e for _, e in r["curve"]])
         row = {}
         for lab in ("is", "oos"):                      # the five sleeves together, as they trade live
-            cs = [res[(name, k, lab)][1] for k in T.DEFAULT.split(",")]
+            cs = [res[(name, k, lab)][1] for k in T.KEYS]
             eq = [100_000.0] + [stt.mean(x) for x in zip(*cs)]
             rr = [b / a - 1 for a, b in zip(eq, eq[1:])]
             pk, dd = eq[0], 0.0
@@ -200,8 +200,8 @@ def intraday():
                 dd = min(dd, e / pk - 1)
             row[lab] = {"total": eq[-1] / eq[0] - 1, "sharpe": stt.mean(rr) / stt.pstdev(rr) * math.sqrt(252), "dd": dd, "rets": rr}
         res[name] = row
-        each = " ".join(f"{k} {res[(name, k, 'is')][0]['total_return']*100:+.1f}/{res[(name, k, 'oos')][0]['total_return']*100:+.1f}" for k in T.DEFAULT.split(","))
-        n = sum(res[(name, k, "oos")][0]["trades"] for k in T.DEFAULT.split(","))
+        each = " ".join(f"{k} {res[(name, k, 'is')][0]['total_return']*100:+.1f}/{res[(name, k, 'oos')][0]['total_return']*100:+.1f}" for k in T.KEYS)
+        n = sum(res[(name, k, "oos")][0]["trades"] for k in T.KEYS)
         f = lambda m: f"{m['total']*100:+6.2f}% S{m['sharpe']:5.2f} DD{m['dd']*100:6.2f}%"
         print(f"STOP {name:30s} IS {f(row['is'])} | OOS {f(row['oos'])} | {each} | {n} OOS trades", flush=True)
     pick = max(INTRA, key=lambda n: res[n]["is"]["sharpe"])

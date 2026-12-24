@@ -10,7 +10,6 @@ Needs numpy + scikit-learn (research and, if adopted, the live runner).
 """
 from __future__ import annotations
 
-
 import strategy as S
 
 FEATURES = ("tod", "side", "atrp", "vwap_z", "day_ret", "gap", "rvol", "rsi", "ema_x", "dtrend", "spy_ret",
