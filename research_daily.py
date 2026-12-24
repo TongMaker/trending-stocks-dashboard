@@ -886,6 +886,38 @@ def listed():
                   f"{sum(v[0] for v in false.values()):+.2f} of the gain {sum(v[0] for v in gain.values()):+.2f}: " + ", ".join(f"{s} {v[0]:+.2f}" for s, v in sorted(false.items(), key=lambda kv: -abs(kv[1][0]))[:15]), flush=True)
 
 
+# ---------------------------------------------------------------- "daily_weights": trained or fixed weights on the corrected list
+def weights():
+    """Declared before its first run (Dec 24 2026, 16:20 ET). Without the companies that only looked new, the ranking trained on 36 months fell behind the
+    fixed weights in the ten-stock test, although it orders all names slightly better. Skill or luck of a few stocks? Both rankings run books of 10, 20, 30
+    and 50 stocks (kept while in the top 3 x N, other rules as live), compared month by month on the months the fixed weights were never tuned on (all but
+    Nov 2023 - Jun 2025). Rule: one side is BETTER if it is ahead in at least 90% of 4,000 resamples (blocks of 6 months) with 10 stocks and with two of the
+    other three sizes. Anything else is no measurable difference, and the user's choice (always the trained weights) stands."""
+    import retrain as T
+    M = T.Small()
+    fix = np.array([SC.FIXED_WEIGHTS.get(k, 0.0) for k in M.keys])
+    S = {"trained": M.walk(), "fixed": M.X @ (fix / fix.sum())}
+    month = np.array([d.year * 12 + d.month - 1 for d in M.dts])
+    lo, tuned = M.days >= IS0, (month >= 2023 * 12 + 10) & (month <= 2025 * 12 + 5)
+    ms = [m for m in np.unique(month[lo]) if not tuned[month == m].any()]
+    monthly = lambda r: np.array([np.log1p(r[month == m]).sum() for m in ms])
+    rng, ahead = np.random.default_rng(0), {}
+    at = ((rng.integers(0, len(ms), (4000, -(-len(ms) // 6)))[:, :, None] + np.arange(6)) % len(ms)).reshape(4000, -1)[:, :len(ms)]
+    show = lambda r: f"{(np.exp(monthly(r).sum()) - 1) * 100:+7.1f}% S {r[lo & ~tuned].mean() / r[lo & ~tuned].std() * 252 ** .5:+.2f}"
+    for n in (10, 20, 30, 50):
+        r = {k: book(M.P, picks(x, M.ok, 3 * n), n=n, keep=3 * n) for k, x in S.items()}
+        d = monthly(r["trained"]) - monthly(r["fixed"])
+        ahead[n] = float((d[at].mean(1) > 0).mean())
+        print(f"RESULT {n:2d} stocks | {len(ms)} unseen months: trained {show(r['trained'])} | fixed {show(r['fixed'])} | trained ahead by {d.mean() * 100:+.2f}% a month, in {ahead[n]:.0%} of the resamples | "
+              f"all of 2019-26: trained {fmt(span(r['trained'], M.days, (2019, 1, 1), (2026, 12, 31)))}, fixed {fmt(span(r['fixed'], M.days, (2019, 1, 1), (2026, 12, 31)))}", flush=True)
+    fwd = np.where(M.ok[:-1], M.P["cc"][1:], np.nan)
+    every = np.r_[0.0, np.nan_to_num(np.nanmean(np.where(np.isfinite(fwd).any(1)[:, None], fwd, 0.0), axis=1))]
+    s = M.P["bench"]["SPY"][1]
+    print(f"RESULT yardsticks, unseen months: all newer companies {show(every)} | SPY {show(np.r_[0.0, s[1:] / s[:-1] - 1])}")
+    side = lambda ok: ok(ahead[10]) and sum(ok(ahead[n]) for n in (20, 30, 50)) >= 2
+    print("DECISION " + ("fixed weights are better" if side(lambda x: x <= 0.1) else "trained weights are better" if side(lambda x: x >= 0.9) else "no measurable difference"), flush=True)
+
+
 if __name__ == "__main__":
     {"daily_fetch": fetch, "daily_legs": legs, "daily_small": small, "daily_check": check, "daily_quotes": quotes, "daily_timing": timing, "daily_rolling": rolling,
-     "daily_compare": compare, "daily_live": live_list, "daily_listed": listed}[sys.argv[1]]()
+     "daily_compare": compare, "daily_live": live_list, "daily_listed": listed, "daily_weights": weights}[sys.argv[1]]()
