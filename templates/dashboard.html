@@ -199,7 +199,8 @@ button.tag{cursor:pointer;min-height:30px}button.tag:hover{color:var(--txt)}
 /* trading */
 .hero{display:flex;flex-direction:column}.hero .strip{border-top:1px solid var(--line);margin-top:auto}
 .hh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 18px 0}
-.hh .l{color:var(--mut)}
+.hh .l{color:var(--mut)}.hh:has(+.chart[hidden]){padding-bottom:14px}
+.opay .lbl{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
 .botr{width:100%;display:grid;grid-template-columns:8px minmax(0,1fr) 64px 96px;align-items:center;gap:12px;padding:10px 12px;border:0;border-radius:12px;background:none;text-align:left;cursor:pointer;transition:background .12s}
 .botr:hover{background:var(--panel2)}
 .botr[aria-pressed=true]{background:var(--panel2);box-shadow:inset 0 0 0 1px var(--faint)}
@@ -982,11 +983,11 @@ function payoffChart(host,{legs,open,qty,spot,T,shares,s0,height}){
   const path=ys=>"M"+xs.map((S,i)=>`${X(S).toFixed(1)},${Y(ys[i]).toFixed(1)}`).join(" L");
   if(yt)svg.append(sv("path",{d:path(yt),fill:"none",stroke:css("--s1"),"stroke-width":1.6,"stroke-dasharray":"5 4"}));
   svg.append(sv("path",{d:path(ye),fill:"none",stroke:css("--txt"),"stroke-width":2.2}));
-  const vline=(S,color,label,dy,dash)=>{if(S<lo||S>hi)return;svg.append(sv("line",{x1:X(S),x2:X(S),y1:m.t,y2:H-m.b,stroke:color,"stroke-dasharray":dash||"","stroke-width":1.2}));
-    const tx=sv("text",{x:Math.min(W-m.r-4,Math.max(m.l+4,X(S)+4)),y:m.t+10+dy,class:"lbl",fill:color});tx.textContent=label;tx.setAttribute("style",`fill:${color}`);svg.append(tx);};
-  const ks=[...new Set(legs.map(l=>l.k))];ks.forEach((k,i)=>vline(k,css("--faint"),`strike $${k}`,14*(i+1)+14,"3 3"));
+  const labels=[],vline=(S,color,label,dy,dash)=>{if(S<lo||S>hi)return;svg.append(sv("line",{x1:X(S),x2:X(S),y1:m.t,y2:H-m.b,stroke:color,"stroke-dasharray":dash||"","stroke-width":1.2}));
+    const tx=sv("text",{x:Math.min(W-m.r-4,Math.max(m.l+4,X(S)+4)),y:m.t+10+dy,class:"lbl",fill:color});tx.textContent=label;tx.setAttribute("style",`fill:${color}`);labels.push(tx);};
+  const ks=[...new Set(legs.map(l=>l.k))];ks.forEach((k,i)=>vline(k,css("--mut"),`strike $${k}`,14*(i+1)+14,"3 3"));
   for(let i=1;i<=N;i++)if((ye[i-1]<0)!==(ye[i]<0)){const S=xs[i-1]+(xs[i]-xs[i-1])*(0-ye[i-1])/(ye[i]-ye[i-1]);vline(S,css("--s4"),`break-even $${S.toFixed(2)}`,28*0+60+i%2*14,"2 2");}
-  vline(spot,css("--acc"),`SPY now $${spot.toFixed(2)}`,0);
+  vline(spot,css("--acc"),`SPY now $${spot.toFixed(2)}`,0);svg.append(...labels);            // on top of every line
   [0,0.25,0.5,0.75,1].forEach(f=>{const S=lo+(hi-lo)*f,tx=sv("text",{x:X(S),y:H-10,"text-anchor":f===0?"start":f===1?"end":"middle"});tx.textContent="$"+S.toFixed(0);svg.append(tx);});
   const hov=sv("g",{opacity:0}),hl=sv("line",{y1:m.t,y2:H-m.b,stroke:css("--mut")}),ht=sv("text",{y:H-m.b-8,class:"lbl"});hov.append(hl,ht);svg.append(hov);
   svg.addEventListener("mousemove",ev=>{const r=svg.getBoundingClientRect(),x=(ev.clientX-r.left)*W/r.width,i=Math.max(0,Math.min(N,Math.round((x-m.l)/pw*N)));
@@ -1389,21 +1390,22 @@ function renderTradeChart(sel,A,bots,total){
   const C=(sel.curve||[]).map(([k,y])=>({k,x:Date.parse(k),y}));
   if(C.length<2)return none("The chart starts with this bot's first trade.");
   const last=C[C.length-1],hi=Math.max(...C.map(p=>p.y)),lo=Math.min(...C.map(p=>p.y));
-  draw(C,0,v=>susd(v,Math.abs(v)<10&&v%1?1:0),v=>susd(v,2),last.x-C[0].x>20*36e5?"mixed":"time",`Total gain of the ${sel.name} bot`,rest);
+  draw(C,0,v=>v?susd(v,Math.abs(v)<10&&v%1?1:0):"$0",v=>susd(v,2),last.x-C[0].x>20*36e5?"mixed":"time",`Total gain of the ${sel.name} bot`,rest);
   $("trnote").textContent=`Highest ${susd(hi,2)}, lowest ${susd(lo,2)}. Rebuilt from price bars; the last point is live.`;
 }
 function renderWatch(sel){
-  const host=$("trscan"),I=DATA.bot,sp=smallParts();let rows=[];$("trscanp").hidden=!sel||!["intraday","small","crypto"].includes(sel.k);
+  const host=$("trscan"),I=DATA.bot,sp=smallParts(),Q=Object.fromEntries([...DATA.stocks,...((DATA.small_market||{}).stocks||[])].map(s=>[s.sym,s]));let rows=[];$("trscanp").hidden=!sel||!["intraday","small","crypto"].includes(sel.k);
   if($("trscanp").hidden)return;
   $("trscanh").textContent=sel.k==="crypto"?"Coin ranking":"What the bot is watching";$("trscann").hidden=sel.k!=="crypto";
   if(sel.k==="crypto")return renderCoins(host,DATA.crypto_bot||{});
-  if(sel.k==="intraday")rows=((I&&I.scanner)||[]).map(r=>({...r,name:""}));
-  else{const scan=Object.fromEntries(((sp.d.B||{}).scanner||[]).map(x=>[x.sym,x])),P=((DATA.small_caps||{}).rows)||[],by=Object.fromEntries(P.map(r=>[r.sym,r]));
-    rows=[...new Set([...P.slice(0,10).map(r=>r.sym),...Object.keys(scan)])].map(s=>({price:(by[s]||{}).price,...(scan[s]||{}),sym:s,name:(by[s]||{}).name||""}));}
+  if(sel.k==="intraday")rows=((I&&I.scanner)||[]).map(r=>({...r,name:(Q[r.sym]||{}).name}));
+  else{const scan=Object.fromEntries(((sp.d.B||{}).scanner||[]).map(x=>[x.sym,x])),P=((DATA.small_caps||{}).rows)||[],by=Object.fromEntries(P.map(r=>[r.sym,r])),top=P.slice(0,10).map(r=>r.sym);
+    rows=[...new Set([...top,...Object.keys(scan)])].map(s=>{const q=Q[s]||{},b=by[s]||{};return {price:b.price??q.price,day_pct:q.chg,note:"Waits for a free place",...(scan[s]||{}),sym:s,name:b.name||q.name,
+      part:!scan[s]?"Holding":top.includes(s)?"Both":"Fast"};});}
   const T=sel.k==="intraday"?I:sp.d.B;$("trscant").textContent=T?"checked "+agoTxt(T.as_of):"";
-  const short=r=>{const p=sel.pos.find(x=>x.sym===r.sym);if(p)return `${p.side==="short"?"Short":"Holding"} ${Math.abs(p.qty)}`;if(r.action)return r.action;if(r.signal)return "Signal";const n=String(r.note||"No signal"),parts=n.split(" · ").filter(x=>!/outside .* entry window/.test(x));return parts.length?parts.map(x=>x.replace(/^(\w+): /,(_,k)=>mname(k)+": ")).join(" · "):"Outside trading hours for its methods";};
+  const short=r=>{const p=sel.pos.find(x=>x.sym===r.sym);if(p)return `${p.side==="short"?"Short":"Holds"} ${Math.abs(p.qty)} share${Math.abs(p.qty)===1?"":"s"}`;if(r.note==="no recent bar")return mktOpen()?"No new prices":"Waits for the open";if(r.action)return r.action;if(r.signal)return "Signal";const n=String(r.note||"No signal"),parts=n.split(" · ").filter(x=>!/outside .* entry window/.test(x));return parts.length?parts.map(x=>x.replace(/^(\w+): /,(_,k)=>mname(k)+": ")).join(" · "):"Outside trading hours for its methods";};
   const none="Nothing scanned yet (market closed or no data).";
-  host.replaceChildren(phone()?cards(rows,r=>[r.sym,r.day_pct!=null?pct(r.day_pct,2):"",r.day_pct!=null?cls(r.day_pct):"",short(r),r.price!=null?money(r.price):"—"],none):table([{h:"Stock",l:1,f:r=>el("span",{},el("span",{class:"sym",text:r.sym}),r.name?el("span",{class:"nm",text:r.name}):"")},{h:"Price",f:r=>r.price!=null?money(r.price):"—"},{h:"Today",f:r=>r.day_pct!=null?pct(r.day_pct,2):"—",cls:r=>r.day_pct!=null?cls(r.day_pct):""},{h:"What it is doing",l:1,f:short}],rows,none));
+  host.replaceChildren(phone()?cards(rows,r=>[r.sym,r.day_pct!=null?pct(r.day_pct,2):"",r.day_pct!=null?cls(r.day_pct):"",short(r),r.price!=null?money(r.price):"—"],none):table([{h:"Stock",l:1,f:r=>el("span",{},el("span",{class:"sym",text:r.sym}),r.name?el("span",{class:"nm",text:r.name}):"")},...(rows.some(r=>r.part)?[{h:"Part",l:1,f:r=>r.part}]:[]),{h:"Price",f:r=>r.price!=null?money(r.price):"—"},{h:"Today",f:r=>r.day_pct!=null?pct(r.day_pct,2):"—",cls:r=>r.day_pct!=null?cls(r.day_pct):""},{h:"What it is doing",l:1,f:short}],rows,none));
 }
 const COIN_KPI={calm:"Calm",nolotto:"No huge jump",liquid:"Volume",high:"Near high",mom7:"No recent jump",trend:"Not stretched"};
 function renderCoins(host,X){
