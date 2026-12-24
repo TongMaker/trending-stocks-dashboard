@@ -333,5 +333,28 @@ def main():
     print(f"done in {time.time()-t1:.0f}s")
 
 
+def live_ranking():
+    """research.yml mode crypto_live: the bot's ranking of today next to the one of the test, on real prices with the same weights."""
+    import crypto_trader as T
+    syms, X, _, epoch = load()
+    F, day = build(days_of(X, 0), syms), datetime.fromtimestamp(epoch, timezone.utc).date() + timedelta(days=X.shape[1] // 24 - 1)
+    now = datetime.now(timezone.utc)
+    pairs = sorted(a["symbol"] for a in A.trade("GET", "/v2/assets", status="active", asset_class="crypto")
+                   if a.get("tradable") and a["symbol"].endswith("/USD") and a["symbol"].split("/")[0] not in STABLE)
+    keep, buy, G, S, _ = T.plan(*T.load_hours(pairs, now), pairs, {})
+    live, test = S["fitted"][:, -1], scores(F, T.WEIGHTS)["fitted"][:, -1]
+    k2, b2 = rule(T.RULE, F, scores(F, T.WEIGHTS), T_LO.toordinal() - (day.toordinal() - X.shape[1] // 24 + 1))(X.shape[1] // 24, set())
+    for s in [s for s in syms if s not in pairs]:
+        seen = np.flatnonzero(~np.isnan(X[syms.index(s), :, 3]))
+        print(f"no longer tradable: {s} last price {datetime.fromtimestamp(epoch + int(seen[-1]) * 3600, timezone.utc):%Y-%m-%d}, score in the test {test[syms.index(s)]:.4f}")
+    place = lambda v, names: [names[i] for i in np.argsort(-np.nan_to_num(v, nan=-9)) if np.isfinite(v[i])]
+    a, b = place(live, pairs), place(test, syms)
+    print(f"LIVE COINS after {day}: {len(a)} live, {len(b)} in the test | same place: {sum(x == y for x, y in zip(a, b))} | only live {sorted(set(a) - set(b))} | only test {sorted(set(b) - set(a))} | "
+          f"to buy live {buy}, test {[syms[i] for i in b2]}")
+    for n, s in enumerate(a, 1):
+        i, j = pairs.index(s), syms.index(s) if s in syms else None
+        print(f"{n:3d} {s:10s} live {live[i]:+.4f} test " + (f"{test[j]:+.4f} place {b.index(s) + 1 if s in b else 0:3d} | " + " ".join(f"{k} {G['P'][k][i, -1]:.2f}/{F['P'][k][j, -1]:.2f}" for k in T.WEIGHTS) if j is not None else "-"))
+
+
 if __name__ == "__main__":
-    refine() if sys.argv[1:] == ["refine"] else main()
+    {"refine": refine, "live": live_ranking}.get("".join(sys.argv[1:]), main)()

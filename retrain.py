@@ -4,12 +4,12 @@ What is learned: the KPI weights of the small-company ranking and of the coin ra
 high, SPY's 200-day average, ...) is a fixed rule fed with fresh prices every day; re-choosing those rules every month did worse (PROGRESS row 49).
   small   mean rank correlation of each KPI with the next 21 sessions' return, negatives dropped, the largest set to 3
   crypto  mean rank correlation with the next 7 days over all days, KPIs with |t| >= 1
-MEMORY: the last 3 years for both (research_window.py, PROGRESS row 51). Trained on 12 months that were 1-4 years old, the small-company ranking
-was 0.012-0.023 of rank correlation worse than on fresh ones (one to two standard errors); for coins age made no measurable difference, and
+MEMORY: the last 3 years for both (research_window.py, PROGRESS rows 51 and 56). Trained on 12 months that were 1-4 years old, the small-company
+ranking was 0.014-0.028 of rank correlation worse than on fresh ones (one to two standard errors); for coins age made no measurable difference, and
 windows of 6 and 12 months were clearly worse. 3 years is a CHOICE, not the study's own pick: its declared tie-break (most recent among equals)
-pointed to 12 months for small companies and 24 for coins. All of these are within one standard error of the best, 12 months had by far the
-deepest loss (-63%), and the user asked for a long window such as 3 years. Outcomes count once they are complete, so the walk-forward histories
-never see a month before trading it.
+pointed to 12 months for small companies and 24 for coins. For small companies 24 months ranked best on the corrected list (0.076 against 0.072 for
+36, 1.7 standard errors), 12 months had the deepest loss (-67%), and the user asked for a long window such as 3 years. Outcomes count once they are
+complete, so the walk-forward histories never see a month before trading it.
 
 The bots ALWAYS trade the trained weights (user decision, Dec 24 2026: one method from now on, so that the live record stays comparable).
 `compare` only reports how they did against the fixed weights of Dec 2026 on months neither was tuned on. Unusable weights keep the last ones.

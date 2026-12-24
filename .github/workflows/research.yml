@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, order_check, live_page, livecheck, intraday_memory]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, order_check, live_page, livecheck, intraday_memory]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -58,6 +58,8 @@ jobs:
         run: pip install numpy && python -u research_crypto.py
       - if: inputs.mode == 'crypto_refine'
         run: pip install numpy && python -u research_crypto.py refine
+      - if: inputs.mode == 'crypto_live'
+        run: pip install numpy && python -u research_crypto.py live
       - if: inputs.mode == 'smallday_probe'
         run: python -u research_smallday.py --probe
       - if: inputs.mode == 'smallday'
