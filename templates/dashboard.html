@@ -1139,7 +1139,7 @@ function allBots(){
     mk("options",[O],books.filter(b=>!b.retired).reduce((a,b)=>a+(b.alloc||0),0),books.filter(b=>b.position).map(b=>{const P=b.position;return {sym:optName(P.legs),method:"options",side:P.open<0?"short":"long",qty:P.qty,entry:Math.abs(P.open),price:Math.abs(P.value??P.open),upl:P.upl||0,t0:P.t0,exp:P.exp,contract:true};}),otr.map(t=>({...t,sym:optName((t.legs||[]).map(occLeg)),method:"options",entry:t.open!=null?Math.abs(t.open):null,exit:t.close!=null?Math.abs(t.close):null})),cnt(O&&O.stats,otr),sum("options_realized","options_open")),
     ...(X?[mk("crypto",[X],X.alloc,X.positions||[],X.trades||[],cnt(X.stats,X.trades||[]),X.today??null)]:[])];
 }
-const CRYPTO_VERDICT="In tests after fees: about +590% in 2021–2024, −12% in 2025 and +43% in 2026 (holding Bitcoin: +59%, −6%, −46%). Promising, not proven: its worst drop was 56%, and without its two best coins it lost money over 2025–2026.";
+const CRYPTO_VERDICT="In tests after fees: about +590% in 2021–2024, −12% in 2025 and +43% in 2026 (holding Bitcoin: +59%, −6%, −46%). Promising, not proven: seven rules that ranked above it failed, its worst drop was 56%, and without its two best coins it lost money over 2025–2026.";
 function cryptoHow(){
   const X=DATA.crypto_bot,r=X&&X.rule,g=X&&X.filter;if(!r||!r.n)return [];
   return [`Trades around the clock. Once a day, at midnight UTC, it looks for coins that closed above their highest price of the last ${r.n} days and buys up to ${r.N} of them, best KPI score first. It holds each for ${r.hold} days${r.renew?", longer if the coin keeps making new highs":""}, and sells early if the price falls below its ${r.n/2}-day low${r.stop?` or ${Math.round(r.stop*100)}% below the buying price`:""}. It never bets on falling prices.`,
@@ -1262,7 +1262,7 @@ const SMALL_TXT=T=>({simple:true,win:`${T.window.sessions} sessions · ${T.windo
     "<b>5-minute part of the bot</b> — tested separately on 206 days (Mar – Dec 2026): none of its 20 methods made money in both test periods. The three live ones made +3.4%, +0.1% and −0.6% while being chosen, then −0.8%, −0.3% and −0.2%."]});
 const CRYPTO_TXT=T=>({simple:true,win:`${T.window.sessions} days · ${T.window.start} → ${T.window.end} · daily decisions`,
   note:`$${compact.format(T.capital)} per rule · every rule runs on its own · 0.25% fee plus half of each coin's price gap on every buy and every sell.`,
-  after:"The live rule was chosen on the first period, as the best of 1,712 rules that also passed the later months; the one that ranked first (weekly rotation) did not. Without its two best coins (GRT, UNI) it lost 18% in the later months.",
+  after:"Of 1,712 rules, the live one ranked 8th in the first period. The seven above it lost money in the later months, so those months helped to choose it and its later result looks better than it should. Without its two best coins (GRT, UNI) it lost 18% there.",
   info:{live:"<b>Live rule</b> — buys up to 3 coins that closed above their 20-day high, best KPI score first; sells after 7 days or below the 10-day low. Buys only while Bitcoin is above its 100-day average.",
     nofilter:"<b>Without the Bitcoin filter</b> — the live rule, but it buys in weak markets too.",
     volume:"<b>Most traded first</b> — the live rule, but it picks among new highs by trading volume instead of the KPI score.",
