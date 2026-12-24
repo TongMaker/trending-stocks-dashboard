@@ -9,7 +9,8 @@ every 60 s in the session (every 5 min in the 90 min before the open); `picks.py
 once a day and `fetch_data.py` (→ Space) in the background. After a restart the page returns after ~2 min, unless the crypto
 bot has to download its 130 days of hourly prices first (a few minutes; cached group by group, only on a new runner).
 
-1. `python3 -I tests/run.py` → commit → push to `main` (or PR → CI → merge).
+1. `python3 -I tests/run.py` → commit → `git pull --ff-only origin main` (the evening journal and the monthly training commit there on their own) →
+   push to `main` (or PR → CI → merge). Changes to docs, studies, `journal.py`, `livecheck.py` or `retrain.py` need no restart.
 2. UI changes: `python3 -I tools/preview.py /tmp/p.html` (fake data incl. picks + fundamentals) and one
    Playwright screenshot per changed view. `node tools/check_page.js /tmp/p.html` opens all 13 views at 10 widths (script errors,
    broken values, page wider than the screen, cut-off texts). The same with the real data: dispatch `research.yml` with
@@ -44,9 +45,14 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
    One `update.yml` run is normally in progress at any time (the chain); a second one waits in the queue.
 6. Live page: https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard
 
+**Evening record:** `gh api "repos/TongMaker/trending-stocks-dashboard/actions/workflows/journal.yml/runs?per_page=2"` must show a success after 21:43 UTC and a commit
+"Trade journal <date>"; by hand: dispatch `journal.yml` after the close (a trading day is taken from the page between the close + 4 min and 18:30 ET, later
+runs still find that page). `data/live/compare.json` → panel "Live against the test" on the Strategies tab, next page update at night.
+
 Research and training runs share Alpaca's request limit with the live bots: one at a time, stock market closed. If the page's
 `updated` time stalls, look for HTTP 429 in the log.
 
 Timing notes: bumping `small_caps.VERSION` makes the next run rebuild the screen (~5 minutes, in the background): the two small-company
-bots have no list until it arrives, everything else keeps running (positions keep their stops at Alpaca); change `RESEARCH` text without a bump. Run `tools/preview.py` alone, not beside the
+bots have no list until it arrives, everything else keeps running (positions keep their stops at Alpaca); change `RESEARCH` text without a bump.
+The same happens when `data/trained.json` brings other weights: list and test results are rebuilt first, so the page stands still for ~10 minutes after that restart. Run `tools/preview.py` alone, not beside the
 tests, and check that it printed "wrote" before trusting a screenshot.

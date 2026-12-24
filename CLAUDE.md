@@ -15,7 +15,7 @@ History, results and decisions: `.claude/PROGRESS.md` (read its "Current state" 
 
 ## Flow (`.github/workflows/update.yml` → `live.py`, one loop once a minute, hands over to a new run every 330 min)
 crypto_trader every minute, always · stock bots every 60 s in the session, every 5 min in the 90 min before the open ·
-once a day in the background: the newest `data/` from main (monthly weights), `picks.py`, `backtest.py --if-stale`, `small_caps.py --if-stale` · `fetch_data.py` in the
+once a day in the background: the newest `data/` from main (monthly weights; at night also before every page update: the evening record), `picks.py`, `backtest.py --if-stale`, `small_caps.py --if-stale` · `fetch_data.py` in the
 background every 2 min (10 min while the market is closed): market data + every bot's JSON report → `render.py` →
 index.html + data.json on the Space. Reports are written with `common.write_json` (atomic), because the page is built
 while the bots run.
@@ -28,16 +28,19 @@ while the bots run.
 | picks.py | day/swing/position pick scores (prev close only), list backtest + hit rates | `UNIVERSE`, `PERIODS`, `rank`, `evaluate`, `annotate_ranks`, `allowed_by_day` |
 | fundamentals.py | Finnhub P/E, margins, growth, analysts (needs `FINNHUB_API_KEY`) | `get`, `KPIS` |
 | trader.py (2nd instance) | small-company paper bot: `BOT_TAG=sc`, `BOT_UNIVERSE=smallcaps` (screen top 10), `SMALL_INTRADAY_ALLOC` (0.05), `SMALL_STRATEGY` | run by `live.py` (`SMALL_BOT` env) → small_intraday.json |
-| trader.py / swing_trader.py | live paper ticks; trader runs several methods, long/short, bracket orders, no entry when bid and ask are > 0.3% apart (`MAX_GAP`), half days end earlier (`last_flatten`, `entry_end`); swing decides once a day for the open, a market order follows if that one is not filled | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
+| trader.py / swing_trader.py | live paper ticks; trader runs several methods, long/short, bracket orders, no entry when bid and ask are > 0.3% apart (`MAX_GAP`), half days end earlier (`last_flatten`, `entry_end`); swing decides once a day and sends a market order that waits for the open (no `opg`: the paper account let one expire), another follows if that one is rejected or expires | tags `mp3-<m>-`/`mp3x-<why>-<m>-` and `sw-`/`swx-`; `trader.DEFAULT` |
 | research.py | walk-forward variant selection (runs in Actions) | `VARIANTS`, `SWING_VARIANTS`, `main_blend` |
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
 | options_trader.py | options paper bot: several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |
 | small_swing.py | small-company paper bot: daily re-ranked top 10 held for days, trades from 10:35 ET (`ss-` tags) → small_swing.json | `TOP`, `KEEP`, `STOP`, `FROM`, `SMALL_ALLOC`, `SMALL_WEAK` |
 | crypto_trader.py | crypto paper bot, every minute 24/7 (`cr-`/`crx-` tags, no fixed stop while `RULE["stop"]` is 0), one decision per UTC day → crypto_bot.json (KPI ranking) | `RULE`, `WEIGHTS` (from data/trained.json), `FIXED_WEIGHTS` (fallback), `CRYPTO_ALLOC` |
 | crypto_signals.py / research_crypto.py | coin KPIs, scores, filters and rules shared by bot and study / the study (modes `crypto`, `crypto_refine`) | `KPIS`, `rule`, `build`, `BASE` |
-| retrain.py | **monthly training** (`.github/workflows/retrain.yml`, first days of the month): learns the KPI weights of the small-company and coin rankings again on all history, safety check against the fixed weights, commits `data/trained.json` + test histories. Dry run: `research.yml` mode `daily_crypto_retrain` | `Small`, `crypto_walk`, `check` |
+| retrain.py | **monthly training** (`retrain.yml`, first days of the month): learns the KPI weights of the small-company and coin rankings again from the last 3 years (`MEMORY`) and commits `data/trained.json` + test histories. The bots always trade the newest usable weights; the comparison with the fixed ones is information only. Dry run: `research.yml` mode `daily_crypto_retrain` | `Small`, `Coins`, `MEMORY`, `compare`, `live_lists` |
+| journal.py | **permanent record of the live bots** (`journal.yml`, evenings, commits `data/live/<month>/`): orders, fills with bid/ask and cost, cash, closed trades, holdings, day results, rankings used. Catches up missed days; never writes the account number | `load(name)`, `decisions()`, `private`, `quote` |
+| livecheck.py | **live against the test**: runs the backtest engines on the live days with the recorded rankings → `data/live/compare.json` → panel on the Strategies tab. Practice run: `research.yml` mode `livecheck` | `START`, `small_test`, `daily_test`, `crypto_test`, `live_line` |
+| research_window.py / research_memory.py | how much history to learn from: rankings (`daily_window`, `crypto_window`) / 5-minute trading (`intraday_memory`) | `MEMORY` |
 | export_backtests.py | helpers for the test histories of the Strategies tab (data/bt_small.json, data/bt_crypto.json, written by retrain.py) | `pack`, `packed`, `crypto_histories` |
-| research_daily.py | full-market daily bars since 2018 incl. delisted names (Actions cache): day/night legs, long small-company test, real quoted costs, time of day (`research.yml` modes `daily_*`, row 45) | `panel`, `book`, `quotes`, `timing` |
+| research_daily.py | full-market daily bars since 2018 incl. delisted names (Actions cache): day/night legs, long small-company test, real quoted costs, time of day (`research.yml` modes `daily_*`, row 45) | `panel`, `book` (also starts from given holdings, `pos0`), `quotes`, `timing`, `compare` (two downloads) |
 | research_smallswing.py | multi-day small-company test on corrected data (`research.yml` modes `smallswing`, `smallrefine` = filter/keep grid, `smallconc` = rerun without the best names) | `RULES`, `STOPS` |
 | research_smallday.py | intraday trading of newer companies: 8 daily lists × 20 methods, measured spreads, SIP volumes (`research.yml` modes `smallday`, `smallday_probe`; ~35 min) | `RULES`, `GRID`, `START`, `IS_END` |
 | research_stops.py | stop rules for the small-company and intraday bots (row 40) | `small_policies`, `INTRA`, `with_stop` |
@@ -61,7 +64,8 @@ while the bots run.
 - After every meaningful change update `.claude/PROGRESS.md` (`.claude/skills/progress-log`).
 - Change rules only through walk-forward (`.claude/skills/walk-forward-research`): choose on in-sample, report
   out-of-sample, record both in the comment above `IMPROVED` / `SWING_IMPROVED`, bump `backtest.VERSION`.
-- Run `python -I tests/run.py` before every push. Generated JSON/HTML is gitignored — never commit it (exception: `data/`, written by the monthly training).
+- Run `python -I tests/run.py` before every push. Generated JSON/HTML is gitignored — never commit it (exception: `data/`, written by the monthly training and the evening journal).
+- Those jobs commit to `main` on their own: `git pull --ff-only origin main` before every push.
 
 ## Token savers
 - Never read data.json / index.html / *.json outputs (denied in `.claude/settings.json`). For the live Space use
