@@ -33,8 +33,8 @@ while the bots run.
 | options.py | SPY option strategies: Black-Scholes on VIX + skew (calibrated to real quotes), `SPECS`, daily simulator | `SPECS`, `simulate`, `calibrate`, `SPLIT` (2018–23 / 2024–26) |
 | options_trader.py | options paper bot: several books (`OPT_STRATEGY` "key:weight,…"), trend/VIX gate, shared collateral check, mleg orders | tags `op-<key>-`/`opx-<why>-<key>-` ("+" → "."); `OPT_ALLOC` |
 | small_swing.py | small-company paper bot: daily re-ranked top 10 held for days (`ss-` tags) → small_swing.json | `TOP`, `KEEP`, `STOP`, `SMALL_ALLOC`, `SMALL_WEAK` |
-| crypto_trader.py | crypto paper bot, every minute 24/7 (`cr-` tags, resting stop-limit) → crypto_bot.json | `RULE`, `CRYPTO_ALLOC` |
-| crypto_signals.py / research_crypto.py | crypto signals and coin lists shared by bot and study / the study (mode `crypto`) | methods, fees |
+| crypto_trader.py | crypto paper bot, every minute 24/7 (`cr-`/`crx-` tags, resting stop-limit), one decision per UTC day → crypto_bot.json (KPI ranking) | `RULE`, `WEIGHTS`, `CRYPTO_ALLOC` |
+| crypto_signals.py / research_crypto.py | coin KPIs, scores, filters and rules shared by bot and study / the study (modes `crypto`, `crypto_refine`) | `KPIS`, `rule`, `build`, `BASE` |
 | export_backtests.py | test histories for the Strategies tab → data/bt_small.json, data/bt_crypto.json (committed) | `small`, `crypto`, `--save` |
 | research_smallswing.py | multi-day small-company test on corrected data (`research.yml` modes `smallswing`, `smallrefine` = filter/keep grid, `smallconc` = rerun without the best names) | `RULES`, `STOPS` |
 | research_smallday.py | intraday trading of newer companies: 8 daily lists × 20 methods, measured spreads, SIP volumes (`research.yml` modes `smallday`, `smallday_probe`; ~35 min) | `RULES`, `GRID`, `START`, `IS_END` |

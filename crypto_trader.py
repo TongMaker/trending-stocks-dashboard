@@ -3,7 +3,7 @@ live.py calls it every minute, day and night; the decision is made once a day fr
 the rule of research_crypto.py (same code: crypto_signals.py).
 
 Stateless: everything is read back from its own Alpaca paper orders, `cr-<COIN>-<yyyymmdd>-<try>` (entries) and
-`crx-<why>-<COIN>-<time>` (exits). A stop-limit order rests at Alpaca, so the stop works between ticks as well.
+`crx-<why>-<COIN>-<time>` (exits). If RULE has a stop, it rests at Alpaca as a stop-limit order and works between ticks too.
 Env: CRYPTO_ALLOC (share of the account, default 0.02; 0 = manage what is open, buy nothing), BOT_ENABLED.
 Alpaca takes the buy fee out of the coins received, so the amount held is a little below the amount bought.
 """
@@ -26,8 +26,9 @@ from common import LIVE, Actions, bot_enabled, f, trade_stats, ts, write_json
 
 TAG, XTAG = "cr-", "crx-"
 ALLOC = float(os.environ.get("CRYPTO_ALLOC") or 0.02)
-# Chosen on Apr 2021 - Dec 2024, checked on 2025-26 (research_crypto.py, runs 51554473082 and 51559395417; PROGRESS row 44)
-RULE = {"kind": "breakout", "n": 20, "score": "fitted", "N": 3, "gate": "BTC>100d", "hold": 7, "renew": False, "stop": 0.25}
+# Chosen on Apr 2021 - Dec 2024, checked on 2025-26 (research_crypto.py, runs 51554473082 and 51559395417; PROGRESS row 44).
+# No fixed stop: 15, 25 and 35% all did worse in both periods; the daily exit below the 10-day low limits losses instead.
+RULE = {"kind": "breakout", "n": 20, "score": "fitted", "N": 3, "gate": "BTC>100d", "hold": 7, "renew": False, "stop": 0.0}
 WEIGHTS = {"calm": 0.0765, "nolotto": 0.0574, "liquid": 0.051, "high": 0.0437, "mom7": -0.0433, "trend": -0.0229}
 LOW_IS_GOOD = {"mom7": "did not just jump last week", "trend": "not far above its 50-day average"}     # KPIs with a negative weight
 EPOCH = date(2021, 4, 1)                                # the study's first day: "every N days" counts from here

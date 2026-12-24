@@ -217,6 +217,19 @@ def test_breakout_buys_new_highs_and_leaves_after_seven_days_or_at_a_new_low():
         assert kinds == ["exit"] and not d.pos and r["trades"][0]["reason"] == "time"
 
 
+def test_the_live_rule_is_the_one_the_study_chose_and_rests_no_stop():
+    live = {k: v for k, v in X.RULE.items() if k != "renew"}
+    assert live == R.BASE and not X.RULE["renew"] and set(X.WEIGHTS) <= set(C.KPIS)
+    with desk(**{**X.RULE, "gate": "none"}) as d:
+        for s in PAIRS:
+            d.path(s, -0.004)
+        _to(d, 1, AAA=1.3)
+        assert tick(d)[1] == ["entry"]
+        _to(d, 2)
+        r, kinds = tick(d)
+        assert not kinds and r["positions"][0]["stop"] is None and not any(o["type"] == "stop_limit" for o in d.orders)
+
+
 def test_a_new_breakout_on_the_last_day_extends_the_holding():
     for renew in (True, False):
         with desk(**{**BREAK, "renew": renew}) as d:
