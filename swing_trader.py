@@ -138,6 +138,7 @@ def main():
             spy = series.get("SPY", [None])[-1]
             positions = {p["symbol"]: p for p in (A.trade("GET", "/v2/positions") or [])}
             account = A.trade("GET", "/v2/account")
+            room = f(account.get("regt_buying_power"), 1e12) * 0.97        # what may be held overnight (option collateral uses some)
             mine = {s for (_, s) in held}
             for k in todo:
                 Mk, plan = MS[k], []
@@ -164,10 +165,14 @@ def main():
                     if sig and sig[0] == "long":
                         cands.append((sig[1], s, bars[-1]))
                 for _, s, b in sorted(cands, reverse=True)[:max(0, slots)]:
-                    qty = int(equity * Mk.cfg["max_notional_pct"] // b["c"])
+                    want = int(equity * Mk.cfg["max_notional_pct"] // b["c"])
+                    qty = min(want, max(0, int(room // b["c"])))
+                    room -= qty * b["c"]
                     if qty > 0:
-                        plan.append(("buy", s, qty, "signal"))
+                        plan.append(("buy", s, qty, "signal" if qty == want else f"signal, cut from {want} by buying power"))
                         mine.add(s)
+                    elif want:
+                        act("skip", f"{k.upper()}: no buying power left for {want} {s}", sym=s, method=k)
                 for side, s, qty, why in plan:
                     if side == "buy" and not enabled:
                         act("skip", f"{k}: BUY {qty} {s} skipped: bot disabled")

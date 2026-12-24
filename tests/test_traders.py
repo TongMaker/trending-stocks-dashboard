@@ -197,6 +197,23 @@ def _check_tom(log, cal, b):
     assert "AAPL" in b.pos
 
 
+def test_daily_bot_buys_the_year_end_and_never_more_than_it_may_hold_overnight():
+    os.chdir(tempfile.mkdtemp())
+    cal = sessions(date(2025, 6, 2), date(2027, 3, 31))
+    falling = [{**r, "o": 900.0 - i, "h": 901.0 - i, "l": 899.0 - i, "c": 900.0 - i} for i, r in enumerate(daily_rows("SPY", cal))]
+    T = _load("swing_trader")                                               # SPY far below its 200-day average
+    full = 100_000 * T.ALLOC * T.MS["core"].cfg["max_notional_pct"]
+    for room, want in ((None, full), (40_000, 40_000 * .97), (100, 0)):
+        b = Broker(raw1d={"SPY": [r for r in falling if r["t"][:10] <= "2026-12-23"]}, cal=cal)
+        b.now, real = datetime(2026, 12, 24, 8, 5, tzinfo=S.ET).astimezone(timezone.utc), b.call
+        b.call = lambda m, u, *a, **k: {**real(m, u, *a, **k), "regt_buying_power": room} if u.endswith("/v2/account") and room else real(m, u, *a, **k)
+        with patched(b, clock=True):
+            out = _tick(T, b, "swing_bot.json")
+        got = sum(int(o["qty"]) for o in b.orders)
+        assert got == int(want // b.raw1d["SPY"][-1]["c"]) and all(o["time_in_force"] == "opg" for o in b.orders), (room, got, out["actions"])
+        assert out["schedule"] == {"buy_open": "2026-12-24", "sell_open": "2027-01-07"}
+
+
 def test_swing_trader_runs_two_methods_with_separate_books():
     import picks as PK
     os.chdir(tempfile.mkdtemp())

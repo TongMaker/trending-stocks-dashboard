@@ -486,7 +486,7 @@ def main():
             m["open"] = sum(1 for e in open_entries.values() if e["method"] == m["key"])
         out["status"] = ("disabled" if not enabled else "halted" if halted
                          else "active" if clock.get("is_open") else "market closed")
-        out["next_open"] = clock.get("next_open")
+        out["next_open"], out["next_close"] = clock.get("next_open"), clock.get("next_close")
         out["activity"] = [{"t": o.get("filled_at") or o.get("submitted_at"), "sym": o["symbol"], "side": o["side"],
                             "qty": f(o.get("filled_qty")) or f(o.get("qty")), "price": f(o.get("filled_avg_price")),
                             "status": o["status"], "tag": (o.get("client_order_id") or "").split("-")[0]}
