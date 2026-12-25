@@ -15,11 +15,14 @@ __CSS__
 </head>
 <body>
 <div class="app">
-  <nav class="rail" role="tablist" aria-label="Pages">
+  <nav class="rail" aria-label="Pages">
     <div class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h4l3-8 4 14 3-6h4"/></svg></div>
+    <div class="tabs" role="tablist" aria-label="Pages">
     <button role="tab" id="tab-market" aria-selected="true" aria-controls="view"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Market</button>
     <button role="tab" id="tab-trade" aria-selected="false" aria-controls="view"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Trading</button>
     <button role="tab" id="tab-strat" aria-selected="false" aria-controls="view"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><path d="M7.5 15h9"/></svg>Strategies</button>
+    </div>
+    <a id="guide" href="how-it-works.html?theme=dark" target="_blank" rel="noopener" title="How it works: every bot, formula and test explained, with examples to try"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3 4.5v14c4 0 7 .5 9 2 2-1.5 5-2 9-2v-14c-4 0-7 .5-9 2z"/><path d="M12 6.5v14"/></svg>Guide</a>
   </nav>
   <div class="page">
     <header class="bar">

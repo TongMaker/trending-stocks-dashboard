@@ -21,6 +21,7 @@ from render import render_html
 FEED = os.environ.get("ALPACA_FEED", "iex")  # "iex" is free; "sip" needs a paid plan
 MIN_PRICE = 5.0
 TOP = 10
+GUIDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guide", "how-it-works.html")
 
 
 def daily_bars(symbols):
@@ -181,7 +182,8 @@ def main():
     html = render_html(payload)
     HfApi().create_commit(repo_id=SPACE, repo_type="space", commit_message="Update market data " + payload["updated"],
         operations=[CommitOperationAdd("index.html", io.BytesIO(html.encode())),
-                    CommitOperationAdd("data.json", io.BytesIO(json.dumps(payload, separators=(",", ":")).encode()))])
+                    CommitOperationAdd("data.json", io.BytesIO(json.dumps(payload, separators=(",", ":")).encode())),
+                    CommitOperationAdd("how-it-works.html", GUIDE)])                    # opened by the Guide button; the Hub skips a file that has not changed
     print("uploaded", len(payload["market"]["trend"]["stocks"]), "stocks at", payload["updated"])
 
 

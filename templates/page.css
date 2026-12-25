@@ -26,8 +26,10 @@ a{color:var(--acc)}
 .app{display:grid;grid-template-columns:76px minmax(0,1fr);min-height:100vh}
 .rail{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;border-right:1px solid var(--line);z-index:30}
 .logo{width:36px;height:36px;border-radius:11px;background:var(--txt);color:var(--bg);display:grid;place-items:center;margin-bottom:14px}
-.rail button{position:relative;width:64px;border:0;background:none;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 0 8px;border-radius:12px;font-size:12px;font-weight:550;cursor:pointer;transition:background .15s,color .15s}
-.rail button:hover{color:var(--txt)}
+.tabs{display:contents}
+.rail button,.rail a{position:relative;width:64px;border:0;background:none;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 0 8px;border-radius:12px;font-size:12px;font-weight:550;cursor:pointer;transition:background .15s,color .15s}
+.rail button:hover,.rail a:hover{color:var(--txt)}
+.rail a{margin-top:9px;text-decoration:none}.rail a::before{content:"";position:absolute;top:-8px;left:16px;right:16px;height:1px;background:var(--line)}
 .rail button[aria-selected=true]{color:var(--txt);background:var(--panel2)}
 .rail button[aria-selected=true]::before{content:"";position:absolute;left:-6px;top:14px;bottom:14px;width:2px;border-radius:2px;background:var(--acc)}
 .page{min-width:0;display:flex;flex-direction:column}
@@ -275,7 +277,7 @@ dialog::backdrop{background:rgba(4,5,7,.55);backdrop-filter:blur(3px)}
   html{scroll-padding-top:150px}
   .app{display:block;padding-bottom:calc(60px + env(safe-area-inset-bottom))}
   .rail{position:fixed;inset:auto 0 0;height:auto;flex-direction:row;justify-content:space-around;gap:0;padding:5px 8px calc(5px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-  .rail button{width:32%;padding:6px 0 5px}.rail button[aria-selected=true]{background:none}.rail button[aria-selected=true]::before{display:none}.rail button[aria-selected=true] svg{color:var(--acc)}
+  .rail button,.rail a{width:24%;padding:6px 0 5px}.rail a{margin:0}.rail a::before{display:none}.rail button[aria-selected=true]{background:none}.rail button[aria-selected=true]::before{display:none}.rail button[aria-selected=true] svg{color:var(--acc)}
   .logo,.status{display:none}
   .bar .top{padding:9px 14px;gap:8px;flex-wrap:wrap}.bar h1{min-width:0;flex:1;font-size:21px}
   .find{order:1;flex:none;width:44px;min-width:0;height:44px;padding:0;justify-content:center}.find span,.find kbd{display:none}

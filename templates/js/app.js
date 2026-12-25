@@ -42,7 +42,7 @@ function init(){
 function found(){
   const S=(m,g)=>((DATA.market[m]||{}).stocks||[]).map(s=>({t:s.sym,s:s.name,g,r:`${money(s.price)}  ${pct(s.chg)}`,c:cls(s.chg),f:()=>{openStock(s.sym,m);scrollTo(0,0);}}));
   return [...["all",...BOTS].map(k=>({t:BNAME[k],s:k==="all"?"Account, positions and trades":"Bot: positions, trades and rules",g:"Trading",f:()=>go("trade",{b:k})})),...TESTED.map(k=>({t:BNAME[k]+" test",s:"Results of the strategy in the test",g:"Strategies",f:()=>go("strat",{r:k})})),
-    {t:"Light or dark",s:"Switch the theme",g:"Setting",f:()=>$("theme").click()},...S("trend","Trending stock"),...S("small","Small company"),
+    {t:"Guide",s:"How it works: every bot, formula and test explained",g:"Page",f:()=>$("guide").click()},{t:"Light or dark",s:"Switch the theme",g:"Setting",f:()=>$("theme").click()},...S("trend","Trending stock"),...S("small","Small company"),
     ...(rep("crypto").ranking||[]).map(r=>({t:r.sym.split("/")[0],s:`Rank ${r.rank}, ${r.note||""}`,g:"Coin",r:r.price!=null?`${money(r.price)}  ${r.day_pct!=null?pct(r.day_pct):""}`:"",c:r.day_pct!=null?cls(r.day_pct):"",f:()=>go("trade",{b:"crypto"})}))];
 }
 const pal={i:0,L:[]};
@@ -66,7 +66,7 @@ async function poll(){
         document.querySelectorAll("[data-px]").forEach(x=>{const a=was.get(x.dataset.px),b=is.get(x.dataset.px);if(a!=null&&b!=null&&a!==b)x.classList.add(b>a?"fu":"fd");});return;}}}catch(e){}
   shell();
 }
-const setTheme=t=>{document.documentElement.dataset.theme=t;INK={};document.querySelector("meta[name=theme-color]").content=css("--bg");};
+const setTheme=t=>{document.documentElement.dataset.theme=t;$("guide").href="how-it-works.html?theme="+t;INK={};document.querySelector("meta[name=theme-color]").content=css("--bg");};
 try{st.c=localStorage.getItem("mp-chart")==="candles"?"candles":"line";const t=localStorage.getItem("mp-theme");if(t)setTheme(t);}catch(e){}
 for(const v in VIEWS)$("tab-"+v).onclick=()=>go(v);
 $("acct").onclick=()=>go("trade",{b:"all"});$("find").onclick=palOpen;$("palq").oninput=()=>{pal.i=0;palDraw();};

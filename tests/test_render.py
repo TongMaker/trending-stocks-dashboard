@@ -1,6 +1,10 @@
 """The page is put together completely, and its parts fit each other."""
 import json
+import os
 import re
+import sys
+import types
+from unittest import mock
 
 import helpers  # noqa: F401  (puts the repo on sys.path)
 import render
@@ -38,3 +42,20 @@ def test_every_method_the_page_can_list_is_described():
     info = page[page.index("const METHOD_INFO={"):page.index("const SMALL_TXT")]
     missing = [k for k in [*trader.KEYS, *swing.SWING, "spy"] if not re.search(rf'\b{k}:"<b>', info)]
     assert not missing, missing
+
+
+def test_the_guide_button_opens_a_file_that_goes_online_with_the_page():
+    import fetch_data
+    sent = {}
+    hub = types.ModuleType("huggingface_hub")
+    hub.CommitOperationAdd = lambda path, data: (path, data)
+    hub.HfApi = lambda: types.SimpleNamespace(create_commit=lambda operations, **k: sent.update(operations))
+    page = {"updated": "2026-01-01T00:00:00+00:00", "market": {"trend": {"stocks": [{}] * 5}}}
+    with mock.patch.dict(sys.modules, huggingface_hub=hub), mock.patch.object(fetch_data, "collect", lambda: page):
+        fetch_data.main()
+    name = re.search(r'id="guide" href="([\w.-]+)', render.template()).group(1)
+    assert set(sent) == {"index.html", "data.json", name} and render.template().count(name) == 2      # the button, and the link that follows the theme
+    sys.path.insert(0, os.path.join(render.DIR.parent, "guide"))
+    import build
+    with open(sent[name], encoding="utf-8") as f:
+        assert f.read() == build.build(), "run guide/build.py: the page is older than its parts"
