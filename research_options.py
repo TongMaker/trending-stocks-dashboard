@@ -171,6 +171,7 @@ def main_strikes(keys=("bps_20d_7+trend", "csp_atm_30+trend")):
     """Real prices, one rule, several ways to choose the strike: the formula with fixed and with measured skew, and the market's own delta (live bot)."""
     from statistics import mean, quantiles
     import options_real as R
+    from backtest import _weekly                 # the weekly points of the dashboard
     days, spy, vix = load_data()
     span, pr = (REAL_START, days[-1]), R.RealPricer()
     pr.fetch = lambda names, start, end: pr._fetch(names, end - timedelta(days=50), end)          # the runs share the downloads but may open on different days
@@ -190,15 +191,7 @@ def main_strikes(keys=("bps_20d_7+trend", "csp_atm_30+trend")):
             print(f"STRIKES {key} | {name}: {m['total_return']*100:+.1f}% Sharpe {m['sharpe']:.2f} DD {m['max_drawdown']*100:.1f}% | {len(rows)} trades, won {mean(r[3] > 0 for r in rows):.0%}, gain per winner {mean(w):.2%} | "
                   f"market delta {mean(dl):.3f} (10-90%: {quantiles(dl, n=10)[0]:.3f}-{quantiles(dl, n=10)[-1]:.3f}), {mean(r[5] for r in rows):.2%} below the price, payment/width {mean(pay) if pay else 0:.3f} | "
                   f"no contract {pr.missing_opens}, formula marks {pr.fallback_marks}", flush=True)
-            wk, last = [], None
-            for d, e in res["curve"]:
-                k = date.fromisoformat(d).isocalendar()[:2]
-                if k != last:
-                    wk.append([d, round(e)])
-                    last = k
-                else:
-                    wk[-1] = [wk[-1][0], round(e)]
-            print("CURVE " + json.dumps({"key": key, "name": name, "weeks": wk, "trades": [[r[0], r[1], r[2], r[3], r[4] and round(r[4], 3)] for r in rows]}), flush=True)
+            print("CURVE " + json.dumps({"key": key, "name": name, **_weekly(res["curve"]), "trades": [[r[0], r[1], r[2], r[3], r[4] and round(r[4], 3)] for r in rows]}), flush=True)
 
 
 if __name__ == "__main__":
