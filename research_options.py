@@ -169,10 +169,11 @@ def main_v2():
 
 def main_strikes(keys=("bps_20d_7+trend", "csp_atm_30+trend")):
     """Real prices, one rule, several ways to choose the strike: the formula with fixed and with measured skew, and the market's own delta (live bot)."""
-    import numpy as np
+    from statistics import mean, quantiles
     import options_real as R
     days, spy, vix = load_data()
     span, pr = (REAL_START, days[-1]), R.RealPricer()
+    pr.fetch = lambda names, start, end: pr._fetch(names, end - timedelta(days=50), end)          # the runs share the downloads but may open on different days
     for key in keys:
         for name, am, sa, market in (("formula 0.95/0.35", .95, .35, False), ("formula 0.85/0.20", .85, .20, False), ("formula 0.78/0.10", .78, .10, False), ("market delta", .95, .35, True)):
             O.ATM_MULT, O.SKEW_A, pr.market, pr.missing_opens, pr.fallback_marks = am, sa, market, 0, 0
@@ -186,8 +187,8 @@ def main_strikes(keys=("bps_20d_7+trend", "csp_atm_30+trend")):
                 rows.append((x["t0"], k, round(-x["entry"], 3), round(x["pnl"] / (prev.get(x["t0"]) or res["capital"]), 5), R.implied_delta("put", pr.px(R.occ(exp, "put", k[0]), d), s, k[0], t), 1 - k[0] / s))
             dl, w = [r[4] for r in rows if r[4]], [r[3] for r in rows if r[3] > 0]
             pay = [r[2] / (r[1][0] - r[1][1]) for r in rows if len(r[1]) > 1]
-            print(f"STRIKES {key} | {name}: {m['total_return']*100:+.1f}% Sharpe {m['sharpe']:.2f} DD {m['max_drawdown']*100:.1f}% | {len(rows)} trades, won {np.mean([r[3] > 0 for r in rows]):.0%}, gain per winner {np.mean(w):.2%} | "
-                  f"market delta {np.mean(dl):.3f} (10-90%: {np.percentile(dl, 10):.3f}-{np.percentile(dl, 90):.3f}), {np.mean([r[5] for r in rows]):.2%} below the price, payment/width {np.mean(pay) if pay else 0:.3f} | "
+            print(f"STRIKES {key} | {name}: {m['total_return']*100:+.1f}% Sharpe {m['sharpe']:.2f} DD {m['max_drawdown']*100:.1f}% | {len(rows)} trades, won {mean(r[3] > 0 for r in rows):.0%}, gain per winner {mean(w):.2%} | "
+                  f"market delta {mean(dl):.3f} (10-90%: {quantiles(dl, n=10)[0]:.3f}-{quantiles(dl, n=10)[-1]:.3f}), {mean(r[5] for r in rows):.2%} below the price, payment/width {mean(pay) if pay else 0:.3f} | "
                   f"no contract {pr.missing_opens}, formula marks {pr.fallback_marks}", flush=True)
             wk, last = [], None
             for d, e in res["curve"]:
