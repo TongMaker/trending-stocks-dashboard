@@ -20,7 +20,10 @@ def slim(m):
 def load_data():
     raw = A.bars(["SPY"], "1Day", "2015-10-01T00:00:00Z", adjustment="split")["SPY"]
     spy = {datetime.fromisoformat(r["t"].replace("Z", "+00:00")).astimezone(S.ET).date(): float(r["c"]) for r in raw}
-    return O.load(date(2015, 10, 1), date.today(), spy)
+    days, spy, vix = O.load(date(2015, 10, 1), date.today(), spy)
+    coming = A.trade("GET", "/v2/calendar", start=(days[-1] + timedelta(days=1)).isoformat(), end=(days[-1] + timedelta(days=70)).isoformat())
+    O.AHEAD = [date.fromisoformat(r["date"]) for r in coming]
+    return days, spy, vix
 
 
 def run_all(days, spy, vix):

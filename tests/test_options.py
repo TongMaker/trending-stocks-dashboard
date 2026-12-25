@@ -367,3 +367,13 @@ def test_option_history_ends_yesterday_in_new_york():
         with mock.patch.object(R, "datetime", Clock), mock.patch.object(A, "_pages", lambda path, symbols, get, **p: ends.update({utc: p["end"]}) or {}):
             R.RealPricer().ensure(["SPY270108P00700000"], date(2027, 1, 8))
     assert list(ends.values()) == ["2026-12-23", "2026-12-23", "2026-12-23", "2026-12-23", "2026-12-24"], ends
+
+
+def test_expiry_moves_before_a_coming_holiday():
+    """No contract expires on Friday, January 1: a test that runs before that day must know it too."""
+    from unittest import mock
+    past, coming = sessions(date(2026, 11, 2), date(2026, 12, 23)), sessions(date(2026, 12, 24), date(2027, 2, 26))
+    with mock.patch.object(O, "AHEAD", coming):
+        assert O.expiry_for(date(2026, 12, 1), 30, past) == date(2026, 12, 31) == O.expiry_for(date(2026, 12, 23), 7, past)
+        assert O.expiry_for(date(2026, 12, 8), 30, past) == date(2027, 1, 8) and O.expiry_for(date(2026, 11, 9), 30, past) == date(2026, 12, 11)
+    assert O.expiry_for(date(2026, 12, 1), 30, past + coming) == date(2026, 12, 31)

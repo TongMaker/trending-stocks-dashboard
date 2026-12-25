@@ -169,15 +169,18 @@ def load(start: date, end: date, spy: dict | None = None):
 
 
 # ---------------------------------------------------------------- backtest
+AHEAD: list[date] = []                                   # the exchange's sessions after the last day with prices (research_options.load_data)
+
+
 def expiry_for(d: date, dte: int, days: list[date]) -> date:
-    """The Friday nearest d + dte calendar days (moved to the prior session if that Friday is a holiday)."""
+    """The Friday nearest d + dte calendar days (moved to the prior session if that Friday is a holiday, past or coming)."""
     target = d + timedelta(days=dte)
     fri = target + timedelta(days=(4 - target.weekday()) % 7)
     if (fri - target).days > 3:
         fri -= timedelta(days=7)
     if fri <= d:
         fri += timedelta(days=7)
-    known = [x for x in days if x <= fri]
+    known = [x for x in (*days, *AHEAD) if x <= fri]
     return known[-1] if known and known[-1] > d and (fri - known[-1]).days < 4 else fri
 
 
