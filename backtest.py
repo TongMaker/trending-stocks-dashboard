@@ -21,7 +21,7 @@ from common import published, write_run
 
 DAYS = int(os.environ.get("BACKTEST_DAYS") or min(730, max(365, (datetime.now(timezone.utc) - datetime(2025, 12, 24, tzinfo=timezone.utc)).days)))      # from the first tuned day on
 CAPITAL = 100_000.0
-VERSION = 15  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 16  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):

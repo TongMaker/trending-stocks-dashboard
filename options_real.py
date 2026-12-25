@@ -1,7 +1,8 @@
 """Real-price replay for options.simulate: Alpaca's historical daily SPY option bars (available from early 2024).
 
-Strikes are chosen exactly as in the model test (target delta from the model at that day's VIX), then snapped to the
-nearest listed strike that actually traded on the entry day. Positions are marked and closed at each contract's real
+Strikes are chosen as the live bot chooses them: the contract whose own price implies the delta closest to the target
+(market=False: by the formula at that day's VIX, whose skew is measured new every day). If a contract did not trade on the
+entry day, the nearest one that did is used. Positions are marked and closed at each contract's real
 daily close (carried forward on days it did not trade); expiry settles at intrinsic value. Fill cost per leg: half a
 spread of max($0.01, 0.8% of the price) — the median real SPY half-spread measured by research_options.py — plus
 $0.02 regulatory fees per contract.
@@ -35,7 +36,7 @@ def implied_delta(kind, px, s, k, t):
 class RealPricer:
     name = "real"
 
-    def __init__(self, fetch=None, market=False):
+    def __init__(self, fetch=None, market=True):
         self.market = market                       # True: strikes by the market's own delta, as the live bot takes them; False: by the formula's
         self.bars: dict[str, dict] = {}            # symbol -> {date: close}
         self.fetch = fetch or self._fetch
@@ -62,8 +63,8 @@ class RealPricer:
 
     def ensure(self, symbols, start, end):
         need = [s for s in symbols if s not in self.bars]
-        for i in range(0, len(need), 50):
-            chunk = need[i:i + 50]
+        for i in range(0, len(need), 100):                                                       # Alpaca: at most 100 contracts a request
+            chunk = need[i:i + 100]
             try:
                 got = self.fetch(chunk, start, end)
             except A.AlpacaError as e:
@@ -91,7 +92,7 @@ class RealPricer:
             elif delta == 0.5:
                 k = round(s)
             else:
-                ks = [round(s) + out * i for i in range(max(2, int(4 * move * s)))]
+                ks = [round(s) + out * i for i in range(int(0.2 * move * s), int(3 * move * s) + 2)]          # deltas of about 0.45 to 0.05
                 self.ensure([occ(exp, kind, k) for k in ks], d, exp)
                 got = {k: implied_delta(kind, (self.bars.get(occ(exp, kind, k)) or {}).get(d), s, k, t) for k in ks}
                 got = {k: x for k, x in got.items() if x is not None}

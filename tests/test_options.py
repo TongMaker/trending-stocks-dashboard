@@ -305,7 +305,7 @@ def test_collateral_counts_the_wider_side_of_a_four_leg_book():
 
 
 def test_real_test_takes_the_strike_with_the_markets_own_delta():
-    """The replay with market=True must choose like the live bot: by the delta the contract's own price implies, not by the formula's skew."""
+    """The real-price test must choose like the live bot: by the delta the contract's own price implies, not by the formula's skew."""
     import options_real as R
     d, exp, s, t = date(2025, 3, 7), date(2025, 3, 14), 570.0, 7 / 365
     vol = lambda k: 0.17 + 0.9 * max(0.0, 1 - k / s)                                                           # a market that is dearer and flatter than the formula
@@ -314,9 +314,9 @@ def test_real_test_takes_the_strike_with_the_markets_own_delta():
     def fetch(symbols, start, end):
         asked.append(len(symbols))
         return {x: [{"t": d.isoformat() + "T05:00:00Z", "c": O.bs("put", s, int(x[-8:]) / 1000, t, vol(int(x[-8:]) / 1000))[0]}] for x in symbols}
-    pr = R.RealPricer(fetch, market=True)
+    pr = R.RealPricer(fetch)
     legs = pr.open(O.SPECS["bps_20d_7"], d, s, t, 0.16, exp)
     best = min(range(500, 571), key=lambda k: abs(abs(O.bs("put", s, k, t, vol(k))[1]) - 0.20))
     assert [l["k"] for l in legs] == [best, round(best - 0.02 * s)], (legs, best)
-    assert max(asked) <= 50
+    assert max(asked) <= 100
     assert R.implied_delta("put", 0.0, s, 560, t) is None and abs(R.implied_delta("put", O.bs("put", s, 560, t, 0.2)[0], s, 560, t) - abs(O.bs("put", s, 560, t, 0.2)[1])) < 1e-6
