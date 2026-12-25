@@ -9,13 +9,15 @@ $0.02 regulatory fees per contract.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import alpaca_api as A
 import options as O
+from common import ET
 
 HALF_SPREAD = 0.008
 OFFSETS = (0, 1, -1, 2, -2, 3, -3, 5, -5)
+LIFE = timedelta(days=60)                          # no strategy opens a contract earlier than this before its expiry (45 days, moved to a Friday)
 
 
 def occ(exp: date, kind: str, k: float, root="SPY"):
@@ -36,40 +38,27 @@ def implied_delta(kind, px, s, k, t):
 class RealPricer:
     name = "real"
 
-    def __init__(self, fetch=None, market=True):
+    def __init__(self, fetch=None, market=True, bars=None):
         self.market = market                       # True: strikes by the market's own delta, as the live bot takes them; False: by the formula's
-        self.bars: dict[str, dict] = {}            # symbol -> {date: close}
+        self.bars = {} if bars is None else bars   # symbol -> {date: close}; the strategies of one test share it
         self.fetch = fetch or self._fetch
         self.missing_opens = 0
         self.fallback_marks = 0
 
     def _fetch(self, symbols, start: date, end: date):
-        """Historical bars only: requests reaching into the last day count as real-time data (needs an OPRA
-        agreement), so `end` is capped at yesterday."""
-        end = min(end, date.today() - timedelta(days=2))
+        """Historical bars only: a request that reaches into today counts as real-time data (needs an OPRA agreement), so it ends
+        yesterday. New York's yesterday: in the evening UTC is a day ahead, and every contract still running would be refused."""
+        end = min(end, (datetime.now(ET) - timedelta(hours=49)).date())                          # the day after this one is over for at least an hour
         if end < start:
             return {}
-        out, token = {}, None
-        for _ in range(20):
-            j = A.call("GET", A.DATA + "/v1beta1/options/bars" + A._q({
-                "symbols": ",".join(symbols), "timeframe": "1Day", "start": start.isoformat(),
-                "end": (end + timedelta(days=1)).isoformat(), "limit": 10000, "page_token": token}))
-            for s, rows in (j.get("bars") or {}).items():
-                out.setdefault(s, []).extend(rows)
-            token = j.get("next_page_token")
-            if not token:
-                break
-        return out
+        return A._pages("/v1beta1/options/bars", symbols, A.patient, timeframe="1Day", start=start.isoformat(), end=(end + timedelta(days=1)).isoformat())
 
-    def ensure(self, symbols, start, end):
+    def ensure(self, symbols, exp):
+        """Loads what is missing: every contract with all days it can be needed on, whichever strategy asks first."""
         need = [s for s in symbols if s not in self.bars]
         for i in range(0, len(need), 100):                                                       # Alpaca: at most 100 contracts a request
             chunk = need[i:i + 100]
-            try:
-                got = self.fetch(chunk, start, end)
-            except A.AlpacaError as e:
-                print(f"option bars {chunk[0]}…: {e}")
-                got = {}
+            got = self.fetch(chunk, exp - LIFE, exp)
             for s in chunk:
                 self.bars[s] = {date.fromisoformat(r["t"][:10]): float(r["c"]) for r in got.get(s, [])}
 
@@ -93,7 +82,7 @@ class RealPricer:
                 k = round(s)
             else:
                 ks = [round(s) + out * i for i in range(int(0.2 * move * s), int(3 * move * s) + 2)]          # deltas of about 0.45 to 0.05
-                self.ensure([occ(exp, kind, k) for k in ks], d, exp)
+                self.ensure([occ(exp, kind, k) for k in ks], exp)
                 got = {k: implied_delta(kind, (self.bars.get(occ(exp, kind, k)) or {}).get(d), s, k, t) for k in ks}
                 got = {k: x for k, x in got.items() if x is not None}
                 k = min(got, key=lambda k: abs(got[k] - delta)) if got else O.strike_for_delta(kind, s, t, atm, delta)
@@ -106,7 +95,7 @@ class RealPricer:
     def open(self, spec, d, s, t, atm, exp):
         legs = self.market_legs(spec, d, s, t, atm, exp) if self.market else O.open_legs(spec, s, t, atm)
         cands = {(i, off): occ(exp, l["kind"], l["k"] + off) for i, l in enumerate(legs) for off in OFFSETS}
-        self.ensure(list(cands.values()), d, exp)
+        self.ensure(list(cands.values()), exp)
         out = []
         for i, l in enumerate(legs):
             pick = next((off for off in OFFSETS if d in (self.bars.get(cands[(i, off)]) or {})), None)

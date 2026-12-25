@@ -21,7 +21,7 @@ from common import published, write_run
 
 DAYS = int(os.environ.get("BACKTEST_DAYS") or min(730, max(365, (datetime.now(timezone.utc) - datetime(2025, 12, 24, tzinfo=timezone.utc)).days)))      # from the first tuned day on
 CAPITAL = 100_000.0
-VERSION = 16  # bump when the backtest output format or rules change, to force a recompute
+VERSION = 17  # bump when the backtest output format or rules change, to force a recompute
 
 
 def monthly(curve, capital):
@@ -227,10 +227,10 @@ def run_options(live_keys=("bps_20d_7+trend",), real_top=8):
         r["robust_rank"], r["robust_is"] = rank.get(r["method"], (None, None))
     span = (RO.REAL_START, days[-1])
     real_keys = [k for k, (n, _) in sorted(rank.items(), key=lambda kv: kv[1][0])[:real_top]] + list(live_keys) + ["csp_atm_30+trend"]
-    real, curves = {}, {}
+    real, curves, bars = {}, {}, {}
     for key in dict.fromkeys(real_keys):
         try:
-            pr = OR.RealPricer()
+            pr = OR.RealPricer(bars=bars)
             res = O.simulate(O.SPECS[key], days, spy, vix, span, pricer=pr)
             m = S.metrics(res)
             real[key] = {**slim(m), "skipped_opens": pr.missing_opens}

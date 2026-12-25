@@ -145,7 +145,7 @@ def main_v2():
     am, sa, err = O.calibrate(otm, c["s"], c["vix"])
     print(f"CALIBRATED on {len(otm)} OTM quotes: ATM = {am:.2f} x VIX, skew {sa:.2f}, error {err:.3f}", flush=True)
     rows_c, _, _ = run_all(days, spy, vix)
-    ranked = robust_rank(rows_u, rows_c)
+    ranked, bars = robust_rank(rows_u, rows_c), {}
     span = (REAL_START, days[-1])
     sm = S.metrics(O.spy_hold(days, spy, span))
     print(f"SPY buy&hold {span[0]} → {span[1]}: {sm['total_return']*100:+.1f}% Sharpe {sm['sharpe']:.2f} DD {sm['max_drawdown']*100:.1f}%")
@@ -154,7 +154,7 @@ def main_v2():
                 f"cal {r['is_cal']['sharpe']:.2f}) | model 2024–26 {r['oos_model']['total_return']*100:+6.1f}% "
                 f"S {r['oos_model']['sharpe'] or 0:5.2f}")
         if i < TOP_REAL:
-            pr = R.RealPricer()
+            pr = R.RealPricer(bars=bars)
             res = O.simulate(O.SPECS[r["method"]], days, spy, vix, span, pricer=pr)
             m = S.metrics(res)
             r["real"] = slim(m)
@@ -174,7 +174,6 @@ def main_strikes(keys=("bps_20d_7+trend", "csp_atm_30+trend")):
     from backtest import _weekly                 # the weekly points of the dashboard
     days, spy, vix = load_data()
     span, pr = (REAL_START, days[-1]), R.RealPricer()
-    pr.fetch = lambda names, start, end: pr._fetch(names, end - timedelta(days=50), end)          # the runs share the downloads but may open on different days
     for key in keys:
         for name, am, sa, market in (("formula 0.95/0.35", .95, .35, False), ("formula 0.85/0.20", .85, .20, False), ("formula 0.78/0.10", .78, .10, False), ("market delta", .95, .35, True)):
             O.ATM_MULT, O.SKEW_A, pr.market, pr.missing_opens, pr.fallback_marks = am, sa, market, 0, 0

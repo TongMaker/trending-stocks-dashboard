@@ -320,3 +320,50 @@ def test_real_test_takes_the_strike_with_the_markets_own_delta():
     assert [l["k"] for l in legs] == [best, round(best - 0.02 * s)], (legs, best)
     assert max(asked) <= 100
     assert R.implied_delta("put", 0.0, s, 560, t) is None and abs(R.implied_delta("put", O.bs("put", s, 560, t, 0.2)[0], s, 560, t) - abs(O.bs("put", s, 560, t, 0.2)[1])) < 1e-6
+
+
+def _formula_market(days, spy, vol=0.15):
+    """fetch() for RealPricer: every contract trades every day at the formula's price; keeps what was asked."""
+    asked = []
+
+    def fetch(symbols, start, end):
+        asked.append((list(symbols), start, end))
+        out = {}
+        for x in symbols:
+            exp, kind = datetime.strptime(x[3:9], "%y%m%d").date(), "call" if x[9] == "C" else "put"
+            out[x] = [{"t": f"{d}T05:00:00Z", "c": round(O.price(kind, spy[d], int(x[-8:]) / 1000, max(0, (exp - d).days) / 365, vol), 2)} for d in days if start <= d <= min(end, exp)]
+        return out
+    return fetch, asked
+
+
+def test_strategies_of_one_real_test_share_their_downloads():
+    """Same results as with a download each, and no contract is asked for twice."""
+    import options_real as R
+    days = sessions(date(2024, 3, 1), date(2024, 8, 30))
+    spy, vix = {d: 500.0 + i * 0.3 for i, d in enumerate(days)}, {d: 15.0 for d in days}
+    keys, results, asked = ("cc_30d_45m", "cc_30d_45m+vix", "bps_30d_45m"), {}, {}
+    for shared in (False, True):
+        store = {}
+        fetch, asked[shared] = _formula_market(days, spy)
+        results[shared] = [O.simulate(O.SPECS[k], days, spy, vix, (days[0], days[-1]), pricer=R.RealPricer(fetch, bars=store if shared else None)) for k in keys]
+    assert all(r["trades"] for r in results[True])
+    assert [(r["curve"], r["trades"]) for r in results[True]] == [(r["curve"], r["trades"]) for r in results[False]]
+    once = [x for names, _, _ in asked[True] for x in names]
+    assert len(once) == len(set(once)) < sum(len(names) for names, _, _ in asked[False])
+    assert max((O.expiry_for(d, s.dte, days) - d) for d in days for s in O.SPECS.values()) <= R.LIFE              # every contract is loaded from before its first possible use
+
+
+def test_option_history_ends_yesterday_in_new_york():
+    """8 PM in New York is the next day in UTC: asking for that day is refused as real-time data."""
+    import alpaca_api as A
+    import options_real as R
+    from unittest import mock
+    ends = {}
+    for utc in ("2026-12-24T16:00", "2026-12-25T00:41", "2026-12-25T04:59", "2026-12-25T05:30", "2026-12-25T06:30"):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None, at=utc):
+                return datetime.fromisoformat(at + ":00+00:00").astimezone(tz)
+        with mock.patch.object(R, "datetime", Clock), mock.patch.object(A, "_pages", lambda path, symbols, get, **p: ends.update({utc: p["end"]}) or {}):
+            R.RealPricer().ensure(["SPY270108P00700000"], date(2027, 1, 8))
+    assert list(ends.values()) == ["2026-12-23", "2026-12-23", "2026-12-23", "2026-12-23", "2026-12-24"], ends
