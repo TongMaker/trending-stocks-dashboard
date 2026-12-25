@@ -123,8 +123,7 @@ def edgar_releases(symbols):
         rel = []
         for form, acc, items in zip(f["form"], f["acceptanceDateTime"], f.get("items") or [""] * len(f["form"])):
             if form in ("8-K", "8-K/A") and "2.02" in (items or ""):
-                # EDGAR's acceptanceDateTime is Eastern time despite the trailing Z
-                rel.append(datetime.fromisoformat(acc.replace("Z", "")[:19]).replace(tzinfo=S.ET))
+                rel.append(datetime.fromisoformat(acc.replace("Z", "+00:00")).astimezone(S.ET))         # UTC: read as New York time, no report came before 9:30
         out[s] = sorted(set(rel))
     return out
 

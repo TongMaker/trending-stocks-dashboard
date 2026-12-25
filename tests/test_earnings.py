@@ -89,3 +89,13 @@ def test_edgar_release_time_sets_the_session():
     assert E.edgar_session([fri], bars, lo, hi)[1]["d"] == date(2026, 2, 2)
     assert E.edgar_session([datetime(2026, 1, 29, 11, 0, tzinfo=S.ET)], bars, lo, hi) is None
     assert E.edgar_session([datetime(2025, 12, 1, 7, 0, tzinfo=S.ET)], bars, lo, hi) is None
+
+
+def test_edgar_times_are_utc():
+    """7:00 in New York is 12:00Z in winter and 11:00Z in summer; other filings are left out."""
+    from unittest import mock
+    f = {"form": ["8-K", "8-K", "8-K", "10-Q"], "items": ["2.02,9.01", "2.02", "5.02", "2.02"],
+         "acceptanceDateTime": ["2026-01-29T12:00:05.000Z", "2026-07-30T11:00:05.000Z", "2026-03-02T12:00:00.000Z", "2026-03-03T12:00:00.000Z"]}
+    with mock.patch.object(E, "_sec", lambda url: {"0": {"ticker": "AAA", "cik_str": 1}} if "tickers" in url else {"filings": {"recent": f}}):
+        got = E.edgar_releases(["AAA"])["AAA"]
+    assert [(t.date(), t.hour) for t in got] == [(date(2026, 1, 29), 7), (date(2026, 7, 30), 7)]
