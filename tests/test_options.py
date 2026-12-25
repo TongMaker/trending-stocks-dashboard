@@ -19,6 +19,20 @@ def test_black_scholes_parity_and_delta_strikes():
     assert 440 < k16 < 490 and O.iv_at(k16, 500.0, 45 / 365, 0.16) > 0.16                # skew: OTM puts dearer
 
 
+def test_delta_strikes_stay_near_the_price_in_calm_markets():
+    """Low VIX and few days: the search once jumped to a strike 40% away, where the skew formula gives the same delta again."""
+    for s in (200.0, 740.23):
+        for days in (1, 4, 7, 30):
+            for vix in (8, 9.5, 12, 16, 40):
+                atm, t = O.ATM_MULT * vix / 100, days / 365
+                for kind, out in (("put", -1), ("call", 1)):
+                    for target in (0.1, 0.16, 0.2, 0.3, 0.5):
+                        k = O.strike_for_delta(kind, s, t, atm, target)
+                        delta = lambda x: abs(O.bs(kind, s, x, t, O.iv_at(x, s, t, atm))[1])
+                        assert abs(k / s - 1) < 5 * atm * t ** 0.5 + 2 / s, (kind, s, days, vix, target, k)
+                        assert all(delta(x) > target for x in range(round(s) - out, int(k) - out, out) if delta(round(s)) > target), (kind, s, days, vix, target, k)
+
+
 def test_simulation_reconciles_cash_and_trades():
     days = [d for d in sessions(date(2024, 1, 2), date(2024, 12, 31))]
     spy = {d: 470 * (1 + 0.0004 * i + 0.01 * ((i % 13) - 6) / 6) for i, d in enumerate(days)}
@@ -288,3 +302,21 @@ def test_collateral_counts_the_wider_side_of_a_four_leg_book():
     assert T.committed([_fill(legs, "op-ic_16d_30-1", 2, -3.0, "2026-12-28T15:00:00Z")], pos, date(2026, 12, 30)) == {"ic_16d_30": 4000.0}
     put = {"client_order_id": "op-csp_atm_30-1", "filled_qty": "1", "filled_avg_price": "9", "filled_at": "2026-12-28T15:00:00Z", "symbol": "SPY270108P00700000", "side": "sell", "status": "filled"}
     assert T.committed([put], [{"symbol": put["symbol"], "qty": "-1"}], date(2026, 12, 30)) == {"csp_atm_30": 70000.0}
+
+
+def test_real_test_takes_the_strike_with_the_markets_own_delta():
+    """The replay with market=True must choose like the live bot: by the delta the contract's own price implies, not by the formula's skew."""
+    import options_real as R
+    d, exp, s, t = date(2025, 3, 7), date(2025, 3, 14), 570.0, 7 / 365
+    vol = lambda k: 0.17 + 0.9 * max(0.0, 1 - k / s)                                                           # a market that is dearer and flatter than the formula
+    asked = []
+
+    def fetch(symbols, start, end):
+        asked.append(len(symbols))
+        return {x: [{"t": d.isoformat() + "T05:00:00Z", "c": O.bs("put", s, int(x[-8:]) / 1000, t, vol(int(x[-8:]) / 1000))[0]}] for x in symbols}
+    pr = R.RealPricer(fetch, market=True)
+    legs = pr.open(O.SPECS["bps_20d_7"], d, s, t, 0.16, exp)
+    best = min(range(500, 571), key=lambda k: abs(abs(O.bs("put", s, k, t, vol(k))[1]) - 0.20))
+    assert [l["k"] for l in legs] == [best, round(best - 0.02 * s)], (legs, best)
+    assert max(asked) <= 50
+    assert R.implied_delta("put", 0.0, s, 560, t) is None and abs(R.implied_delta("put", O.bs("put", s, 560, t, 0.2)[0], s, 560, t) - abs(O.bs("put", s, 560, t, 0.2)[1])) < 1e-6

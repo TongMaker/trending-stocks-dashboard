@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -39,6 +39,8 @@ jobs:
       - if: inputs.mode == 'earnings'
         run: python -u research.py --earnings
         env: { EARN_IDENT: edgar }
+      - if: inputs.mode == 'options_strikes'
+        run: python -u research_options.py --strikes
       - if: inputs.mode == 'options'
         run: python -u research_options.py --v2
       - if: inputs.mode == 'smallswing'

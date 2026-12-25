@@ -60,9 +60,12 @@ def price(kind, s, k, t, atm):
 
 
 def strike_for_delta(kind, s, t, atm, target):
-    """$1-grid strike whose |delta| is closest to `target` (0.5 = at the money)."""
+    """$1-grid strike whose |delta| is closest to `target` (0.5 = at the money). Looks at most 1 / sqrt(SKEW_B) = 4.5 typical moves
+    out of the money: beyond that the skew formula makes |delta| rise again, and a search would end at a nonsense strike."""
     dl = lambda k: abs(bs(kind, s, k, t, iv_at(k, s, t, atm))[1])
+    far = s * math.exp((R - Q) * t + (-1 if kind == "put" else 1) * atm * math.sqrt(t / SKEW_B))
     lo, hi = int(s * 0.6), int(s * 1.4)            # |delta| rises with the strike for puts, falls for calls
+    lo, hi = (max(lo, math.ceil(far)), hi) if kind == "put" else (lo, min(hi, math.floor(far)))
     while hi - lo > 1:
         mid_ = (lo + hi) // 2
         if (dl(mid_) < target) == (kind == "put"):

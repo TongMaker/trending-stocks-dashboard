@@ -167,6 +167,39 @@ def main_v2():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+def main_strikes(keys=("bps_20d_7+trend", "csp_atm_30+trend")):
+    """Real prices, one rule, several ways to choose the strike: the formula with fixed and with measured skew, and the market's own delta (live bot)."""
+    import numpy as np
+    import options_real as R
+    days, spy, vix = load_data()
+    span, pr = (REAL_START, days[-1]), R.RealPricer()
+    for key in keys:
+        for name, am, sa, market in (("formula 0.95/0.35", .95, .35, False), ("formula 0.85/0.20", .85, .20, False), ("formula 0.78/0.10", .78, .10, False), ("market delta", .95, .35, True)):
+            O.ATM_MULT, O.SKEW_A, pr.market, pr.missing_opens, pr.fallback_marks = am, sa, market, 0, 0
+            res = O.simulate(O.SPECS[key], days, spy, vix, span, pricer=pr)
+            m, eq = S.metrics(res), dict(res["curve"])
+            ks = [d for d, _ in res["curve"]]
+            prev, rows = {b: eq[a] for a, b in zip(ks, ks[1:])}, []
+            for x in res["trades"]:
+                d, exp = date.fromisoformat(x["t0"]), O.expiry_for(date.fromisoformat(x["t0"]), O.SPECS[key].dte, days)
+                s, t, k = spy[d], (exp - d).days / 365, x["strikes"]
+                rows.append((x["t0"], k, round(-x["entry"], 3), round(x["pnl"] / (prev.get(x["t0"]) or res["capital"]), 5), R.implied_delta("put", pr.px(R.occ(exp, "put", k[0]), d), s, k[0], t), 1 - k[0] / s))
+            dl, w = [r[4] for r in rows if r[4]], [r[3] for r in rows if r[3] > 0]
+            pay = [r[2] / (r[1][0] - r[1][1]) for r in rows if len(r[1]) > 1]
+            print(f"STRIKES {key} | {name}: {m['total_return']*100:+.1f}% Sharpe {m['sharpe']:.2f} DD {m['max_drawdown']*100:.1f}% | {len(rows)} trades, won {np.mean([r[3] > 0 for r in rows]):.0%}, gain per winner {np.mean(w):.2%} | "
+                  f"market delta {np.mean(dl):.3f} (10-90%: {np.percentile(dl, 10):.3f}-{np.percentile(dl, 90):.3f}), {np.mean([r[5] for r in rows]):.2%} below the price, payment/width {np.mean(pay) if pay else 0:.3f} | "
+                  f"no contract {pr.missing_opens}, formula marks {pr.fallback_marks}", flush=True)
+            wk, last = [], None
+            for d, e in res["curve"]:
+                k = date.fromisoformat(d).isocalendar()[:2]
+                if k != last:
+                    wk.append([d, round(e)])
+                    last = k
+                else:
+                    wk[-1] = [wk[-1][0], round(e)]
+            print("CURVE " + json.dumps({"key": key, "name": name, "weeks": wk, "trades": [[r[0], r[1], r[2], r[3], r[4] and round(r[4], 3)] for r in rows]}), flush=True)
+
+
 if __name__ == "__main__":
     import sys
-    main_v2() if "--v2" in sys.argv else main()
+    main_strikes() if "--strikes" in sys.argv else main_v2() if "--v2" in sys.argv else main()

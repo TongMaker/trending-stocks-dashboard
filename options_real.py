@@ -21,10 +21,22 @@ def occ(exp: date, kind: str, k: float, root="SPY"):
     return f"{root}{exp:%y%m%d}{'C' if kind == 'call' else 'P'}{int(round(k * 1000)):08d}"
 
 
+def implied_delta(kind, px, s, k, t):
+    """|delta| of a contract at the volatility its own price implies; None if the price is below its exercise value."""
+    lo, hi = 0.01, 4.0
+    if not px or px <= O.bs(kind, s, k, t, lo)[0]:
+        return None
+    for _ in range(40):
+        m = (lo + hi) / 2
+        lo, hi = (m, hi) if O.bs(kind, s, k, t, m)[0] < px else (lo, m)
+    return abs(O.bs(kind, s, k, t, lo)[1])
+
+
 class RealPricer:
     name = "real"
 
-    def __init__(self, fetch=None):
+    def __init__(self, fetch=None, market=False):
+        self.market = market                       # True: strikes by the market's own delta, as the live bot takes them; False: by the formula's
         self.bars: dict[str, dict] = {}            # symbol -> {date: close}
         self.fetch = fetch or self._fetch
         self.missing_opens = 0
@@ -69,9 +81,29 @@ class RealPricer:
                 best = (x, c)
         return best[1] if best else None
 
+    def market_legs(self, spec, d, s, t, atm, exp):
+        """The live bot's choice (options_trader.choose_legs): the contract whose own delta is closest to the target, wings by % of the price."""
+        legs, shorts, move = [], {}, atm * t ** 0.5
+        for kind, side, delta, wing in spec.legs:
+            out = -1 if kind == "put" else 1
+            if delta is None:
+                k = round(shorts[kind] + out * wing * s)
+            elif delta == 0.5:
+                k = round(s)
+            else:
+                ks = [round(s) + out * i for i in range(max(2, int(4 * move * s)))]
+                self.ensure([occ(exp, kind, k) for k in ks], d, exp)
+                got = {k: implied_delta(kind, (self.bars.get(occ(exp, kind, k)) or {}).get(d), s, k, t) for k in ks}
+                got = {k: x for k, x in got.items() if x is not None}
+                k = min(got, key=lambda k: abs(got[k] - delta)) if got else O.strike_for_delta(kind, s, t, atm, delta)
+            if side < 0:
+                shorts[kind] = k
+            legs.append({"kind": kind, "side": side, "k": float(k)})
+        return legs
+
     # ---- the pricer interface used by options.simulate
     def open(self, spec, d, s, t, atm, exp):
-        legs = O.open_legs(spec, s, t, atm)
+        legs = self.market_legs(spec, d, s, t, atm, exp) if self.market else O.open_legs(spec, s, t, atm)
         cands = {(i, off): occ(exp, l["kind"], l["k"] + off) for i, l in enumerate(legs) for off in OFFSETS}
         self.ensure(list(cands.values()), d, exp)
         out = []
