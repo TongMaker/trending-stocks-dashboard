@@ -1,10 +1,11 @@
 # Progress log
 
-## Current state (2026-12-24, 13:20 ET, after the early close; next session Mon Dec 28)
-- **First full day (page of 13:07 ET, recorded in `data/live/`):** equity $100,764.33 (+$362.31 today). Gain since each bot started: options +$547.00 (the open
-  put), daily SPY +$158.26 (68 SPY bought at $737.15), small companies multi-day +$58.89 (three closed trades +$46.80, ten holdings), small 5-minute −$6.71, trending −$4.68,
-  crypto $0 (no trade yet). Checked at 14:24 ET: every bot's gain recalculated from `fills.csv` equals its report to the cent, and start value $100,015.35 + gains − fees
-  gives the account's $100,802.45 to within 3 cents. Both 5-minute bots paused, flat, no trades today. All ten small-company holdings have their 15% stop resting at Alpaca over Christmas.
+## Current state (2026-12-24, 20:20 ET, page data of 20:16 ET; next session Mon Dec 28, 09:30 ET)
+- **Account $100,817.67** (+$415.65 today; paper, marked at evening quotes). Gain since each bot started, open and closed together: options +$559.50 (the open put, sold at $10.52,
+  now $4.93), daily SPY +$209.26 (68 SPY bought at $737.15), small companies multi-day +$57.79 (three closed trades +$46.80, ten holdings +$10.99), small 5-minute −$6.71,
+  trending −$4.68, crypto $0 (no trade yet; Bitcoin $49,182, its 100-day average $69,562). Both 5-minute bots paused and flat.
+- **Holdings of the small-company bot:** MBGL HNGE MMED CON SUNB VYLR MICC WHK ALH AII, each with its 15% stop resting at Alpaca (checked after the close, 13:20 ET).
+- **Live program:** run 51699361478 on bb098d7 since 20:10 ET, all six bots report normally. **Guide button online** and clicked on the real site (row 60).
 - **New for Monday (row 56):** the small-company bot ranks from the same list as its test. By the prices of Dec 24 it sells WHK and AII (under $10M traded a day) from 10:35 ET and buys two others.
 - **Watch on Monday:** SPY closed at $740.23 against a 200-day average of $737.04, so the market filter turns ON for the first time: the small-company bot buys at full
   instead of half size and the daily bot keeps its SPY past Jan 7. **The options bot still opens nothing:** its old put ties up $72,600 until Jan 22, 2027, its limit is
@@ -15,23 +16,23 @@
 - **Daily (70%, `SWING_STRATEGY=core`, since Dec 23):** SPY while it closed above its 200-day average, always through
   the month turn (last session's open → open of session 4) and, since Dec 24, the last five sessions of the year. Buys are cut to what
   the account may hold overnight (`regt_buying_power`; the short put uses ~$73k of it). 1994–2026 evidence in `swing.Core`; TOM alone made only
-  0.7–5.8% a year. SPY is below its 200-day → next buy: the open of Dec 24 (year end), held through the turn to Jan 7.
+  0.7–5.8% a year. Bought 68 SPY at the open of Dec 24.
 - **Intraday (10% = 5 × 2%, `BOT_STRATEGY` default `bbmr,gapgo,st,v3,ema`, variants in `strategy.LIVE_VARIANTS`):**
   trending stocks (Day-trade picks top 10), long/short, brackets. All 5 positive in-sample, ~−2% OOS: no proven edge
   on 5-min IEX data (40+ variants, 20 methods, ML filter tried). Live since Dec 22: 18 closed, 6 won, −$4.68 in total. **Paused since Dec 24 (row 47).**
 - **Options (`OPT_STRATEGY` default `bps_20d_7+trend:0.25`; put book retired Dec 23, row 33):** weekly bull put spread
   (several contracts), only while SPY > 200-day average; shared
   collateral check; retired books managed only. Real prices 2024-02 → 2026-12 with the strikes the bot really takes (row 58):
-  spread +12.4% (S 0.33, DD −20.8%), old put rule +9.8% (S 0.68, DD −5.7%), SPY +50%. Covered calls were best on real prices but
-  need SPY shares (would collide with TOM). Trend filter OFF (last close SPY 728.62 < 200-day 736.41) → no new opens;
-  the earlier unfiltered put SPY 2027-01-22 726P ×1 (sold $10.52) is managed to expiry, +$389 unrealized.
+  spread +12.4% (S 0.33, DD −20.8%), old put rule +10.5% (S 0.69, DD −8.7%; with its newest trade, row 60), SPY +50%. Covered calls were best on real prices but
+  need SPY shares (would collide with TOM). The earlier unfiltered put SPY 2027-01-22 726P ×1 is managed to expiry and blocks
+  new trades until then (see "Watch on Monday").
 - **Small companies (Market tab):** Alpaca listings < 3 y (first listing by Finnhub, `data/listed.json`), ≥ $2, ≥ $10M a day on the full market, ranked once a day
   on completed bars, exactly as in the training (row 56); weights from `data/trained.json`; names under 1% daily range (buyout targets) are left out.
 - **Small company paper bots, two books:**
   - Multi-day, `small_swing.py` (`ss-`/`ssx-` tags, 10%, `SMALL_ALLOC`): buy the top 10 (10:35–15:30 ET since Dec 24, row 45; before: from 09:31), keep while in
     the top 30, 15% stop resting at Alpaca (GTC), half-size buys while SPY < 200-day (`SMALL_WEAK` 0.5; 0 = cash, and
     sells what it holds). First trades Dec 23 12:18 ET: MBGL HNGE CHYM MMED CON SUNB VYLR TRAX MFP MICC, ~$4,700, all
-    ten stops confirmed; held over Christmas (gap risk).
+    ten stops confirmed.
   - 5-minute, `trader.py small_5min` (`sc-` tags, 5%, `SMALL_INTRADAY_ALLOC`): v3 + orb (row 43)
     on the ten newer companies with the busiest opening (09:36 ET) that the first book does not hold, flat before the close; both 5-minute
     bots skip a stock whose bid-ask gap 16 minutes ago was above 0.3% (`trader.MAX_GAP`). No tested edge. First trades Dec 23 (old methods, all ldm, 15:31–15:40 ET): 5 closed, 1 won, −$6.71.
@@ -44,7 +45,7 @@
   worse). A failed training shows as "overdue" in the bot's rules on the page and as a failed run.
 - **Record and comparison (row 52):** `journal.yml` saves every order, fill, cost, trade, holding, day result and ranking to `data/live/` each evening;
   `livecheck.py` replays the backtest engines on the same days from the close of Dec 24 on (same holdings, same rankings) → panel "Live against the test".
-  First measured costs per side: small multi-day 4.4 bps (test charges 30), trending 1.3 (3), small 5-minute 6.1, SPY 0.2 (3); few fills yet.
+  Measured costs per side by Dec 24: small multi-day 11 bps (36 fills; test charges 30), SPY 0.2 (4 fills; 3). The comparison itself starts with the first full day, Dec 28.
 - **Runner:** `live.py` is one loop, once a minute, around the clock: stock bots every 60 s in the session (5 min pre-open), crypto every
   minute beside them, page every ~2 min (10 min while closed) and the daily lists in the background; hands over every 330 min; cron
   entries are only a backstop. Back 30–40 s after a restart. One report shape for every bot (`common.run_bot`, `run/<bot>.json`; layout of all data: CLAUDE.md).
@@ -59,7 +60,10 @@
   needs an OPRA agreement (historical bars only); 1-min SIP data ($99/mo) for a fair intraday test; options and TOM
   together can exceed equity on month-end days (margin); small samples (TOM ~12 trades/yr);
   first real crypto trade still to come;
-  after Christmas check the ten stops. Waiting for the user: `SEC_USER_AGENT`, new option trades yes or no.
+  **on Dec 28 check:** the ten stops after the open, the sale of WHK and AII from 10:35 ET, the evening record: `journal.yml` has **never started by its own schedule** (both times
+  of Dec 24, 21:43 and 23:17 UTC, passed without a run; cause unknown). Dec 24 is saved, by a run started by hand after the close. If it stays away on Dec 25 too, let `live.py` start it. Four 45-day covered-call rules in the option test still skip 11–15 openings (no price for the wanted contract that day; cause not
+  examined, not traded by the bot). The guide's numbers are of Dec 24 and are refreshed by hand (row 59).
+  Waiting for the user: `SEC_USER_AGENT`, new option trades yes or no (before Jan 22), 5-minute bots back on, fixed instead of trained weights (no answer = trained).
 - **Crypto bot (paper, 24/7), new rule live since Dec 24 (row 44):** 2% of the account (`CRYPTO_ALLOC`; 0 = no new buys). Once a day from
   completed UTC days: buy up to 3 coins that closed above their 20-day high, best KPI score first (calm, no huge jump, volume, near high,
   no recent jump, not stretched), hold 7 days, sell early below the 10-day low (no fixed stop); buys only while Bitcoin is above its
@@ -131,7 +135,7 @@
 | 57 | Dec 24 | **No download may leave anything out.** The forced training showed crypto's fixed rule at +11% since 2025 instead of +25% that morning: Alpaca had refused one request (HTTP 429), the code printed a line and went on without AAVE, and the saved history kept the hole for good. The scan behind the live small-company list had the same weakness: one refused request = 200 companies missing, and the bot sells what is missing (all three live scans so far were complete: 861 newer companies each) | `alpaca_api.patient` for every long download: at most ~140 requests a minute over all threads (the live bots share the limit of 200), refused requests asked again for up to ~5 minutes, then an error. Saved coin histories are continued from each coin's last known price, so holes refill; a failed live scan is repeated after 5, 10 and 15 minutes, meanwhile the bot keeps what it holds. After the refill the copies of `main` and of the study branch are identical to the byte, and the results are back (trained +20.0%, fixed +24.6% since 2025): **one coin of 37 moves that test by 13 points**, so read it with care. New mode `crypto_live`: bot and test rank all 32 coins identically, delisted coins do not interfere. Histories are cached under the hash of their content: a full training now takes 90 seconds, no copies pile up |
 | 58 | Dec 24 | **Option strikes checked against the live bot** (found while comparing the explanation page with the code). (a) `strike_for_delta` could end up to 40% away from the price in calm markets, because the skew formula makes the delta rise again far out. (b) The test on real prices placed its strikes with the formula, whose skew is measured new every day; the live bot takes the contract whose *own* delta is closest to 0.20 | (a) Search limited to 4.5 typical moves. The live weekly spread is identical in all tests; only the 10-delta comparison rules changed. Live orders use Alpaca's deltas, so they were not affected. (b) `RealPricer(market=True)` is now the default (`options_real.implied_delta`, mode `options_strikes`, run 51692802427). **Weekly spread since Feb 2024 with the strikes the bot really takes: +12.4%, Sharpe 0.33, worst drop −20.8%** (137 trades, 85% won), not +20.2%; the three formula variants gave +20 to +23%, so the exact strike moves this test by ~10 points. SPY +50%. On nearly the same trades, calculated prices gave +12% and real ones +23%: tests with calculated prices are only a rough guide |
 | 59 | Dec 25 | **Interactive explanation of the whole app** (user request): `guide/how-it-works.html`, one file, works offline | 13 sections, 29 interactive parts, every formula with live numbers. `guide/check.py` compares the page's formulas with the bots' code (8,335 SPY decisions, 243 option spreads, 1,103 crypto trades, 138 scores: no difference), the start table with the data, and uses every control at six widths. Numbers are of Dec 24, 2026; to refresh: `data.py`, `build.py`, `check.py` |
-| 60 | Dec 25 | **Guide button on the dashboard** (user request): fourth item of the side bar (bottom bar on phones) and an entry in the search | Opens the explanation in a new tab, in the dashboard's light or dark setting. `fetch_data.py` sends `guide/how-it-works.html` with every page update (the Hub skips an unchanged file), so a new version goes online with the next restart; a test fails if the file is older than its parts. *Found on the way:* the real-price option test asked for every contract once per strategy (656 requests, now 382 with the same results, at the pace of the other long downloads) and after midnight UTC for the running day, which Alpaca refuses; and it looked for contracts expiring on a coming holiday Friday (Jan 1), so the newest monthly trades were missing until that day had passed. The live bot was not affected: it picks from the listed contracts |
+| 60 | Dec 25 | **Guide button on the dashboard** (user request): fourth item of the side bar (bottom bar on phones) and an entry in the search | Opens the explanation in a new tab, in the dashboard's light or dark setting. `fetch_data.py` sends `guide/how-it-works.html` with every page update (the Hub skips an unchanged file), so a new version goes online with the next restart; a test fails if the file is older than its parts. *Found on the way:* the real-price option test asked for every contract once per strategy (656 requests, now 382 with the same results, at the pace of the other long downloads) and after midnight UTC for the running day, which Alpaca refuses; and it looked for contracts expiring on a coming holiday Friday (Jan 1), so the newest monthly trades were missing until that day had passed. The live bot was not affected: it picks from the listed contracts. **Checked:** replay on real prices (run 51698669040): weekly spread unchanged at +12.4%, monthly put 35 trades instead of 34, nothing skipped; `live_page` run 51700730707: button works inside the Hugging Face page, by the direct address and at phone size; 136 tests pass |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.

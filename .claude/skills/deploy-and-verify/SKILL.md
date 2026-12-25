@@ -48,7 +48,8 @@ runs still find that page). `data/live/compare.json` → panel "Live against the
 Research and training runs share Alpaca's request limit with the live bots: one at a time, stock market closed. If the page's
 `updated` time stalls, look for HTTP 429 in the log.
 
-Timing notes: bumping `small_caps.VERSION` makes the next run rebuild the screen (~5 minutes, in the background): the two small-company
+Timing notes: bumping `backtest.VERSION` makes the next run recalculate the daily tests before its first page: the page stands still for ~7 to 15 minutes (bots run on).
+Check changes to the option test first with mode `options_strikes` (~5 minutes, real prices): `no contract` should be 0. Bumping `small_caps.VERSION` makes the next run rebuild the screen (~5 minutes, in the background): the two small-company
 bots have no list until it arrives, everything else keeps running (positions keep their stops at Alpaca).
 The same happens when `data/trained.json` brings other weights: list and test results are rebuilt first, so the page stands still for ~10 minutes after that restart. Run `tools/preview.py` alone, not beside the
 tests, and check that it printed "wrote" before trusting a screenshot.
