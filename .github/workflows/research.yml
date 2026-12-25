@@ -67,7 +67,7 @@ jobs:
       - if: inputs.mode == 'smallday'
         run: python -u research_smallday.py
       - if: inputs.mode == 'live_page'
-        run: python -u tools/live_page.py --print
+        run: python -u tools/live_page.py --print && npm i --no-save --silent playwright-core && node tools/live_click.js
       - if: inputs.mode == 'intraday_memory'
         run: pip install numpy && python -u research_memory.py
       - if: inputs.mode == 'livecheck'                     # practice run: prints, saves nothing

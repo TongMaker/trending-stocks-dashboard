@@ -25,7 +25,7 @@ bot has to download its 130 days of hourly prices first (a few minutes; cached g
    `[account] $…`; `options backtest: 44 strategies, real replays N`,
    `fundamentals: key set | 31 symbols | …`, `uploaded N stocks`. `halted` = daily loss limit;
    `key MISSING` = repository secret `FINNHUB_API_KEY` not visible; errors: `--grep 'Error|Traceback'`.
-4. Page data spot-check: `python3 tools/live_page.py OUT.html` (step 2) or HF MCP `hf_fs stat …/data.json` (~1.7 MB), then `cat --offset N --max-bytes 1500`.
+4. Page data spot-check: `python3 tools/live_page.py OUT.html` (step 2; that run also visits the Space and clicks the Guide button, its last line must be `live page ok`) or HF MCP `hf_fs stat …/data.json` (~1.7 MB), then `cat --offset N --max-bytes 1500`.
    Order: account → bots → curves → market (trend, small; the largest part, 1 MB) → small_caps → fundamentals → tests → training → compare.
    Never cat the whole file.
    To ship code mid-session, cancel the in-progress `update.yml` run (not a queued one) and dispatch a new one — the
