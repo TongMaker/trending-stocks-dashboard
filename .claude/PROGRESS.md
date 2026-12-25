@@ -55,7 +55,7 @@
   **Strategies** (one layout per bot: growth, rules compared, drops, months, later months, live against the test). To add a bot: its name in `common.BOTS` and
   `BOTS`/`BNAME`/colour in core.js, its rules in `trading.js`, its test in `strategies.js`. Before shipping a page change: `tools/check_page.js`
   on the sample page and on the real published data (`tools/live_page.py`).
-- **Open items:** earnings-gap test needs exact SEC EDGAR dates — repository variable `SEC_USER_AGENT`
+- **Open items:** earnings-gap test needs exact SEC EDGAR dates — repository secret `SEC_USER_AGENT` (a variable would show the email in the public logs)
   ("Name contact@email"); paper fills omit regulatory fees/slippage (backtests include them); real-time option data
   needs an OPRA agreement (historical bars only); 1-min SIP data ($99/mo) for a fair intraday test; options and TOM
   together can exceed equity on month-end days (margin); small samples (TOM ~12 trades/yr);
@@ -203,7 +203,7 @@ worse IS Sharpe of the two models. Real SPY half-spread median 0.6–0.8% of mid
 | first earnings headline in Alpaca/Benzinga news (real time; only 144 of 400 found) | −15 · +57 (t 0.9) | +81 · −22 |
 The volume rule also picked non-earnings days (index rebalances, option expiries). The apparent edge depends on how
 days were chosen, so it is not adopted. Next: exact release times from SEC EDGAR 8-K Item 2.02 filings — needs the
-repository variable `SEC_USER_AGENT` ("Name contact@email", SEC policy); the code path is `EARN_IDENT=edgar`.
+repository secret `SEC_USER_AGENT` ("Name contact@email", SEC policy); the code path is `EARN_IDENT=edgar`.
 
 ### Intraday improvement levers — research.py --improve (trending stocks, 3 bps/side)
 | method → in-sample choice | IS net base → chosen | OOS net base → chosen |

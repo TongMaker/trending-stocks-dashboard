@@ -641,7 +641,7 @@ def main_earnings():
           f"periods {sorted({str(p) for v in sur.values() for p, _, _ in v})[:8]} | {time.time()-t0:.0f}s", flush=True)
     if E.IDENT == "edgar":
         if not os.environ.get("SEC_USER_AGENT"):
-            print("EDGAR needs the repository variable SEC_USER_AGENT (\"Name contact@email\", SEC fair-access policy); "
+            print("EDGAR needs the repository secret SEC_USER_AGENT (\"Name contact@email\", SEC fair-access policy); "
                   "skipping", flush=True)
             return
         E.EDGAR = E.edgar_releases(list(stocks))
