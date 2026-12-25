@@ -4,6 +4,7 @@ __pycache__/
 # reports, lists and caches of a running machine (common.RUN), the page it builds, results and downloads of studies
 run/
 data.json
+!guide/data.json
 index.html
 research.json
 *.npz

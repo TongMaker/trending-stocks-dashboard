@@ -68,6 +68,7 @@ trader.py  swing_trader.py  live paper bots (one tick per workflow run)
 research.py  backtest.py  walk-forward selection / daily dashboard backtest
 fetch_data.py  render.py  templates/                 market data + page build
 alpaca_api.py             REST client (trading hard-wired to the paper endpoint)
+guide/                    how-it-works.html: the whole app explained, interactive, one file (open it in a browser)
 tests/                    offline test suite (`python -I tests/run.py`), CI in .github/workflows/tests.yml
 tools/                    run_log.py (condensed Actions logs) · preview.py (offline UI preview)
 ```

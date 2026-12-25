@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How Market Pulse works</title>
+<meta name="claude:search" content="Interactive explanation of the Market Pulse paper-trading app. Shows how its six bots for SPY, small companies, options, crypto and 5-minute trading decide, with all formulas, adjustable rules and real examples. Explains the data, the monthly training, the test periods, the results after costs and the limits.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="How the Market Pulse trading bots decide, learn and are tested, with everything to try out.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%2308090b'/%3E%3Cpath d='M9 21h5l4-10 5 18 4-8h4' fill='none' stroke='%232fd18b' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- Font: Geist, Copyright The Geist Project Authors (github.com/vercel/geist-font), SIL Open Font License 1.1 -->
+<style>
+__CSS__
+</style>
+</head>
+<body>
+<header class="top"><div class="shell">
+  <a class="brand" href="#start" aria-label="Market Pulse, back to the start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h4l3-8 4 14 3-6h4"/></svg><span>Market Pulse</span></a>
+  <nav class="links" aria-label="Sections">
+    <a href="#start">Start</a><a href="#day">The day</a><a href="#data-in">Data</a><a href="#spy">SPY</a><a href="#small">Small companies</a><a href="#crypto">Crypto</a><a href="#options">Options</a><a href="#five">5-minute</a><a href="#training">Training</a><a href="#results">Results</a><a href="#safety">Safety</a><a href="#map">Dashboard</a><a href="#words">Words</a>
+  </nav>
+</div></header>
+<main class="shell">
+
+<section class="sec first" id="start">
+  <div class="head">
+    <h1>How Market Pulse works</h1>
+    <p class="lead">Six bots trade a practice account with pretend money. This page shows how each one decides, lets you try its rules and explains how they were tested. All numbers come from the app's own code and records, up to December 24, 2026.</p>
+  </div>
+  <div class="tool" id="t-hero"></div>
+
+  <h3>Does it make money?</h3>
+  <p><b>No bot has proven yet that it beats simply holding SPY</b>, a fund with the 500 largest US companies. The table shows only months that were not used to choose the rule, after all costs. Crypto did better than holding Bitcoin, but two years are a short test.</p>
+  <div class="scroll" style="margin-top:14px"><table class="facts stack">
+    <thead><tr><th>Bot</th><th>What it trades</th><th>Decides</th><th>May use</th><th>Now</th><th>Test result</th><th>Just holding in the same months</th><th>Test months</th></tr></thead>
+    <tbody>
+      <tr><td>SPY daily</td><td>SPY</td><td>Every trading morning</td><td>70%</td><td>Owns 68 shares</td><td>+10.9% a year</td><td>SPY +13.7%</td><td>2010–2026</td></tr>
+      <tr><td>Small companies</td><td>Up to 10 young US companies</td><td>Every trading day</td><td>10%</td><td>Owns 10 companies</td><td>+10.5% a year</td><td>SPY +14.5%</td><td>2019–2026</td></tr>
+      <tr><td>Options</td><td>Insurance on SPY</td><td>Every trading day</td><td>25%</td><td>One old option is open</td><td>+4.1% a year</td><td>SPY +14.9%</td><td>Feb 2024–2026</td></tr>
+      <tr><td>Crypto</td><td>Up to 3 of 32 coins</td><td>Every day, 7 PM</td><td>2%</td><td>Waits in cash</td><td>+9.7% a year</td><td>Bitcoin −29.3%</td><td>2025–2026</td></tr>
+      <tr><td>Trending stocks</td><td>10 large companies, within the day</td><td>Every 5 minutes</td><td>10%</td><td>Paused</td><td>−0.7% to −2.5% for its five methods</td><td>SPY −3.3%</td><td>Aug–Dec 2026</td></tr>
+      <tr><td>Small 5-minute</td><td>10 busy young companies, within the day</td><td>Every 5 minutes</td><td>5%</td><td>Paused</td><td>−0.9% and −2.1% for its two methods</td><td>SPY +8.6%</td><td>2026</td></tr>
+    </tbody>
+  </table></div>
+  <p class="foot" style="margin-top:12px">"May use" is the largest share of the account a bot can take. The shares add up to more than 100%. If money is short, a bot buys less, as SPY daily did on December 24.</p>
+</section>
+
+<section class="sec" id="day">
+  <div class="head"><h2>One program, awake around the clock</h2>
+    <p class="lead">Every minute the program asks each bot if there is something to do. Move the time, or click into the picture, to see who is working.</p></div>
+  <div class="tool" id="t-day"></div>
+  <h3>What happens in one minute</h3>
+  <ol class="text">
+    <li>Read the clock and the calendar of the stock exchange.</li>
+    <li>Ask Alpaca, the broker, for the money, the positions and all orders.</li>
+    <li>Each bot compares what it owns with what its rule wants to own.</li>
+    <li>If the two differ, the bot sends, changes or cancels an order. Every order carries the bot's own tag, so no bot touches the positions of another one.</li>
+    <li>The dashboard is written again: every 2 minutes while the market is open, every 5 minutes before the opening, otherwise every 10 minutes.</li>
+  </ol>
+</section>
+
+<section class="sec" id="data-in">
+  <div class="head"><h2>Where the data comes from</h2>
+    <p class="lead">A rule can only be as good as its prices. The app uses the most complete source for each job and checks the data before a bot sees it.</p></div>
+  <div class="scroll"><table class="facts stack">
+    <thead><tr><th>Data</th><th>Source</th><th>Used for</th><th>Updated</th></tr></thead>
+    <tbody>
+      <tr><td>Daily prices of US stocks</td><td>Alpaca, all exchanges together, since 2018</td><td>Ranking, training and tests of the small companies</td><td>After every close</td></tr>
+      <tr><td>Prices during the day</td><td>Alpaca, prices of one exchange (IEX)</td><td>Dashboard and 5-minute methods</td><td>Every minute</td></tr>
+      <tr><td>Prices of 32 coins</td><td>Alpaca, hourly prices added up to days</td><td>Ranking, training and tests of crypto</td><td>Every day at midnight UTC</td></tr>
+      <tr><td>Option prices</td><td>Alpaca, real prices since Feb 2024</td><td>Weekly spreads</td><td>While the market is open</td></tr>
+      <tr><td>VIX, the market's fear level</td><td>Cboe and Yahoo Finance</td><td>Estimating option prices</td><td>Every trading day</td></tr>
+      <tr><td>SPY since 1993</td><td>Yahoo Finance</td><td>The long test of SPY daily</td><td>For each new study</td></tr>
+      <tr><td>Date of the first listing</td><td>Finnhub</td><td>Finding companies that only look new</td><td>With each new training</td></tr>
+    </tbody>
+  </table></div>
+  <h3>The most important rule: never use tomorrow's price</h3>
+  <p>A test may only use what was known at that moment. Breaking this rule is the most common reason for fantastic backtests. The two lines below use exactly the same rule. One of them cheats by a single day.</p>
+  <div class="tool" id="t-peek"></div>
+  <h3>Four more checks</h3>
+  <dl class="pairs">
+    <dt>Complete or nothing</dt><dd>A download has every stock and every day it asked for, or it fails. Holes are never filled in silently.</dd>
+    <dt>Failed companies stay in</dt><dd>798 of the 5,769 stocks in the small-company test have disappeared from the market since. Without them the test would look better than reality.</dd>
+    <dt>Splits and dividends</dt><dd>If a company turns 1 share into 10, all older prices are divided by 10. Otherwise the test would see a crash that never happened. Dividends count as a gain of SPY.</dd>
+    <dt>Same list everywhere</dt><dd>The live ranking uses the same prices, limits and formulas as the ranking in the test. A daily record compares both.</dd>
+  </dl>
+</section>
+
+<section class="sec" id="spy">
+  <div class="head"><h2>SPY daily: own the market, step aside in long falls</h2>
+    <p class="lead">The largest bot trades one thing, SPY. It owns it as long as <b>at least one of three reasons</b> applies. Otherwise its money waits in cash.</p></div>
+  <div class="fgrid" style="margin-top:0">
+    <div class="fbox"><h4>Reason 1: above the long average</h4><div data-fx="*C*_{yesterday} &gt; {*C*_{1} + *C*_{2} + … + *C*_{200}|200}"></div><p>C is a closing price. In a long fall the price stays below the average of its last 200 closes, and this reason disappears.</p></div>
+    <div class="fbox"><h4>Reason 2: turn of the month</h4><div data-fx="*day* = last day of the month, or 1st, 2nd, 3rd day of the next one"></div><p>These four trading days were better than average. One common explanation is that funds invest new savings around this time.</p></div>
+    <div class="fbox"><h4>Reason 3: end of the year</h4><div data-fx="*day* = one of the last 5 trading days of December"></div><p>The final days of the year were often good, with little trading and few sellers.</p></div>
+  </div>
+  <div class="tool" id="t-spy" style="margin-top:22px"></div>
+  <h3>How it trades</h3>
+  <dl class="pairs">
+    <dt>When</dt><dd>It decides in the morning with yesterday's close. The order goes out before 9:27 AM and is filled at the opening price. If that fails, a backup order follows from 9:31 AM.</dd>
+    <dt>How much</dt><dd>70% of the account divided by the price, rounded down to whole shares.</dd>
+    <dt>Stop</dt><dd>None. Leaving happens at the next opening, when no reason is left. In a sudden crash the bot loses together with the market on the first day.</dd>
+  </dl>
+  <h3>What to expect</h3>
+  <p>Since 1994 the rule made 9.5% a year and holding SPY 10.7%. In return its worst fall was about 25% instead of 55%. So this bot is a calmer way to own the market, not a way to beat it.</p>
+</section>
+
+<section class="sec" id="small">
+  <div class="head"><h2>Small companies: rank the young ones, own the best ten</h2>
+    <p class="lead">Every trading day the app measures all US companies that came to the market in the last three years. The bot owns the best ten for days, weeks or months.</p></div>
+  <div class="text"><h3 style="margin-top:0">Who may enter the list</h3>
+    <p>A company needs its first price less than 3 years ago, a price of at least $2, at least $10 million traded a day, a daily movement of at least 1% and 30 days of prices. Funds, shell companies and companies that only changed their name or exchange are left out. On December 24 this left 138 of 4,977.</p>
+    <h3>What is measured</h3></div>
+  <div class="scroll" style="margin-top:10px"><table class="facts stack">
+    <thead><tr><th>KPI</th><th>Formula</th><th>Idea behind it</th><th>Weight now</th></tr></thead>
+    <tbody>
+      <tr><td>Calm price</td><td><div data-fx="− average of {*high* − *low*|*close*} over 14 days"></div></td><td>Calm young companies did better later than wild ones.</td><td>3.00</td></tr>
+      <tr><td>Near its high</td><td><div data-fx="{*C*|highest *C* of 252 days}"></div></td><td>Strong companies stay close to their best price of the year.</td><td>2.27</td></tr>
+      <tr><td>Traded a lot</td><td><div data-fx="average of *C* × *V* over 20 days"></div></td><td>Real interest, and cheap to buy and sell. The average is taken of logarithms, so a single wild day counts little.</td><td>0.74</td></tr>
+      <tr><td>New on the market</td><td><div data-fx="− months since the first price"></div></td><td>The youngest ones are the least known.</td><td>0.73</td></tr>
+      <tr><td>Trend</td><td><div data-fx="{[*C* &gt; *A*_{50}] + [*C* &gt; *A*_{200}] + [*A*_{50} rising]|3}"></div></td><td>Three yes-or-no checks. A is an average of the last closes.</td><td>0.31</td></tr>
+      <tr><td>6-month gain</td><td><div data-fx="{*C*|*C*_{126 days ago}} − 1"></div></td><td>Winners often continue for some months.</td><td>0.22</td></tr>
+      <tr><td>Earlier gain</td><td><div data-fx="{1 + *6-month gain*|1 + *1-month gain*} − 1"></div></td><td>The same without the last month, which often turns around.</td><td>0.00</td></tr>
+    </tbody>
+  </table></div>
+  <h3>From seven numbers to one score</h3>
+  <p>Dollars, percent and months cannot be added. So each value is first turned into a place among all candidates, and then the places are combined.</p>
+  <div class="fgrid" style="margin-bottom:22px">
+    <div class="fbox"><h4>Place of one value</h4><div data-fx="*P* = 100 × {*companies below* + ½ × *equal ones*|*all companies*}"></div><p>100 is the best, 50 the middle, 0 the worst.</p></div>
+    <div class="fbox"><h4>Score of the company</h4><div data-fx="*score* = {*w*_{1} *P*_{1} + *w*_{2} *P*_{2} + … + *w*_{7} *P*_{7}|*w*_{1} + *w*_{2} + … + *w*_{7}}"></div><p>w is the weight of a KPI. The weights are learned again every month, see <a href="#training">Training</a>.</p></div>
+  </div>
+  <div class="tool" id="t-rank"></div>
+  <div class="tool" id="t-ask"></div>
+  <h3>Size and stop</h3>
+  <div class="fgrid" style="margin-top:0">
+    <div class="fbox"><h4>Money per company</h4><div data-fx="*slot* = {*account* × 10%|10} × *m*"></div><p>m is 1 while SPY is above its 200-day average, otherwise ½. The ten companies owned now were bought with ½, about $485 each.</p></div>
+    <div class="fbox"><h4>Stop order</h4><div data-fx="*stop* = *buying price* × (1 − 15%)"></div><p>It waits at Alpaca from the first minute. It limits normal falls. If a price jumps over it, the loss is larger.</p></div>
+  </div>
+  <div class="tool" id="t-few"></div>
+  <div class="tool" id="t-sres"></div>
+</section>
+
+<section class="sec" id="crypto">
+  <div class="head"><h2>Crypto: buy new highs, but only while Bitcoin rises</h2>
+    <p class="lead">Once a day, at 7 PM in New York, the bot looks for coins that just reached a new 20-day high. It owns at most three coins and holds each one for seven days at most.</p></div>
+  <div class="fgrid" style="margin-top:0">
+    <div class="fbox"><h4>Buy, if both are true</h4><div data-fx="*C* &gt; highest price of the 20 days before"></div><div data-fx="*C*_{Bitcoin} &gt; average of its last 100 closes"></div><p>If more than three coins qualify, the best score comes first.</p></div>
+    <div class="fbox"><h4>Sell, if one is true</h4><div data-fx="*C* &lt; lowest price of the 10 days before"></div><div data-fx="*days held* = 7"></div><p>A coin that still makes new highs after 7 days may be bought again.</p></div>
+    <div class="fbox"><h4>Money per coin</h4><div data-fx="*slot* = {*account* × 2%|3}"></div><p>About $670. There is no fixed stop order, so the size is kept small.</p></div>
+  </div>
+  <div class="tool" id="t-coin" style="margin-top:22px"></div>
+  <h3>The score of a coin</h3>
+  <p>Eleven KPIs are measured every day. In the training only five of them were clear enough to get a weight. The score works like the one of the small companies: places from 0 to 100, combined with the weights.</p>
+  <div class="scroll" style="margin:14px 0 22px"><table class="facts stack">
+    <thead><tr><th>KPI</th><th>Formula</th><th>What the training found</th></tr></thead>
+    <tbody>
+      <tr><td>Calm</td><td><div data-fx="− *σ* of the daily gains of 30 days"></div></td><td>Coins with small daily moves did better.</td></tr>
+      <tr><td>No huge jump</td><td><div data-fx="− largest daily gain of 30 days"></div></td><td>After a single extreme day the next week was often weak.</td></tr>
+      <tr><td>Volume</td><td><div data-fx="average dollar volume of 30 days"></div></td><td>Coins with much trading did better.</td></tr>
+      <tr><td>Near its high</td><td><div data-fx="{*C*|highest price of 30 days}"></div></td><td>Strong coins stayed strong.</td></tr>
+      <tr><td>Steady climb</td><td><div data-fx="{*30-day gain*|sum of all daily moves}"></div></td><td>Counts slightly against a coin: a straight climb was often followed by a pause.</td></tr>
+      <tr><td>Without a weight now</td><td>Gain of 7, 30 and 90 days, distance to the 50-day average, yesterday's gain, gain beyond Bitcoin's</td><td>Not clear enough in the last 36 months. Next month's training looks at them again.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="tool" id="t-cscore"></div>
+  <div class="tool" id="t-fee"></div>
+  <div class="tool" id="t-cres"></div>
+</section>
+
+<section class="sec" id="options">
+  <div class="head"><h2>Options: sell insurance against a falling market</h2>
+    <p class="lead">Many investors pay for protection against a falling market. This bot sells such protection for one week. It gets a small payment now and loses only if SPY falls clearly. The largest possible loss is fixed from the start.</p></div>
+  <div class="tool" id="t-opt"></div>
+  <h3>The rule</h3>
+  <dl class="pairs">
+    <dt>Only in good weather</dt><dd>A new spread is opened only while SPY is above its 200-day average, between 10 AM and 3 PM.</dd>
+    <dt>Which options</dt><dd>It sells the put with a delta near 0.20 and about 7 days to go. It buys the put that is 2% of SPY lower.</dd>
+    <dt>Fair price</dt><dd>It asks for the middle between bid and ask. If nobody accepts, it moves the price a little every ten minutes, at most four times.</dd>
+    <dt>End</dt><dd>It holds until the last day. In the final half hour it buys back everything that still costs more than 5 cents.</dd>
+    <dt>Now</dt><dd>One older position is open: a single put with strike $726 until January 22, 2027. It keeps $72,600 aside, so <b>no new spread can start before then</b>.</dd>
+  </dl>
+  <div class="tool" id="t-weeks"></div>
+</section>
+
+<section class="sec" id="five">
+  <div class="head"><h2>The 5-minute methods: fast, busy and paused</h2>
+    <p class="lead">Two bots looked at prices every five minutes and closed everything before the evening. The methods worked as written, but <b>after costs none of them earned money in months it had not seen</b>. Both bots have been paused since December 24, 2026. Here you can still watch them think.</p></div>
+  <div class="tool" id="t-five"></div>
+  <h3>The exact rules</h3>
+  <p style="margin-bottom:14px">All rules are written for buying. For falling prices the same rule works upside down, except for the opening breakout, which only buys. "Trend" means that yesterday's close was above the average of the last 20 closes.</p>
+  <details><summary>Bollinger reversal: buy what fell too fast</summary><div><p><b>Buys</b> when a 15-minute bar closes below the lower Bollinger band, the RSI is under 30 and the daily trend is not down. <b>Sells</b> when the price is back at the middle band. <b>Stop:</b> 1.5 × ATR. Time: 9:45 AM to 3:30 PM.</p></div></details>
+  <details><summary>Gap and go: follow a strong opening</summary><div><p><b>Buys</b> after the first 5-minute bar, if the stock opened at least 2% higher than it closed yesterday, trades at least 1.5 times its usual opening volume and the first bar rose. <b>Sells</b> at the end of the day. <b>Stop:</b> the low of the first bar, at least 0.5 × ATR away.</p></div></details>
+  <details><summary>Supertrend: follow a change of direction</summary><div><p><b>Buys</b> when the Supertrend line turns up on a 15-minute bar, the price is above VWAP, the daily trend is up and the stock is stronger than SPY today. <b>Sells</b> when the line turns down. <b>Stop:</b> 3 × ATR.</p></div></details>
+  <details><summary>VWAP pullback: buy a small dip in a strong stock</summary><div><p><b>Buys</b> when SPY and the stock are above VWAP, the 9-bar average is above the 21-bar average, the price dipped close to one of these lines and closed higher again, the RSI is between 45 and 70 and the volume is at least normal. <b>Target:</b> three times the distance to the stop. <b>Stop:</b> below the dip, between 0.75 and 1.5 × ATR. Closed after 120 minutes at the latest, no purchases over lunch.</p></div></details>
+  <details><summary>EMA cross: follow two averages</summary><div><p><b>Buys</b> when the 9-bar average crosses above the 21-bar average, with the same direction checks as Supertrend. <b>Sells</b> when it crosses back. <b>Stop:</b> 1.5 × ATR.</p></div></details>
+  <details><summary>Opening breakout, for small companies only</summary><div><p>The range is the highest and lowest price from 9:30 to 10:00 AM. <b>Buys</b> when a later 5-minute bar closes above this range, with at least 1.2 times the usual volume and SPY above VWAP, until noon. <b>Target:</b> twice the distance to the stop. Closed after 120 minutes at the latest.</p></div></details>
+  <details><summary>Which stocks do they look at?</summary><div><p><b>Trending stocks:</b> 40 large companies get a score each day, and the best ten are used. Each part shows how unusual a stock is among the 40:</p><div data-fx="*z* = {*value* − *average of all 40*|*σ of all 40*}"></div><p>The parts are the 5-day gain (weight 1), volume and the gain compared with SPY (0.75 each), the 1-day gain and the distance to the 20-day average (0.5 each). Gains are divided by the usual movement of the stock, so wild stocks have no advantage.</p><p><b>Small 5-minute:</b> the ten young companies with the busiest first five minutes compared with their own last 14 days. The list is ready at 9:36 AM.</p></div></details>
+  <div class="tool" id="t-ind" style="margin-top:26px"></div>
+  <div class="tool" id="t-size"></div>
+  <div class="tool" id="t-cost"></div>
+</section>
+
+<section class="sec" id="training">
+  <div class="head"><h2>How the app learns, and how it is tested</h2>
+    <p class="lead">Every rule was chosen on one part of history and checked on another part. The two rankings go further: <b>every month they learn again from the latest 36 months</b>, then forget the oldest month.</p></div>
+  <div class="fgrid" style="margin:0 0 22px;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))">
+    <div class="fbox"><h4>1. Did this KPI help?</h4><div data-fx="*ρ* = correlation of (*place in KPI*, *place in later gain*)"></div><p>Calculated for each KPI and each day. Later gain means the next 21 trading days for companies and 7 days for coins.</p></div>
+    <div class="fbox"><h4>2. Average over 36 months</h4><div data-fx="*w* = larger of (0, average *ρ*)"></div><p>A company KPI that did not help gets no weight. The sum of all weights is then set to 100%.</p></div>
+    <div class="fbox"><h4>3. Use it for one month</h4><div data-fx="*window* → 36 months, *test* → next month, then + 1 month"></div><p>The live bots do the same. The next training runs between January 1 and 3, 2027, and its weights are used at once.</p></div>
+    <div class="fbox"><h4>For coins: only clear results</h4><div data-fx="*t* = {average *ρ*|*σ* of *ρ*} × √{*days*|7}"></div><p>A coin KPI needs t above 1 or below −1. Below −1 it counts against the coin.</p></div>
+  </div>
+  <div class="tool" id="t-walk"></div>
+  <div class="tool" id="t-window"></div>
+  <div class="tool" id="t-plan"></div>
+  <div class="tool" id="t-luck"></div>
+  <div class="tool" id="t-wait"></div>
+  <h3>What is still weak</h3>
+  <dl class="pairs">
+    <dt>The check years are not fresh</dt><dd>The same years were used to check many ideas. Each look makes a lucky result more likely. Only practice trading from now on is completely new.</dd>
+    <dt>Trained is not better yet</dt><dd>In the test the older fixed weights earned more than the trained ones: +248% against +121% since 2019. But they were chosen by looking at some of these years, so the comparison is not fair to the trained ones. The live bots use the trained weights, because these keep learning from new months.</dd>
+    <dt>SPY and options do not learn</dt><dd>Choosing their rule again every month was clearly worse than keeping it, so those rules stay fixed.</dd>
+  </dl>
+</section>
+
+<section class="sec" id="results">
+  <div class="head"><h2>Results: read the numbers yourself</h2>
+    <p class="lead">Four numbers say most about a rule: the gain, the gain per year, the worst fall and the Sharpe ratio. Look at all four, and always compare them with simply holding.</p></div>
+  <div class="tool" id="t-res"></div>
+  <h3>Practice trading against the test</h3>
+  <p>From December 24 on, the app calculates every day what the test would have done with the same positions and compares it with the real practice account. The first comparison appears after the close on Monday, December 28.</p>
+  <div class="tool" id="t-norm"></div>
+  <div class="tool" id="t-live"></div>
+</section>
+
+<section class="sec" id="safety">
+  <div class="head"><h2>What if something goes wrong?</h2>
+    <p class="lead">Computers, brokers and markets fail sometimes. These are the cases the app is prepared for, and the ones it is not.</p></div>
+  <div class="tool" id="t-what"></div>
+  <h3>A real mistake, found and fixed</h3>
+  <p>On December 22 and 23 the 5-minute bots loaded only 12 days of prices. That is too short for the 20-day trend, so this check was silent and some rising stocks were sold short. It was found by comparing real trades with the rule, and fixed before the next session. This is the reason why every order is now recorded and compared with the test.</p>
+</section>
+
+<section class="sec" id="map">
+  <div class="head"><h2>Find your way on the dashboard</h2>
+    <p class="lead">The dashboard has three tabs. Click a block to see what it tells you.</p></div>
+  <div class="tool" id="t-map"></div>
+  <p style="margin-top:18px">Useful keys on the dashboard: <b>/</b> opens the search, <b>1</b> to <b>7</b> change the view. <a href="https://huggingface.co/spaces/Tongmaker/trending-stocks-dashboard">Open the live dashboard</a></p>
+</section>
+
+<section class="sec" id="words">
+  <div class="head"><h2>All words, simply explained</h2></div>
+  <div class="tool" id="t-words"></div>
+</section>
+</main>
+<footer><div class="shell"><p>Practice account with pretend money. Prices from Alpaca, Yahoo Finance and Cboe, up to December 24, 2026. Test results are calculated from past prices after costs. They do not promise future gains, and nothing here is advice to buy or sell.</p></div></footer>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+__JS__
+</script>
+</body>
+</html>

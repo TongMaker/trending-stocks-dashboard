@@ -63,8 +63,8 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
 | research_smallday.py | intraday trading of newer companies: 8 daily lists × 20 methods, measured spreads, SIP volumes (`research.yml` modes `smallday`, `smallday_probe`; ~35 min) | `RULES`, `GRID`, `START`, `IS_END` |
 | research_stops.py | stop rules for the small-company and intraday bots (row 40) | `small_policies`, `INTRA`, `with_stop` |
 | small_caps.py | Market → Small companies: daily scan of Alpaca's listed stocks, newer than 3 y, 10 KPIs as percentiles, weighted score, 3-month look-back check | `KPIS`, `DEFAULT_WEIGHTS` (from data/trained.json), `FIXED_WEIGHTS` (fallback), `screen`, `run` |
-| options_real.py | real-price replay pricer (Alpaca historical SPY option bars, Feb 2024 →) | `RealPricer` |
-| research_options.py | options research + model check vs real quotes (`research.yml` mode `options`) | `run_all`, `model_check` |
+| options_real.py | real-price replay pricer (Alpaca historical SPY option bars, Feb 2024 →); strikes by the market's own delta, as the live bot takes them | `RealPricer`, `implied_delta` |
+| research_options.py | options research + model check vs real quotes (`research.yml` mode `options`; `options_strikes` = same rule, four ways to choose the strike) | `run_all`, `model_check`, `main_strikes` |
 | earnings.py | earnings-day research: event dates (volume / gap / news / SEC EDGAR), intraday + drift rules, summary | `LARGE_CAPS`, `find_events`, `intraday_trades`, `drift_trades` |
 | metalabel.py | meta-label ML filter (features at the signal bar, HistGradientBoosting, `Vetoed` wrapper) — research only | `features`, `fit`, `Vetoed` |
 | blend.py | best daily model: fixed / trailing-performance mixes of the daily methods | `RULES`, `blend`, `weights` |
@@ -76,6 +76,7 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
 | fetch_data.py | builds the page data and uploads the page | `collect` |
 | account.py / curves.py | the account report (day's gain per bot, so that the parts add up to the account) / each bot's gain over time, from price bars or the record | `today_by_bot`, `latest_prices` (after the close the page takes prices from the account), `all_curves` |
 | common.py | what every bot shares: names, clock, `position`, `trip`, `long_book` (orders → holdings and trades), `run_bot` (the frame of a report), `closings`, `spy_trend` (the one market filter), `Actions` (log), `trade_stats`, `read_run`/`write_run`, `published` (last page data), `trained` (weights of the last training or the fixed ones) | `BOTS`, `ET` |
+| guide/ | the interactive explanation: `how-it-works.html` is built from `page.html`, `page.css`, `js/`, `data.json` by `build.py`; `data.py` / `examples.py` / `export.py` collect the data, **`check.py` after every change** (page formulas = bot code, all controls at six widths) | |
 | tools/ | `run_log.py` (condensed Actions logs), `preview.py` (offline UI preview), `live_page.py` (the same with the real published data, via mode `live_page`), `check_page.js` (all views at 10 widths), `order_check.py` (mode `order_check`: a $12 Bitcoin round trip on the paper account), `rehearsal.py` (a whole simulated session of all stock bots sharing one account) | |
 
 ## Rules
