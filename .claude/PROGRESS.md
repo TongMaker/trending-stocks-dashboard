@@ -55,15 +55,14 @@
   **Strategies** (one layout per bot: growth, rules compared, drops, months, later months, live against the test). To add a bot: its name in `common.BOTS` and
   `BOTS`/`BNAME`/colour in core.js, its rules in `trading.js`, its test in `strategies.js`. Before shipping a page change: `tools/check_page.js`
   on the sample page and on the real published data (`tools/live_page.py`).
-- **Open items:** earnings-gap test needs exact SEC EDGAR dates — repository secret `SEC_USER_AGENT` (a variable would show the email in the public logs)
-  ("Name contact@email"); paper fills omit regulatory fees/slippage (backtests include them); real-time option data
+- **Open items:** paper fills omit regulatory fees/slippage (backtests include them); real-time option data
   needs an OPRA agreement (historical bars only); 1-min SIP data ($99/mo) for a fair intraday test; options and TOM
   together can exceed equity on month-end days (margin); small samples (TOM ~12 trades/yr);
   first real crypto trade still to come;
-  **on Dec 28 check:** the ten stops after the open, the sale of WHK and AII from 10:35 ET, the evening record: `journal.yml` has **never started by its own schedule** (both times
-  of Dec 24, 21:43 and 23:17 UTC, passed without a run; cause unknown). Dec 24 is saved, by a run started by hand after the close. If it stays away on Dec 25 too, let `live.py` start it. Four 45-day covered-call rules in the option test still skip 11–15 openings (no price for the wanted contract that day; cause not
+  **on Dec 28 check:** the ten stops after the open, the sale of WHK and AII from 10:35 ET, the evening record (`journal.yml` starts by its own schedule since the night of Dec 24, hours late).
+  Four 45-day covered-call rules in the option test still skip 11–15 openings (no price for the wanted contract that day; cause not
   examined, not traded by the bot). The guide's numbers are of Dec 24 and are refreshed by hand (row 59).
-  Waiting for the user: `SEC_USER_AGENT`, new option trades yes or no (before Jan 22), 5-minute bots back on, fixed instead of trained weights (no answer = trained).
+  Waiting for the user: new option trades yes or no (before Jan 22), 5-minute bots back on, fixed instead of trained weights (no answer = trained).
 - **Crypto bot (paper, 24/7), new rule live since Dec 24 (row 44):** 2% of the account (`CRYPTO_ALLOC`; 0 = no new buys). Once a day from
   completed UTC days: buy up to 3 coins that closed above their 20-day high, best KPI score first (calm, no huge jump, volume, near high,
   no recent jump, not stretched), hold 7 days, sell early below the 10-day low (no fixed stop); buys only while Bitcoin is above its
@@ -136,6 +135,7 @@
 | 58 | Dec 24 | **Option strikes checked against the live bot** (found while comparing the explanation page with the code). (a) `strike_for_delta` could end up to 40% away from the price in calm markets, because the skew formula makes the delta rise again far out. (b) The test on real prices placed its strikes with the formula, whose skew is measured new every day; the live bot takes the contract whose *own* delta is closest to 0.20 | (a) Search limited to 4.5 typical moves. The live weekly spread is identical in all tests; only the 10-delta comparison rules changed. Live orders use Alpaca's deltas, so they were not affected. (b) `RealPricer(market=True)` is now the default (`options_real.implied_delta`, mode `options_strikes`, run 51692802427). **Weekly spread since Feb 2024 with the strikes the bot really takes: +12.4%, Sharpe 0.33, worst drop −20.8%** (137 trades, 85% won), not +20.2%; the three formula variants gave +20 to +23%, so the exact strike moves this test by ~10 points. SPY +50%. On nearly the same trades, calculated prices gave +12% and real ones +23%: tests with calculated prices are only a rough guide |
 | 59 | Dec 25 | **Interactive explanation of the whole app** (user request): `guide/how-it-works.html`, one file, works offline | 13 sections, 29 interactive parts, every formula with live numbers. `guide/check.py` compares the page's formulas with the bots' code (8,335 SPY decisions, 243 option spreads, 1,103 crypto trades, 138 scores: no difference), the start table with the data, and uses every control at six widths. Numbers are of Dec 24, 2026; to refresh: `data.py`, `build.py`, `check.py` |
 | 60 | Dec 25 | **Guide button on the dashboard** (user request): fourth item of the side bar (bottom bar on phones) and an entry in the search | Opens the explanation in a new tab, in the dashboard's light or dark setting. `fetch_data.py` sends `guide/how-it-works.html` with every page update (the Hub skips an unchanged file), so a new version goes online with the next restart; a test fails if the file is older than its parts. *Found on the way:* the real-price option test asked for every contract once per strategy (656 requests, now 382 with the same results, at the pace of the other long downloads) and after midnight UTC for the running day, which Alpaca refuses; and it looked for contracts expiring on a coming holiday Friday (Jan 1), so the newest monthly trades were missing until that day had passed. The live bot was not affected: it picks from the listed contracts. **Checked:** replay on real prices (run 51698669040): weekly spread unchanged at +12.4%, monthly put 35 trades instead of 34, nothing skipped; `live_page` run 51700730707: button works inside the Hugging Face page, by the direct address and at phone size; 136 tests pass |
+| 61 | Dec 25 | **Earnings test with the exact release times of the SEC** (the user added the secret `SEC_USER_AGENT`) | No edge after costs, nothing adopted: buying in the direction of the gap +2.5 / −41 bps per trade (chosen / later months). Best rule: 10 days in the direction of the surprise, +41 / +81 bps, t ~1.4 together, may be luck. Found and fixed on the way: SEC times are UTC. Details: "Earnings-gap research" |
 
 ## Why the original bots underperformed (AI_trading_bot, AI_trading_bot_2)
 - v1: RSI < 35 *and* price > SMA20 > SMA50 rarely coincide; 95% of cash per trade; costless same-bar backtest.
@@ -201,9 +201,12 @@ worse IS Sharpe of the two models. Real SPY half-spread median 0.6–0.8% of mid
 | highest relative volume after each quarter end (hindsight: full-day volume) | +64 (t 2.7) · +108 (t 2.1) | +73 · +41 |
 | largest opening gap in the window (no hindsight, often not the report day) | −8 · −24 | +70 · +36 |
 | first earnings headline in Alpaca/Benzinga news (real time; only 144 of 400 found) | −15 · +57 (t 0.9) | +81 · −22 |
-The volume rule also picked non-earnings days (index rebalances, option expiries). The apparent edge depends on how
-days were chosen, so it is not adopted. Next: exact release times from SEC EDGAR 8-K Item 2.02 filings — needs the
-repository secret `SEC_USER_AGENT` ("Name contact@email", SEC policy); the code path is `EARN_IDENT=edgar`.
+| **exact release times, SEC EDGAR 8-K Item 2.02 (Dec 25, run 51777368306; 387 events of 440 releases)** | **+2.5 (t 0.1) · −41 (t −1.2)** | **+4 · −6** |
+The volume rule also picked non-earnings days (index rebalances, option expiries). **Closed, not adopted:** with exact dates the edge is gone, so it came from
+choosing the days with hindsight. Of the 14 variants the one that leads in-sample is drift_10 (hold 10 sessions in the direction of the EPS surprise): +41 (t 0.9) ·
++81 (t 1.1) bps per trade, both together t ~1.4: not distinguishable from luck, and not compared with SPY over the same days (positions overlap, up to more than
+100% of the capital). `fade` >= 2% is +83 (t 2.2) later but −18 in-sample. An earlier run the same day (51777054448) is invalid: EDGAR's times are UTC, the code read
+them as New York time and lost every report before the open. The contact is the repository secret `SEC_USER_AGENT`; mode `earnings`.
 
 ### Intraday improvement levers — research.py --improve (trending stocks, 3 bps/side)
 | method → in-sample choice | IS net base → chosen | OOS net base → chosen |
