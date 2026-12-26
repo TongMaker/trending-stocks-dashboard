@@ -17,6 +17,9 @@ Result of the second run: only S passes, narrowly: no trade against the news, H 
 Mode trending_news_filter, declared before its run: that rule inside the engine (a skipped trade frees the place for another one; the news of the
 signal's minute, not of the fill). It goes into the bot if the five methods together do better in both periods, also with headlines 10 minutes late, and
 in at least 75% of 40 runs that each leave out a random fifth of the stocks. Limits 0.2 / 0.4, half-lives 2 / 8 h and 30 minutes are shown beside it.
+Result: passed. Five methods together after costs +2.61 -> +3.31% (to Aug 20), -1.88 -> -0.59% (since), t +1.99 over all days; 10 minutes late +3.65 / -0.75%;
+better in 40 of 40 runs without a random fifth of the stocks. In the bot since Dec 26 2026 (trader.py); both periods positive: no.
+Mode trending_news_live: one live round on the Actions machine, compared with these numbers at the same moments.
 The bot itself is worth switching on again only if its result after costs (3 bps per side) is positive in both."""
 from __future__ import annotations
 
