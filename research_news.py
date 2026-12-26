@@ -13,6 +13,10 @@ Second run, Dec 26 2026: the first run on these data passed nothing (model t +0.
 good news. Ratings and legal trouble are now read by fixed rules (news.tone_of). Because this is a second look at the same months, S must ALSO beat
 chance: the news is shuffled among the trades of a month 2,000 times, the best of the nine rules is chosen again each time; at most 5% may do as well.
 The factor is adopted where it improves that period AND Aug 21 - Dec 24, and the improvement has t >= 2 over all days.
+Result of the second run: only S passes, narrowly: no trade against the news, H = 4 (+4.0 / +4.9 bps per dollar, t 2.03, chance 1.6%).
+Mode trending_news_filter, declared before its run: that rule inside the engine (a skipped trade frees the place for another one; the news of the
+signal's minute, not of the fill). It goes into the bot if the five methods together do better in both periods, also with headlines 10 minutes late, and
+in at least 75% of 40 runs that each leave out a random fifth of the stocks. Limits 0.2 / 0.4, half-lives 2 / 8 h and 30 minutes are shown beside it.
 The bot itself is worth switching on again only if its result after costs (3 bps per side) is positive in both."""
 from __future__ import annotations
 
@@ -168,7 +172,7 @@ def by_day(days, x):
 
 
 def parts(days, x, scale=1e4, unit="bps"):
-    old = np.array([d < SPLIT for d in days])
+    old = np.array([d < SPLIT for d in days], bool)
     x = np.asarray(x, float)
     f = lambda m: f"{x[m].mean()*scale:+.1f} (t {t_of(by_day([d for d, k in zip(days, m) if k], x[m])):+.1f}, n {int(m.sum()):,})" if m.any() else "-"
     return f"to Aug 20 {f(old)} | since {f(~old)} {unit}"
@@ -315,25 +319,49 @@ def lists_of(D, news, days, W):
     return out
 
 
+GRID = [(h, m) for h in range(9, 16) for m in range(0, 60, 5) if (9, 30) <= (h, m)]                # the minutes at which a 5-minute bar can end
+SLOT = {hm: i for i, hm in enumerate(GRID)}
+DROPS = 40
+VETO = {}                                          # name -> (news[day * len(GRID) + slot, stock], {day: number}, {stock: number}, limit); set before the workers start
+
+
+def with_news(m, name):
+    """The method m without its signals against the news."""
+    news, di, ni, limit = VETO[name]
+    plain = m.decide
+
+    def decide(b, sym=None):
+        side = plain(b, sym)
+        j = SLOT.get((b["end"].hour, b["end"].minute))
+        if side and j is not None and b["day"] in di and news[di[b["day"]] * len(GRID) + j, ni[sym]] * (1 if side == "long" else -1) < -limit:
+            return None
+        return side
+    m.decide = decide
+    return m
+
+
 def play(job):
     """One quarter: every list variant x every method -> [[(daily returns, trades), ...], ...]. Bars only for the days a stock is on one of the lists."""
     from research_smallday import D
-    lo, hi, variants, keys = job
+    lo, hi, variants, keys = job                    # a variant: {day: stocks}, or (that, the name of a VETO)
+    variants = [v if isinstance(v, tuple) else (v, None) for v in variants]
     first, last = (lo - timedelta(days=35)).isoformat(), hi.isoformat()
     ser = {5: {}, 15: {}}
     for s in [*P.UNIVERSE, "SPY"]:
-        on = {d for a in variants for d, v in a.items() if s in v or s == "SPY"}
+        on = {d for a, _ in variants for d, v in a.items() if s in v or s == "SPY"}
         rows = [dict(zip("tohlcv", r)) for r in D["rows5"].get(s, []) if first <= r[0][:10] <= last]
         for tf in ser if on else ():
             ser[tf][s] = [b for b in S.add_indicators(S.to_bars(rows if tf == 5 else S.resample(rows, tf), tf)) if b["day"] in on]
     out = []
-    for allowed in variants:
+    for allowed, veto in variants:
         out.append([])
         for key in keys:
             v = S.LIVE_VARIANTS.get(key, {})
             m = S.make(key, ser[v.get("tf", 5)]["SPY"], **v.get("cfg", {}))
             m.allowed = allowed
             m.p.costs = S.Costs(slippage_bps=2.0, half_spread_bps=1.0)
+            if veto:
+                with_news(m, veto)
             r = S.simulate({s: b for s, b in ser[v.get("tf", 5)].items() if s != "SPY" and b}, m, 100_000.0, days=(lo, hi))
             eq = [100_000.0] + [x[1] for x in r["curve"]]
             out[-1].append(({d: b / a - 1 for (d, _), a, b in zip(r["curve"], eq, eq[1:])},
@@ -348,6 +376,53 @@ def figures(r, days):
     return f"to Aug 20 {f(old)} | since {f(~old)}"
 
 
+def simulate(days, variants, keys):
+    """[(daily returns, trades)] of every variant x method, the months in parallel."""
+    months = {}
+    for d in days:
+        months.setdefault((d.year, d.month), []).append(d)
+    jobs = [(q[0], q[-1], [({d: a[d] for d in q}, v) for a, v in variants], keys) for q in months.values()]
+    with mp.get_context("fork").Pool(4, maxtasksperchild=1) as ex:
+        got = ex.map(play, jobs, chunksize=1)
+    return [({d: x for q in got for d, x in q[v][k][0].items()}, [t for q in got for t in q[v][k][1]]) for v in range(len(variants)) for k in range(len(keys))]
+
+
+def part_filter(D, weighed, names):
+    """The adopted rule inside the engine, and how much it depends on details."""
+    days, keys, t0 = [d for d in D["sess"] if d >= START], ["bbmr", "gapgo", "st", "v3", "ema"], time.time()
+    moments, di, ni = [at(d, *hm) for d in days for hm in GRID], {d: i for i, d in enumerate(days)}, {s: i for i, s in enumerate(names)}
+    for name, late, h, limit in (("rule", 0, 4, 0.3), ("10 minutes late", 480, 4, 0.3), ("30 minutes late", 1680, 4, 0.3), ("limit 0.2", 0, 4, 0.2), ("limit 0.4", 0, 4, 0.4), ("half-life 2 h", 0, 2, 0.3), ("half-life 8 h", 0, 8, 0.3)):
+        w = {s: [(x[0] + late, *x[1:]) for x in v] for s, v in weighed.items()}
+        VETO[name] = (N.relative(*N.News(w, names).table(moments, h), len(GRID))[0], di, ni, limit)
+    print(f"news tables ready | {time.time()-t0:.0f}s", flush=True)
+    base = lists_of(D, {"names": names, "pre": np.zeros((len(days), len(names)))}, days, 0.0)
+    rnd = random.Random(11)
+    drops = [set(rnd.sample(names, len(names) // 5)) for _ in range(DROPS)]
+    variants = [(base, None)] + [(base, n) for n in VETO]
+    for x in drops:
+        less = {d: v - x for d, v in base.items()}
+        variants += [(less, None), (less, "rule")]
+    res, old = simulate(days, variants, keys), np.array([d < SPLIT for d in days])
+    daily = lambda i: np.array([np.mean([p[0].get(d.isoformat(), 0.0) for p in res[5 * i:5 * i + 5]]) for d in days])
+    now, gains = daily(0), {}
+    print(f"F as now           | {figures(now, days)} | {sum(len(p[1]) for p in res[:5])} trades | {len(res)} simulations, {time.time()-t0:.0f}s", flush=True)
+    for i, name in enumerate(VETO, 1):
+        r = daily(i)
+        gains[name] = g = r - now
+        print(f"F {name:16s} | {figures(r, days)} | {sum(len(p[1]) for p in res[5*i:5*i+5])} trades | gain bps a day {parts(days, g)}, t {t_of(g):+.2f}", flush=True)
+    for what, pick in [(k, lambda t, j, k=k: keys[j] == k) for k in keys] + [(s, lambda t, j, s=s: t[1] == s) for s in ("long", "short")]:
+        q = [[(datetime.fromisoformat(t[2]).astimezone(S.ET).date(), t[3]) for j, p in enumerate(res[5 * i:5 * i + 5]) for t in p[1] if pick(t, j)] for i in (0, 1)]
+        print(f"F {what:6s} per trade after costs: as now {parts([x[0] for x in q[0]], [x[1] for x in q[0]])} || with the rule {parts([x[0] for x in q[1]], [x[1] for x in q[1]])}", flush=True)
+    a = len(VETO) + 1
+    left = [(daily(a + 2 * k + 1) - daily(a + 2 * k)) for k in range(len(drops))]
+    share, both = np.mean([g.mean() > 0 for g in left]), np.mean([g[old].mean() > 0 and g[~old].mean() > 0 for g in left])
+    ok = all(gains[n][m].mean() > 0 for n in ("rule", "10 minutes late") for m in (old, ~old)) and share >= 0.75
+    print(f"F without a random fifth of the stocks: better in {share:.0%} of {len(left)} runs, in both periods in {both:.0%}; gain bps a day from {min(g.mean() for g in left)*1e4:+.2f} to {max(g.mean() for g in left)*1e4:+.2f}", flush=True)
+    r = now + gains["rule"]
+    print(f"VERDICT rule: {'goes into the bot' if ok else 'does not go into the bot'} | bot worth switching on (positive after costs in both periods): "
+          f"{'yes' if np.prod(1 + r[old]) > 1 and np.prod(1 + r[~old]) > 1 else 'no'}", flush=True)
+
+
 def part_ls(D, flow):
     days, keys = [d for d in D["sess"] if d >= START], ["bbmr", "gapgo", "st", "v3", "ema"]
     t0, pre = time.time(), {}
@@ -357,13 +432,7 @@ def part_ls(D, flow):
     for h in HALF_LIFE:
         for W in (0.5, 1.0, 2.0):
             variants[f"news {h} h x {W}"] = lists_of(D, {"names": flow.names, "pre": pre[h]}, days, W)
-    quarters = {}
-    for d in days:
-        quarters.setdefault((d.year, (d.month - 1) // 3), []).append(d)
-    jobs = [(q[0], q[-1], [{d: a[d] for d in q} for a in variants.values()], keys) for q in quarters.values()]
-    with mp.get_context("fork").Pool(4, maxtasksperchild=1) as ex:
-        got = ex.map(play, jobs, chunksize=1)
-    res = [({d: x for q in got for d, x in q[v][k][0].items()}, [t for q in got for t in q[v][k][1]]) for v in range(len(variants)) for k in range(len(keys))]
+    res = simulate(days, [(a, None) for a in variants.values()], keys)
     print(f"{len(res)} simulations | {time.time()-t0:.0f}s", flush=True)
     book, base = {}, None
     o2c = {s: {b["d"]: b["c"] / b["o"] - 1 for b in v} for s, v in D["daily"].items()}
@@ -382,18 +451,16 @@ def part_ls(D, flow):
           f"{'ADOPT' if g[old].mean() > 0 and g[~old].mean() > 0 and t_of(g) >= 2 else 'no pass'}", flush=True)
     # S: the trades of today's list
     T = [(k, *t) for k, p in zip(keys, res[:5]) for t in p[1]]
-    grid = [(h, m) for h in range(9, 16) for m in range(0, 60, 5) if (9, 30) <= (h, m)]
-    moment = {hm: i for i, hm in enumerate(grid)}
     best, xs = [], []
     for h in HALF_LIFE:
-        news, _ = N.relative(*flow.table([at(d, *hm) for d in days for hm in grid], h), len(grid))
+        news, _ = N.relative(*flow.table([at(d, *hm) for d in days for hm in GRID], h), len(GRID))
         di, ni, x, y, dd, kk = {d: i for i, d in enumerate(days)}, {s: i for i, s in enumerate(flow.names)}, [], [], [], []
         for k, s, side, t, ret in T:
             e = datetime.fromisoformat(t).astimezone(S.ET)
-            j = moment.get((e.hour, e.minute))
+            j = SLOT.get((e.hour, e.minute))
             if j is None or e.date() not in di:
                 continue
-            x.append(news[di[e.date()] * len(grid) + j, ni[s]] * (1 if side == "long" else -1))
+            x.append(news[di[e.date()] * len(GRID) + j, ni[s]] * (1 if side == "long" else -1))
             y.append(ret)
             dd.append(e.date())
             kk.append(k)
@@ -463,6 +530,8 @@ def main():
     describe(rows, weighed)
     D = load(t0)
     names = [s for s in P.UNIVERSE if s in D["rows5"]]
+    if "--filter" in sys.argv:
+        return part_filter(D, weighed, names)
     flow = N.News(weighed, names)
     part_e(weighed, D)
     moments = [at(d, int(t[:2]), 0) for d in D["sess"] for t in TIMES]
