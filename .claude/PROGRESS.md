@@ -21,7 +21,7 @@
   trending stocks (Day-trade picks top 10), long/short, brackets. All 5 positive in-sample, ~−2% OOS: no proven edge
   on 5-min IEX data (40+ variants, 20 methods, ML filter tried). Live since Dec 22: 18 closed, 6 won, −$4.68 in total. **Paused since Dec 24 (row 47).** Since Dec 26
   it also opens no trade against the live news (row 62): smaller loss in the test, still no profit. When it is switched on again: the first day's news may take ~10 min to load (no trade until
-  then), and the backtest on the page and the live comparison (`livecheck.py`) do not know the news rule: trades it skipped will show there as missing.
+  then), and the backtest on the page does not know the news rule (the headlines are not public).
 - **Options (`OPT_STRATEGY` default `bps_20d_7+trend:0.25`; put book retired Dec 23, row 33):** weekly bull put spread
   (several contracts), only while SPY > 200-day average; shared
   collateral check; retired books managed only. Real prices 2024-02 → 2026-12 with the strikes the bot really takes (row 58):
