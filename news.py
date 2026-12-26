@@ -7,7 +7,8 @@ Alpaca's own news has a new provider (fiscal.ai) and starts only on Apr 29 2026,
 1. Collect   an item is usable DELAY seconds after its release time.
 2. Clean     what is left out (weight 0): the headline does not name the company; it only reports a price move (the model already sees the price); it is
              an opinion, a list or a fund's holdings and not an event; a bank of the list is only the author of a rating on another company.
-3. Tone      -1 (bad) .. +1 (good) from a language model for financial news (research_news.tones).
+3. Tone      -1 (bad) .. +1 (good) from a language model for financial news (research_news.tones). It misreads two kinds of headline (it calls "lowers price
+             target to $132" good and "sued by the Justice Department" neutral), so ratings and legal trouble are read by fixed rules: `tone_of`.
 4. Weight    focus x newness: focus = 1 / number of our companies in the headline; newness = 1 - largest word overlap with the stock's headlines of 24 hours.
 5. Fade      pressure(stock, now) = sum of weight x tone x 0.5^(age / half-life).
 6. Relative  news = tanh((pressure - average pressure of all stocks now) / usual spread of the pressures, last 20 sessions), -1 .. +1.
@@ -94,13 +95,35 @@ def kind(sym, text):
     return "opinion" if OPINION.search(text) or re.match(rf"\W*(?:{NAMES[sym]})[^:]{{0,22}}:\s", text) else "news"
 
 
+UP, DOWN = r"(?:raise|lift|hike|boost|increase|up)(?:s|d|ed|ing)?", r"(?:lower|cut|trim|reduce|slash|decrease|drop)(?:s|d|ed|ting|ping|ing)?"
+GOOD = re.compile(rf"\bupgrad|\b{UP}\b.{{0,60}}\b(?:price target|target|PT)\b|(?:price target|target|PT)\b.{{0,25}}\b(?:raised?|lifted|hiked|boosted|increased)\b", re.I)
+POOR = re.compile(rf"\bdowngrad|\b{DOWN}\b.{{0,60}}\b(?:price target|target|PT)\b|(?:price target|target|PT)\b.{{0,25}}\b(?:lowered|cut|trimmed|reduced|slashed)\b", re.I)
+START = re.compile(r"\b(?:initiat|assum|resum|start)\w*\b.{0,60}\b(?:(buy|overweight|outperform|positive)|(sell|underweight|underperform|reduce|negative)|neutral|hold|equal|market perform|sector)", re.I)
+LEGAL = re.compile(r"\b(?:sued|sues|lawsuits?|fined|antitrust|subpoena\w*|probes?|investigat(?:e|es|ed|ing|ions?)|recalls?|indict\w*|class action)\b", re.I)
+
+
+def tone_of(text, model):
+    """(tone, type): type = rating, legal, results or other. A rating counts by what changed: grade first, then price target; only confirmed = 0."""
+    if re.search(r"upgrad|downgrad", text, re.I):
+        return (0.9 if re.search("upgrad", text, re.I) else -0.9), "rating"
+    if GOOD.search(text) or POOR.search(text):
+        return (0.9 if GOOD.search(text) and not POOR.search(text) else -0.9 if not GOOD.search(text) else 0.0), "rating"
+    if m := START.search(text):
+        return (0.9 if m[1] else -0.9 if m[2] else 0.0), "rating"
+    if re.search(r"\b(?:maintains?|reiterates?|reaffirms?|keeps?)\b.{0,60}\b(?:buy|overweight|outperform|neutral|hold|sell|underweight|rating|perform)\b", text, re.I):
+        return 0.0, "rating"
+    if LEGAL.search(text):
+        return (model if abs(model) >= 0.3 else -0.9), "legal"
+    return model, "results" if re.search(r"earnings|revenue|profit|quarter|\bQ[1-4]\b|guidance|outlook|\bEPS\b|\bsales\b|deliveries", text, re.I) else "other"
+
+
 def words(text):
     return frozenset(w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP)
 
 
 # ---------------------------------------------------------------- 4. weight
 def weigh(rows, names):
-    """rows [id, time, headline, source, symbol, tone], oldest first -> {stock: [(usable from, weight, tone, kind), ...]}; other companies' items are left out."""
+    """rows [id, time, headline, source, symbol, tone of the model], oldest first -> {stock: [(usable from, weight, tone, kind, type), ...]}; other companies' items are left out."""
     out, seen, names = {}, {}, set(names)
     for _, t, text, _, s, tone in rows:
         if s not in names or (k := kind(s, text)) == "other company":
@@ -109,8 +132,9 @@ def weigh(rows, names):
         old = [x for x in seen.get(s, ()) if x[0] > t - 86400]
         new = 1 - max((len(bag & b) / len(bag | b) for _, b in old if bag | b), default=0.0)
         seen[s] = old + [(t, bag)]
+        sign, what = tone_of(text, tone)
         w = new / sum(bool(r.search(text)) for r in IS.values()) if k == "news" else 0.0
-        out.setdefault(s, []).append((t, w, tone, k))
+        out.setdefault(s, []).append((t, w, sign, k, what))
     return out
 
 

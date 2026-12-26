@@ -9,6 +9,9 @@ M. Model    the ridge regression of research_memory.py (10 price facts -> which 
 L. List     the Day-trade score plus W x news at 09:25 ET, W = 0.5, 1, 2 (price facts together: 3.5) -> another top 10 for the bot.
 S. Signals  the bot's five methods; a trade's size x (1 + B x side x news), B = 0.5 or 1, or no trade against the news (news x side < -0.3).
 Choice: half-life H = 1, 4 or 24 hours, W and B on Jan 2 - Aug 20 2026 alone (the block's usual split; the headlines go back one year).
+Second run, Dec 26 2026: the first run on these data passed nothing (model t +0.4, list t -0.2, signals t +1.99), but its reader called "lowers price target"
+good news. Ratings and legal trouble are now read by fixed rules (news.tone_of). Because this is a second look at the same months, S must ALSO beat
+chance: the news is shuffled among the trades of a month 2,000 times, the best of the nine rules is chosen again each time; at most 5% may do as well.
 The factor is adopted where it improves that period AND Aug 21 - Dec 24, and the improvement has t >= 2 over all days.
 The bot itself is worth switching on again only if its result after costs (3 bps per side) is positive in both."""
 from __future__ import annotations
@@ -112,7 +115,7 @@ def items():
     x = saved()
     if len(x["rows"]) < len(P.UNIVERSE):
         raise SystemExit("headlines missing: run mode trending_news_fetch first")
-    got = tones([t for t, _ in CHECK])
+    got = [N.tone_of(t, g)[0] for (t, _), g in zip(CHECK, tones([t for t, _ in CHECK]))]
     ok = [(g > 0.3) - (g < -0.3) == want for (_, want), g in zip(CHECK, got)]
     print(f"reading test: {sum(ok)} of {len(ok)} invented headlines read correctly; wrong: " + "; ".join(f"{t} {g:+.2f}" for (t, _), g, o in zip(CHECK, got, ok) if not o), flush=True)
     return sorted(([*r, x["tone"].get(r[2], 0.0)] for v in x["rows"].values() for r in v), key=lambda r: r[1])
@@ -178,7 +181,7 @@ def part_e(weighed, D):
     spy, sessions = G["SPY"], [d for d in D["sess"] if d >= START]
     rows = {k: [] for k in ("news", "overnight")}
     for s, v in weighed.items():
-        for t, w, tone, _ in v:
+        for t, w, tone, _, what in v:
             if w < 0.5 or abs(tone) < 0.8:
                 continue
             e = datetime.fromtimestamp(t, S.ET)
@@ -198,14 +201,16 @@ def part_e(weighed, D):
                 continue
             ret = lambda j: side * ((RM.lastof(g[3][:j + 1]) / g[0][k] - 1) - (RM.lastof(m[3][:j + 1]) / m[0][k] - 1))
             before = side * (g[0][k] / g[0][max(0, k - 3)] - 1) if k >= 3 and np.isfinite(g[0][max(0, k - 3)]) else np.nan
-            rows[kind].append((d, before, *(ret(j) for j in (k + 2, k + 5, k + 11, 77))))
+            rows[kind].append((d, what, before, *(ret(j) for j in (k + 2, k + 5, k + 11, 77))))
     for kind, r in rows.items():
-        if not r:
-            continue
-        days = [x[0] for x in r]
-        print(f"E {kind}: {len(r):,} clear headlines " + ("" if kind == "overnight" else f"| already gone in the 15 minutes before: {np.nanmean([x[1] for x in r])*1e4:+.1f} bps"), flush=True)
-        for j, name in enumerate(("15 minutes", "30 minutes", "1 hour", "to the close"), 2):
-            print(f"E {kind:13s} then in its direction, against SPY, before costs (6 bps), {name:12s}: {parts(days, [x[j] for x in r])}", flush=True)
+        gone = "" if kind == "overnight" else f"| already gone in the 15 minutes before: {np.nanmean([x[2] for x in r])*1e4:+.1f} bps"
+        print(f"E {kind}: {len(r):,} clear headlines {gone}", flush=True)
+        for j, name in enumerate(("15 minutes", "30 minutes", "1 hour", "to the close"), 3):
+            print(f"E {kind:9s} then in its direction, against SPY, before costs (6 bps), {name:12s}: {parts([x[0] for x in r], [x[j] for x in r])}", flush=True)
+        for what in ("rating", "results", "legal", "other"):
+            q = [x for x in r if x[1] == what]
+            if len(q) > 30:
+                print(f"E {kind:9s} {what:8s} 1 hour: {parts([x[0] for x in q], [x[5] for x in q])} || to the close: {parts([x[0] for x in q], [x[6] for x in q])}", flush=True)
 
 
 # ---------------------------------------------------------------- M: the weighted model
@@ -379,7 +384,7 @@ def part_ls(D, flow):
     T = [(k, *t) for k, p in zip(keys, res[:5]) for t in p[1]]
     grid = [(h, m) for h in range(9, 16) for m in range(0, 60, 5) if (9, 30) <= (h, m)]
     moment = {hm: i for i, hm in enumerate(grid)}
-    best = []
+    best, xs = [], []
     for h in HALF_LIFE:
         news, _ = N.relative(*flow.table([at(d, *hm) for d in days for hm in grid], h), len(grid))
         di, ni, x, y, dd, kk = {d: i for i, d in enumerate(days)}, {s: i for i, s in enumerate(flow.names)}, [], [], [], []
@@ -393,6 +398,7 @@ def part_ls(D, flow):
             dd.append(e.date())
             kk.append(k)
         x, y, o = np.array(x), np.array(y), np.array([d < SPLIT for d in dd])
+        xs.append(x)
         print(f"S half-life {h:2d} h, all {len(y):,} trades after costs: {parts(dd, y)}", flush=True)
         for name, m in (("with the news (> +0.3)", x > 0.3), ("neutral", np.abs(x) <= 0.3), ("against the news (< -0.3)", x < -0.3)):
             print(f"S half-life {h:2d} h, {name:26s}: {parts([d for d, q in zip(dd, m) if q], y[m])}", flush=True)
@@ -407,7 +413,25 @@ def part_ls(D, flow):
             c = [np.corrcoef(x[q & m], y[q & m])[0, 1] if (q & m).sum() > 20 and x[q & m].std() > 0 else float("nan") for m in (o, ~o)]
             print(f"S half-life {h:2d} h, {k:5s}: {int(q.sum())} trades, result {y[q].mean()*1e4:+.1f} bps, correlation of news and result {c[0]:+.3f} (to Aug 20), {c[1]:+.3f} (since)", flush=True)
     a = max(best)
-    print(f"PICK S: {a[3]} (best to Aug 20) | better by {a[0]:+.1f}, since {a[1]:+.1f} bps per dollar, t {a[2]:+.2f} | {'ADOPT' if a[0] > 0 and a[1] > 0 and a[2] >= 2 else 'no pass'}", flush=True)
+
+    def rules(X):
+        """[(gain per dollar to Aug 20, since, all)] of the nine rules for news values X[half-life, trade]"""
+        W = [w for x in X for w in (1 + 0.5 * x, 1 + x, (x >= -0.3) * 1.0)]
+        g = lambda w, m: (w[m] * y[m]).sum() / w[m].sum() - y[m].mean()
+        return [(g(w, o), g(w, ~o), g(w, o | ~o)) for w in W]
+    real = max(rules(xs))
+    rng, month, X = np.random.default_rng(1), np.array([d.year * 12 + d.month for d in dd]), np.array(xs)
+    groups, as_good = [np.flatnonzero(month == m) for m in np.unique(month)], 0
+    for _ in range(2000):
+        i = np.arange(len(y))
+        for q in groups:
+            i[q] = rng.permutation(q)
+        z = max(rules(X[:, i]))
+        as_good += z[0] > 0 and z[1] > 0 and z[2] >= real[2]
+    chance = as_good / 2000
+    print(f"CHANCE S: shuffled news does as well in {chance:.1%} of 2,000 tries (best rule: {real[0]*1e4:+.1f} to Aug 20, {real[1]*1e4:+.1f} since, {real[2]*1e4:+.1f} bps per dollar in all)", flush=True)
+    print(f"PICK S: {a[3]} (best to Aug 20) | better by {a[0]:+.1f}, since {a[1]:+.1f} bps per dollar, t {a[2]:+.2f}, chance {chance:.1%} | "
+          f"{'ADOPT' if a[0] > 0 and a[1] > 0 and a[2] >= 2 and chance <= 0.05 else 'no pass'}", flush=True)
 
 
 def _group(days, x):
@@ -427,7 +451,7 @@ def describe(rows, weighed):
     print("usable items per stock: " + ", ".join(f"{s} {k}" for k, s in n), flush=True)
     use = [r for r in rows if N.kind(r[4], r[2]) == "news"]
     for r in random.Random(5).sample(use, min(len(use), 24)):                              # a small sample, to judge the reading
-        print(f"SAMPLE tone {r[5]:+.2f} | {r[4]} | {r[2][:100]}", flush=True)
+        print(f"SAMPLE tone {N.tone_of(r[2], r[5])[0]:+.2f} (model {r[5]:+.2f}) | {r[4]} | {r[2][:100]}", flush=True)
 
 
 def main():
