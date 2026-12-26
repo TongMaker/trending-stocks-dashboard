@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, trending_news]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -70,6 +70,16 @@ jobs:
         run: python -u tools/live_page.py --print && npm i --no-save --silent playwright-core && node tools/live_click.js
       - if: inputs.mode == 'intraday_memory'
         run: pip install numpy && python -u research_memory.py
+      - if: inputs.mode == 'trending_news'               # headlines with their tone: downloaded and read once
+        uses: actions/cache/restore@v4
+        with: { path: trending_news.json.gz, key: trending-news-none, restore-keys: trending-news- }
+      - if: inputs.mode == 'trending_news'
+        run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q numpy transformers
+          python -u research_news.py
+      - if: ${{ always() && hashFiles('trending_news.json.gz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: trending_news.json.gz, key: "trending-news-${{ hashFiles('trending_news.json.gz') }}" }
       - if: inputs.mode == 'livecheck'                     # practice run: prints, saves nothing
         run: pip install numpy && python -u livecheck.py 2026-12-22
       - if: inputs.mode == 'order_check'
