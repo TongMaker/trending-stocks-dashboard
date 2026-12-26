@@ -44,29 +44,12 @@ import strategy as S
 START, SPLIT, END = date(2026, 1, 2), date(2026, 8, 21), date(2026, 12, 24)
 NEWS_FROM, PRICES_FROM = date(2025, 12, 26), date(2025, 1, 2)          # the model learns the price facts from the year before
 FILE = "finnhub_news.json.gz"                    # the headlines with their tone (Actions cache; never committed: the texts belong to Benzinga)
-MODEL = "mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis"          # Apache 2.0, trained before 2024: it cannot know what came later
 HALF_LIFE = (1, 4, 24)                            # hours
 COST = 3e-4                                       # per side
 TIMES = {"10:00": 6, "11:00": 18, "12:00": 30, "13:00": 42, "14:00": 54}
 
 
 # ---------------------------------------------------------------- headlines
-def tones(texts):
-    """Tone of every headline, -1 to +1."""
-    import torch
-    from transformers import AutoModelForSequenceClassification, AutoTokenizer
-    tok, net = AutoTokenizer.from_pretrained(MODEL), AutoModelForSequenceClassification.from_pretrained(MODEL).eval()
-    label = {v.lower(): int(k) for k, v in net.config.id2label.items()}
-    order, out = sorted(range(len(texts)), key=lambda i: len(texts[i])), [0.0] * len(texts)
-    with torch.inference_mode():
-        for i in range(0, len(order), 64):
-            idx = order[i:i + 64]
-            p = net(**tok([texts[k] for k in idx], return_tensors="pt", padding=True, truncation=True, max_length=64)).logits.softmax(-1)
-            for k, x in zip(idx, (p[:, label["positive"]] - p[:, label["negative"]]).tolist()):
-                out[k] = round(x, 3)
-    return out
-
-
 def saved():
     if os.path.exists(FILE):
         with gzip.open(FILE, "rt") as fh:
@@ -101,7 +84,7 @@ def collect():
         list(ex.map(one, P.UNIVERSE))
     todo = sorted({r[2] for s, v in x["rows"].items() for r in v if N.kind(s, r[2]) == "news"} - set(x["tone"]))
     t0 = time.time()
-    x["tone"].update(zip(todo, tones(todo)))
+    x["tone"].update(zip(todo, N.tones(todo)))
     save(x)
     print(f"tone of {len(todo):,} headlines in {time.time()-t0:.0f}s", flush=True)
 
@@ -119,7 +102,7 @@ def items():
     x = saved()
     if len(x["rows"]) < len(P.UNIVERSE):
         raise SystemExit("headlines missing: run mode trending_news_fetch first")
-    got = [N.tone_of(t, g)[0] for (t, _), g in zip(CHECK, tones([t for t, _ in CHECK]))]
+    got = [N.tone_of(t, g)[0] for (t, _), g in zip(CHECK, N.tones([t for t, _ in CHECK]))]
     ok = [(g > 0.3) - (g < -0.3) == want for (_, want), g in zip(CHECK, got)]
     print(f"reading test: {sum(ok)} of {len(ok)} invented headlines read correctly; wrong: " + "; ".join(f"{t} {g:+.2f}" for (t, _), g, o in zip(CHECK, got, ok) if not o), flush=True)
     return sorted(([*r, x["tone"].get(r[2], 0.0)] for v in x["rows"].values() for r in v), key=lambda r: r[1])
@@ -152,10 +135,6 @@ def load(t0):
     SD.D.update(rows5=rows5, daily=daily, sess=sess)
     print(f"{len(sess)} sessions, 5-minute bars {sum(map(len, rows5.values())):,} for {len(rows5)} symbols | {time.time()-t0:.0f}s", flush=True)
     return SD.D
-
-
-def at(d, hh, mm):
-    return datetime(d.year, d.month, d.day, hh, mm, tzinfo=S.ET).timestamp()
 
 
 def t_of(x):
@@ -319,10 +298,9 @@ def lists_of(D, news, days, W):
     return out
 
 
-GRID = [(h, m) for h in range(9, 16) for m in range(0, 60, 5) if (9, 30) <= (h, m)]                # the minutes at which a 5-minute bar can end
-SLOT = {hm: i for i, hm in enumerate(GRID)}
+SLOT = {hm: i for i, hm in enumerate(N.GRID)}
 DROPS = 40
-VETO = {}                                          # name -> (news[day * len(GRID) + slot, stock], {day: number}, {stock: number}, limit); set before the workers start
+VETO = {}                                          # name -> (news[day * len(N.GRID) + slot, stock], {day: number}, {stock: number}, limit); set before the workers start
 
 
 def with_news(m, name):
@@ -333,7 +311,7 @@ def with_news(m, name):
     def decide(b, sym=None):
         side = plain(b, sym)
         j = SLOT.get((b["end"].hour, b["end"].minute))
-        if side and j is not None and b["day"] in di and news[di[b["day"]] * len(GRID) + j, ni[sym]] * (1 if side == "long" else -1) < -limit:
+        if side and j is not None and b["day"] in di and news[di[b["day"]] * len(N.GRID) + j, ni[sym]] * (1 if side == "long" else -1) < -limit:
             return None
         return side
     m.decide = decide
@@ -390,10 +368,10 @@ def simulate(days, variants, keys):
 def part_filter(D, weighed, names):
     """The adopted rule inside the engine, and how much it depends on details."""
     days, keys, t0 = [d for d in D["sess"] if d >= START], ["bbmr", "gapgo", "st", "v3", "ema"], time.time()
-    moments, di, ni = [at(d, *hm) for d in days for hm in GRID], {d: i for i, d in enumerate(days)}, {s: i for i, s in enumerate(names)}
+    moments, di, ni = [N.at(d, *hm) for d in days for hm in N.GRID], {d: i for i, d in enumerate(days)}, {s: i for i, s in enumerate(names)}
     for name, late, h, limit in (("rule", 0, 4, 0.3), ("10 minutes late", 480, 4, 0.3), ("30 minutes late", 1680, 4, 0.3), ("limit 0.2", 0, 4, 0.2), ("limit 0.4", 0, 4, 0.4), ("half-life 2 h", 0, 2, 0.3), ("half-life 8 h", 0, 8, 0.3)):
         w = {s: [(x[0] + late, *x[1:]) for x in v] for s, v in weighed.items()}
-        VETO[name] = (N.relative(*N.News(w, names).table(moments, h), len(GRID))[0], di, ni, limit)
+        VETO[name] = (N.relative(*N.News(w, names).table(moments, h), len(N.GRID))[0], di, ni, limit)
     print(f"news tables ready | {time.time()-t0:.0f}s", flush=True)
     base = lists_of(D, {"names": names, "pre": np.zeros((len(days), len(names)))}, days, 0.0)
     rnd = random.Random(11)
@@ -423,11 +401,30 @@ def part_filter(D, weighed, names):
           f"{'yes' if np.prod(1 + r[old]) > 1 and np.prod(1 + r[~old]) > 1 else 'no'}", flush=True)
 
 
+def part_live():
+    """The live factor (news.refresh, just loaded from Finnhub) against the study's own numbers at the same moments."""
+    N.refresh()
+    print("LIVE " + json.dumps(N.read_run("news")), flush=True)
+    live, study = N.rows_of(N.cached()), items()
+    days = [date.fromisoformat(d["date"]) for d in A.trade("GET", f"/v2/calendar?start=2026-10-01&end={END}")]
+    a, b = [], []
+    for d in days[-3:]:
+        for hm in ((9, 45), (11, 0), (12, 30)):
+            now, before = N.at(d, *hm), [x for x in days if x < d]
+            x, y = (N.values([r for r in rows if r[1] + N.DELAY <= now], before, now) for rows in (live, study))
+            a += x.values()
+            b += y.values()
+            print(f"LIVE {d} {hm[0]}:{hm[1]:02d} largest difference {max(abs(x[s] - y[s]) for s in x):.3f}", flush=True)
+    a, b = np.array(a), np.array(b)
+    veto = [((v < -N.LIMIT) * 1 - (v > N.LIMIT)) for v in (a, b)]
+    print(f"LIVE against the study: {len(a)} values, correlation {np.corrcoef(a, b)[0, 1]:.4f}, average difference {np.abs(a - b).mean():.4f}, the same decision in {np.mean(veto[0] == veto[1]):.1%}", flush=True)
+
+
 def part_ls(D, flow):
     days, keys = [d for d in D["sess"] if d >= START], ["bbmr", "gapgo", "st", "v3", "ema"]
     t0, pre = time.time(), {}
     for h in HALF_LIFE:
-        pre[h] = N.relative(*flow.table([at(d, 9, 25) for d in days], h), 1)[0]
+        pre[h] = N.relative(*flow.table([N.at(d, 9, 25) for d in days], h), 1)[0]
     variants = {"as now": lists_of(D, {"names": flow.names, "pre": pre[24]}, days, 0.0)}
     for h in HALF_LIFE:
         for W in (0.5, 1.0, 2.0):
@@ -453,14 +450,14 @@ def part_ls(D, flow):
     T = [(k, *t) for k, p in zip(keys, res[:5]) for t in p[1]]
     best, xs = [], []
     for h in HALF_LIFE:
-        news, _ = N.relative(*flow.table([at(d, *hm) for d in days for hm in GRID], h), len(GRID))
+        news, _ = N.relative(*flow.table([N.at(d, *hm) for d in days for hm in N.GRID], h), len(N.GRID))
         di, ni, x, y, dd, kk = {d: i for i, d in enumerate(days)}, {s: i for i, s in enumerate(flow.names)}, [], [], [], []
         for k, s, side, t, ret in T:
             e = datetime.fromisoformat(t).astimezone(S.ET)
             j = SLOT.get((e.hour, e.minute))
             if j is None or e.date() not in di:
                 continue
-            x.append(news[di[e.date()] * len(GRID) + j, ni[s]] * (1 if side == "long" else -1))
+            x.append(news[di[e.date()] * len(N.GRID) + j, ni[s]] * (1 if side == "long" else -1))
             y.append(ret)
             dd.append(e.date())
             kk.append(k)
@@ -525,6 +522,8 @@ def main():
     t0 = time.time()
     if "--fetch" in sys.argv:
         return collect()
+    if "--live" in sys.argv:
+        return part_live()
     rows = items()
     weighed = N.weigh(rows, P.UNIVERSE)
     describe(rows, weighed)
@@ -534,7 +533,7 @@ def main():
         return part_filter(D, weighed, names)
     flow = N.News(weighed, names)
     part_e(weighed, D)
-    moments = [at(d, int(t[:2]), 0) for d in D["sess"] for t in TIMES]
+    moments = [N.at(d, int(t[:2]), 0) for d in D["sess"] for t in TIMES]
     tables = {h: N.relative(*flow.table(moments, h), len(TIMES)) for h in HALF_LIFE}
     base = lists_of(D, {"names": names, "pre": np.zeros((len(D["sess"]), len(names)))}, D["sess"], 0.0)
     part_m(samples(D, tables, names), base)

@@ -11,6 +11,7 @@ entries only restart a broken chain. One loop, once a minute:
               has come in
   page        fetch_data.py every DATA_EVERY s (open) / 5 min (pre-open) / NIGHT_DATA s (closed), in the background so
               the bots never wait for it
+  news        news.py in the background before and during the session, only while the 5-minute bots may trade
   once a day  picks.py, then small_caps.py and backtest.py in the background: at the start and before each open
 
 Each step is its own process and writes to run/ (common.py): a failing step never stops the others. LIVE_LOOP=off runs
@@ -135,6 +136,11 @@ def crypto() -> None:
         background("crypto", lambda: run("crypto_trader.py"))
 
 
+def headlines() -> None:
+    if (os.environ.get("INTRADAY_LIVE") or "").strip().lower() == "on" and not busy("news"):
+        background("news", lambda: run("news.py", timeout=1800))
+
+
 def stock_bots() -> None:
     for step in STOCK_BOTS:
         run(*step)
@@ -162,6 +168,8 @@ def main(argv: list[str]) -> None:
             crypto()
             if prev == "closed" != phase:
                 daily_lists()                                        # the coming session's lists
+        if phase != "closed":
+            headlines()
         news = arrived()                                             # looked at once: a list coming in right now is not missed
         turned = prev is None or (prev == "open" and phase == "closed") or news != seen       # start, closing bell, news
         seen = news

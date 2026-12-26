@@ -7,7 +7,7 @@ tagged `<tag>-<method>-<symbol>-<time>` (entries: bracket orders whose stop and 
 touched, and one method at a time trades a symbol.
 
 Lists: trending_5min = the Day-trade picks (picks.py, top 10 at the previous close; the list the benchmark used), else Alpaca's most active
-stocks. small_5min = the newer companies with today's busiest first 5 minutes (small_caps.py), without those the multi-day bot holds.
+stocks; it opens no trade against the news of the last hours (news.py). small_5min = the newer companies with today's busiest first 5 minutes (small_caps.py), without those the multi-day bot holds.
 Env: BOT_ENABLED ("false" pauses new entries of every bot; exits still run),
      INTRADAY_LIVE ("on" lets these two bots open trades; paused since Dec 24 2026 at the user's request),
      BOT_STRATEGY, SMALL_STRATEGY (comma-separated strategy.METHODS keys; default: the benchmark's best),
@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import time as dtime, timedelta
 
 import alpaca_api as A
+import news as N
 import strategy as S
 from common import Actions, f, position, read_run, run_bot, trip, ts, write_run
 
@@ -239,6 +240,8 @@ def scan_and_trade(clock, account, positions, orders, series, picked, now):
         b = series[5][s][-1]
         row = {"sym": s, "price": b["c"], "day_pct": (b["c"] / b["prev_close"] - 1) * 100 if b["prev_close"] else None,
                "signal": False, "note": "", "action": ""}
+        if BOT == "trending_5min":
+            row["news"] = N.against(s, "long", now)[1]
         scanner.append(row)
         if now - b["end"] > timedelta(minutes=6):
             row["note"] = "no recent bar"
@@ -280,6 +283,8 @@ def scan_and_trade(clock, account, positions, orders, series, picked, now):
                 reason = "cooldown after stop"
             elif last_entry.get((k, s)) and last_entry[(k, s)] >= b["end"]:
                 reason = "already acted on this bar"
+            elif BOT == "trending_5min":
+                reason = N.against(s, side, now)[0]
             if reason:
                 row["action"] = (row["action"] + "; " if row["action"] else "") + f"{k}: skipped: {reason}"
                 continue

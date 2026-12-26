@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import alpaca_api as A
 import common
@@ -29,8 +30,10 @@ def patched(broker, clock=False):
 def _load(mod, **env):
     for k, v in env.items():
         os.environ[k] = v
-    m = importlib.import_module(mod)
-    return importlib.reload(m)
+    m = importlib.reload(importlib.import_module(mod))
+    if mod == "trader":
+        m.N = SimpleNamespace(against=lambda *a: (None, None))          # no news step in these tests; the rule itself: test_no_trade_against_the_news
+    return m
 
 
 def _tick(T, broker):
@@ -578,3 +581,36 @@ def test_five_minute_bots_are_paused_unless_switched_on():
         env = {k: v for k, v in os.environ.items() if k != "INTRADAY_LIVE"} | ({} if value is None else {"INTRADAY_LIVE": value})
         r = subprocess.run([sys.executable, "-c", code], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), env=env, capture_output=True, text=True)
         assert r.stdout.strip() == want, (value, r.stdout, r.stderr[-300:])
+
+
+def test_no_trade_against_the_news():
+    """The trending bot skips a trade against the news, and every trade while the news is unknown; the small-company bot has no such rule."""
+    import news
+    os.chdir(tempfile.mkdtemp())
+    raw = {s: intraday_rows(s, 40, seed=1, vol=0.002) for s in ("AAA", "SPY")}
+    T = _load("trader", BOT_STRATEGY="drive")
+    day = S.to_bars(raw["AAA"], 5)[-1]["end"].date()
+    now = datetime.combine(day, S.dtime(11, 1), S.ET).astimezone(timezone.utc)
+
+    def play(side, value, age, bot="trending_5min"):
+        T.setup(bot)
+        T.N = news
+        b, m = Broker(raw5=raw), T.MS["drive"]
+        b.now, m.window_end = now, lambda: S.dtime(15, 0)
+        m.decide = lambda bar, s: side
+        T.universe = lambda now: (["AAA"], "test")
+        common.write_run("news", {"as_of": (now - timedelta(minutes=age)).isoformat(), "news": {} if value is None else {"AAA": value}})
+        with patched(b):
+            out = _tick(T, b)
+        return [o["side"] for o in b.orders if o["symbol"] == "AAA"][:1], out["scanner"][0]
+    assert play("long", 0.1, 2)[0] == ["buy"]
+    sent, row = play("long", -0.5, 2)
+    assert not sent and "against the news (-0.5)" in row["action"] and row["news"] == -0.5, row
+    assert play("short", -0.5, 2)[0] == ["sell"] and not play("short", 0.5, 2)[0]
+    for value, age in ((0.9, 31), (None, 2)):                                   # too old, or a stock without a value
+        sent, row = play("long", value, age)
+        assert not sent and "news not read yet" in row["action"], row
+    os.environ["SMALL_STRATEGY"] = "drive"
+    assert play("long", -0.9, 2, "small_5min")[0] == ["buy"]
+    T.setup("trending_5min")
+    os.environ.pop("BOT_STRATEGY", None), os.environ.pop("SMALL_STRATEGY", None)

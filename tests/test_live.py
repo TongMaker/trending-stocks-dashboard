@@ -211,3 +211,18 @@ def test_a_failed_scan_of_small_companies_is_repeated():
     L.run = flaky
     L.main(["--budget", "10"])
     assert [s for _, s in calls if s in ("small_caps.py", "backtest.py")] == ["small_caps.py", "backtest.py", "small_caps.py", "small_caps.py"]
+
+
+def test_headlines_are_read_only_while_the_five_minute_bots_may_trade():
+    open_at, close_at = _day()
+    for switch, want in (("", False), ("off", False), ("on", True)):
+        os.environ["INTRADAY_LIVE"] = switch
+        try:
+            calls, _ = _fake(open_at - timedelta(minutes=120), open_at, close_at)
+            L.main(["--budget", "600"])
+        finally:
+            os.environ.pop("INTRADAY_LIVE")
+        news = [t for t, x in calls if x == "news.py"]
+        assert bool(news) == want
+        if want:
+            assert open_at - timedelta(minutes=92) <= news[0] <= open_at - timedelta(minutes=85) and news[-1] <= close_at and _gap(news) <= 90

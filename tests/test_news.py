@@ -57,3 +57,51 @@ def test_walks_back_through_a_period_with_more_items_than_one_answer():
     finally:
         N.ask = old
     assert len(rows) == len(items) and cut == 0 and rows == sorted(rows, key=lambda r: r[1])
+
+
+def test_the_live_factor_is_the_number_of_the_study():
+    import random
+    from datetime import date, timedelta
+    rnd, days = random.Random(3), [date(2026, 11, 2) + timedelta(days=i) for i in range(40) if (date(2026, 11, 2) + timedelta(days=i)).weekday() < 5]
+    rows = sorted([[i, N.at(rnd.choice(days), rnd.randrange(6, 20), rnd.randrange(60)), f"{rnd.choice(['Apple', 'Tesla', 'Nvidia', 'Boeing'])} signs deal {rnd.random()}", "x", "", rnd.uniform(-1, 1)] for i in range(900)], key=lambda r: r[1])
+    for r in rows:
+        r[4] = next(s for s, p in N.IS.items() if p.search(r[2]))
+    names = list(N.NAMES)
+    study = N.relative(*N.News(N.weigh(rows, names), names).table([N.at(d, *hm) for d in days for hm in N.GRID], N.H), len(N.GRID))[0]
+    for k, slot in ((-1, 0), (-1, 40), (-3, 77)):
+        now = N.at(days[k], *N.GRID[slot])
+        live = N.values([r for r in rows if r[1] <= now], days[:k], now)            # only what is out by then
+        assert np.allclose([live[s] for s in names], study[(len(days) + k) * len(N.GRID) + slot], atol=6e-4)
+    assert max(abs(v) for v in live.values()) > 0.3
+
+
+def test_a_round_loads_what_is_missing_and_goes_on_from_there():
+    import os
+    import tempfile
+    from datetime import datetime, timezone
+
+    import alpaca_api as A
+    os.chdir(tempfile.mkdtemp())
+    now, asked, read = datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc), [], []
+    saved = N.fetch, N.tones, N.now_utc, A.trade, N.GAP
+    N.fetch = lambda s, a, b: (asked.append((s, a, b)) or ([[k, now.timestamp() - 3600 * k, f"Apple signs deal {k} {'abcdefghij'[k % 10] * 5}{k}", "x", s] for k in range(1, 700, 7)] if s == "AAPL" and a < b else []), 0)
+    N.tones = lambda texts: read.append(len(texts)) or [0.9] * len(texts)
+    N.now_utc = lambda: now
+    A.trade = lambda method, path: [{"date": f"2026-12-{d:02d}"} for d in (1, 2, 3, 4, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 21, 22, 23)]
+    try:
+        N.refresh()
+        assert {a for _, a, _ in asked} == {(now - N.timedelta(days=N.KEEP)).date()} and read == [100]
+        first = N.read_run("news")
+        assert first["news"]["AAPL"] > 0.3 and N.against("AAPL", "short", now)[0] and N.against("AAPL", "long", now) == (None, first["news"]["AAPL"])
+        asked.clear()
+        N.refresh()
+        assert {a for _, a, _ in asked} == {now.date()} and read == [100], "only today is asked again, and nothing read twice"
+        assert N.read_run("news")["news"] == first["news"]
+        assert N.against("AAPL", "long", now + N.timedelta(minutes=31))[0] == "news not read yet"
+    finally:
+        N.fetch, N.tones, N.now_utc, A.trade, N.GAP = saved
+
+
+def test_every_stock_of_the_list_has_its_name():
+    import picks
+    assert set(N.NAMES) == set(picks.UNIVERSE)
