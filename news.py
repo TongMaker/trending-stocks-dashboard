@@ -30,15 +30,19 @@ NAMES = {"AAPL": "Apple", "MSFT": "Microsoft", "NVDA": "N[Vv][Ii][Dd][Ii][Aa]", 
          "V": "Visa", "MA": "Master[Cc]ard", "UNH": "United ?[Hh]ealth", "LLY": "Lilly", "JNJ": "Johnson & Johnson|J&J", "MRK": "Merck", "ABBV": "Abb[Vv]ie", "PFE": "Pfizer", "XOM": "Exxon",
          "CVX": "Chevron", "CAT": "Caterpillar", "GE": "GE|General Electric", "BA": "Boeing", "HD": "Home Depot", "COST": "Costco", "WMT": "Wal-?[Mm]art", "KO": "Coca-?[ -]?Cola|Coke", "PEP": "Pepsi",
          "MCD": "McDonald", "NKE": "Nike", "DIS": "Disney", "CRM": "Salesforce", "ORCL": "Oracle", "QCOM": "Qualcomm", "ADBE": "Adobe", "PLTR": "Palantir"}
+MOVE = r"(?:trading|moving|falling|rising|gaining|sliding|soaring|jumping|dropping|up|down|higher|lower|surg\w+|soar\w*|jump\w*|gain\w*|rise\w*|fell|falls?|sink\w*|drop\w*|dips?|declin\w+|plung\w+|plummet\w*|tumbl\w+|slip\w*|slid\w*|climb\w*|rall\w+|rose|retreat\w*|rebound\w*|crater\w*|pop(?:s|ped)?|spik\w+)"
+# "Pfizer Falls 4%": the price; "Tesla deliveries fall 8%": the business
+JUMP = {s: re.compile(rf"\b(?:{n})(?:,? (?:Inc|Corp|Co|& Co|Sachs|Chase|Platforms|Aerospace|Technologies|Mobil|Wholesale)\.?)*(?: ?\([^)]*\))? (?i:{MOVE}) (?i:by |nearly |about |over |more than |almost |as much as )?[+-]?\d+(?:\.\d+)?%")
+        for s, n in NAMES.items()}
 IS = {s: re.compile(rf"\b(?:{n})|[(:$]{s}\b") for s, n in NAMES.items()}
-MOVE = r"(?:trading|moving|falling|rising|gaining|sliding|soaring|jumping|dropping|up|down|higher|lower|surg\w+|soar\w*|jump\w*|gain\w*|rise\w*|fell|falls?|sink\w*|drop\w*|dips?|declin\w+|plung\w+|tumbl\w+|slip\w*|climb\w*|rall\w+)"
 ECHO = re.compile(rf"\b(?:shares?|stocks?)\b.{{0,40}}\b{MOVE}\b|\b(?:surg\w+|soar\w*|jump\w*|sink\w*|plung\w+|tumbl\w+|slip\w*|climb\w*|rall\w+|drag\w*|lift\w*|send\w*|sent)\b.{{0,25}}\b(?:shares?|stocks?)\b|\(\w+\) (?:dips|declines|gains|rises|falls|advances|ascends|outpaces|laps|stock)|what'?s going on with"
                   r"|why (?:is|are|did)\b.{0,60}\b(?:shares?|stocks?|moving|trading)\b|\b(?:gainers|losers|movers|52-week|all-time high|record high|premarket|pre-market|after-hours)\b|unusual (?:options|activity)|options activity"
-                  r"|whale|short interest|stock market today|market cap\b", re.I)
+                  r"|whale|short interest|stock market today|market cap\b|sell-?off|big moves", re.I)
 OPINION = re.compile(r"\?|^\W*\d+\b|\b(?:top|best|these|my|\d+|two|three|four|five) .{0,40}\bstocks?\b|prediction|here'?s (?:why|what|how)|should you|time to buy|if you(?:'d| had)? invest|better buy|no-brainer|never sell"
                      r"|\bvs\.? |versus|13f|holdings?\b|portfolio|stake|position in|shares (?:of|in)\b|\bbought by\b|\bsold by\b|\bLLC\b|cramer|\bETFs?\b|narrative|valuation|undervalued|overvalued|dividend stock|warren buffett"
                      r"|\bcould\b|\bmight\b|(?-i:\bmay\b)|what (?:investors|to)|how (?:to|much|the)|why (?:i|it|the)|bull case|bear case|\bworth\b|look(?:ing)? (?:at|like)|a buy\b|buy now|investors? (?:need|should|heavily)|earnings (?:preview|call|transcript)"
-                     r"|transcript|S&P 500|dow jones|nasdaq(?!:)|wall street|roundup|week ahead", re.I)
+                     r"|transcript|attracting investor|trending stock|zacks|analyst (?:reports|blog|calls)|expert outlook|(?:all |what )?you (?:need|should|ought)|to know\b|dozen|screaming|forget |smart money|investment story"
+                     r"|\((?:rating )?(?:up|down)grade\)|(?:through|in) the eyes|deep dive|heavily dominated|buy point|supplement|growth story|\bopportunity\b|betting on|bets on|S&P 500|dow jones|nasdaq(?!:)|wall street|roundup|week ahead", re.I)
 RATING = re.compile(r"price target|\bPT\b|rating|upgrad|downgrad|initiat|reiterat|overweight|underweight|outperform|underperform|neutral|\bbuy\b|\bhold\b|analyst|coverage|forecast|sees |expects|says|strategist|economist", re.I)
 STOP = set("a an and are as at be by for from has have in is it its of on or says that the to was will with after before over new inc corp co".split())
 BANKS = {"JPM", "BAC", "WFC", "GS"}
@@ -80,14 +84,14 @@ def fetch(sym, first: date, last: date):
 
 # ---------------------------------------------------------------- 2. clean
 def kind(sym, text):
-    """'news', or why the headline does not count: 'other company', 'price report', 'opinion', 'as analyst'."""
+    """'news', or why the headline does not count: 'other company', 'price report', 'opinion' (also "Tesla: ..." = the title of an essay), 'as analyst'."""
     if not IS[sym].search(text):
         return "other company"
     if sym in BANKS and RATING.search(text) and not re.search(rf"\({sym}\)|(?:on|for|of) (?:{NAMES[sym]})|(?:{NAMES[sym]})(?: Sachs| Chase| & Co\.?| Group)*(?:'s)? (?i:price target|pt|upgraded|downgraded|rating)\b", text):
         return "as analyst"
-    if ECHO.search(text):
+    if ECHO.search(text) or JUMP[sym].search(text):
         return "price report"
-    return "opinion" if OPINION.search(text) else "news"
+    return "opinion" if OPINION.search(text) or re.match(rf"\W*(?:{NAMES[sym]})[^:]{{0,22}}:\s", text) else "news"
 
 
 def words(text):
