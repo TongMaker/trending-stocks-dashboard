@@ -57,7 +57,7 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
 | journal.py | **permanent record of the live bots** (`journal.yml`, evenings, commits `data/live/<month>/`): orders, fills with bid/ask and cost, cash, closed trades with their best and worst moment, holdings, day results, rankings used (columns: `data/live/README.md`). Catches up missed days; never writes the account number | `load(name)`, `decisions()`, `private`, `quote` |
 | livecheck.py | **live against the test**: runs the backtest engines on the live days with the recorded rankings → `data/live/compare.json` → panel on the Strategies tab. Practice run: `research.yml` mode `livecheck` | `START`, `small_test`, `daily_test`, `crypto_test`, `live_line` |
 | research_window.py / research_memory.py | how much history to learn from: rankings (`daily_window`, `crypto_window`) / 5-minute trading (`intraday_memory`) | `MEMORY` |
-| research_news.py | **news as a factor of the trending block** (mode `trending_news`): headline → tone → weight → fade → relative to the other stocks; tested in the model, the list and the signals | `ECHO`, `weigh`, `News`, `relative`, `HALF_LIFE` |
+| news.py / research_news.py | **news as a factor of the trending block** (Finnhub, one year back): collect → clean (`kind`) → tone → weight (`weigh`) → fade (`News`) → relative to the other stocks (`relative`) / the study: events, learned model, top-10 list, signals (modes `trending_news_fetch`, ~80 min, then `trending_news`) | `NAMES`, `ECHO`, `OPINION`, `DELAY`, `HALF_LIFE` |
 | export_backtests.py | helpers for the test histories of the Strategies tab (data/bt_small.json, data/bt_crypto.json, written by retrain.py) | `pack`, `packed`, `crypto_histories` |
 | research_daily.py | full-market daily bars since 2018 incl. delisted names (Actions cache): day/night legs, long small-company test, real quoted costs, time of day (`research.yml` modes `daily_*`, row 45) | `panel`, `book` (also starts from given holdings, `pos0`), `quotes`, `timing`, `compare` (two downloads), `live_list`, `listed` |
 | research_smallswing.py | multi-day small-company test on corrected data (`research.yml` modes `smallswing`, `smallrefine` = filter/keep grid, `smallconc` = rerun without the best names) | `RULES`, `STOPS` |
@@ -82,7 +82,7 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
 
 ## Rules
 - **One block at a time** (the user's rule, Dec 26 2026): blocks = trending · small companies · daily SPY · options · crypto · dashboard. When the user names a block, read and change only
-  that block. Trending = `picks.py`, `trader.py` + `strategy.py` (shared with the small 5-minute bot: keep that bot's behaviour unchanged), `research_news.py`, `metalabel.py`, its part of the page and its tests.
+  that block. Trending = `picks.py`, `trader.py` + `strategy.py` (shared with the small 5-minute bot: keep that bot's behaviour unchanged), `news.py`, `research_news.py`, `metalabel.py`, its part of the page and its tests.
 - Paper trading only. Never put keys in code, commits, logs or chat; they live in repo secrets.
 - This sandbox cannot reach Alpaca: test with `tests/` mocks; run research/backtests via Actions.
 - After every meaningful change update `.claude/PROGRESS.md` (`.claude/skills/progress-log`).

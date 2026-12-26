@@ -9,4 +9,4 @@ index.html
 research.json
 *.npz
 *.tmp
-trending_news.json.gz
+finnhub_news.json.gz
