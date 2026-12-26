@@ -464,8 +464,29 @@ def describe(rows, weighed):
         print(f"SAMPLE tone {r[5]:+.2f}{' price report' if ECHO.search(r[3]) else ''} | {len(r[4])} stocks | {r[3][:90]}", flush=True)
 
 
+def probe():
+    """How far back does each source of headlines go, who writes them, and how exact is their time?"""
+    import fundamentals as F
+    for sym in ("AAPL", "NVDA", None):
+        for a in ("2018-03-05", "2021-03-08", "2023-03-06", "2024-03-04", "2025-03-03", "2025-09-08", "2026-01-12", "2026-03-09", "2026-04-20", "2026-05-04", "2026-12-14"):
+            j = A.patient(A.DATA + "/v1beta1/news" + A._q({"symbols": sym, "start": f"{a}T00:00:00Z", "end": f"{date.fromisoformat(a) + timedelta(days=4)}T23:59:59Z", "limit": 50, "sort": "asc"}))
+            n = j.get("news") or []
+            print(f"ALPACA {sym} week {a}: {len(n)}{'+' if j.get('next_page_token') else ''} | {dict(Counter(x.get('source') for x in n))} | " + " / ".join(f"{x['created_at'][11:]} {len(x['symbols'])} {x['headline'][:60]}" for x in n[:2]), flush=True)
+    for a in ("2024-03-04", "2025-03-03", "2025-09-08", "2025-12-29", "2026-01-12", "2026-03-09", "2026-05-04", "2026-12-14"):
+        for sym in ("AAPL", "NVDA", "WFC"):
+            try:
+                n = F._get("/company-news", symbol=sym, **{"from": a, "to": str(date.fromisoformat(a) + timedelta(days=4))})
+                z = [datetime.fromtimestamp(x["datetime"], S.ET).strftime("%m-%d %H:%M:%S") for x in n]
+                print(f"FINNHUB {sym} week {a}: {len(n)} | {dict(Counter(x['source'] for x in n).most_common(5))} | {z[-1] if z else ''} .. {z[0] if z else ''} | " + " / ".join(x["headline"][:60] for x in n[:2]), flush=True)
+            except Exception as e:
+                print(f"FINNHUB {sym} week {a}: {type(e).__name__} {str(e)[:80]}", flush=True)
+            time.sleep(1.1)
+
+
 def main():
     t0 = time.time()
+    if "--probe" in sys.argv:
+        return probe()
     rows = items()
     weighed = weigh(rows)
     print(f"headlines ready | {time.time()-t0:.0f}s", flush=True)
