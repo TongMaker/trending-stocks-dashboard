@@ -107,14 +107,20 @@ def part_a(name, setups, net, cost, a, days, half):
           f"{int(((np.prod(1 + net[:, a:][:, [d.year == 2025 for d in days]], axis=1) > 1) & (np.prod(1 + net[:, a:][:, [d.year == 2026 for d in days]], axis=1) > 1)).sum())}", flush=True)
     rows = {}
     for N in MEMORY:
-        for K, step in ((3, 5), (1, 5), (10, 5), (3, 21)):
+        for K, step in ((3, 5), (3, 1), (1, 5), (10, 5), (3, 21)):
             r, ic = follow(net, a, N, K, step)
             c, _ = follow(cheap, a, N, K, step)
             g, _ = follow(net + cost, a, N, K, step)
             rows[N, K, step] = (summary(r, days), r)
             print(f"A {name} memory {N if N < 9999 else 'all':>4} | {K:2d} setups, new choice every {step:2d} | after costs {summary(r, days)} | live costs {summary(c, days)} | no costs {summary(g, days)}"
-                  + (f" | past ranks future {ic.mean():+.3f} +- {ic.std(ddof=1)/len(ic)**.5:.3f}" if K == 3 else ""), flush=True)
+                  + (f" | past ranks future {ic.mean():+.3f} +- {ic.std(ddof=1)/len(ic)**.5:.3f}" if K == 3 and step > 1 else ""), flush=True)
     N = max(MEMORY, key=lambda N: rows[N, 3, 5][0]["s25"])
+    for M in MEMORY:                                                                     # Dec 27 2026: the window moved every session instead of every 5
+        d = rows[M, 3, 1][1] - rows[M, 3, 5][1]
+        print(f"DAILY A {name} memory {M if M < 9999 else 'all':>4}: new choice every session minus every 5: {d.mean()*1e4:+.2f} +- {d.std(ddof=1)/len(d)**.5*1e4:.2f} bps a day", flush=True)
+    D = max(MEMORY, key=lambda N: rows[N, 3, 1][0]["s25"])
+    x = rows[D, 3, 1][0]
+    print(f"PICK A daily {name}: memory {D if D < 9999 else 'all'} (best in 2025) -> {x} | {'PASS' if x[2026] > 0 and x['t'] >= 2 else 'no pass'}", flush=True)
     x = rows[N, 3, 5][0]
     print(f"PICK A {name}: memory {N if N < 9999 else 'all'} (best in 2025) -> {x} | {'PASS' if x[2026] > 0 and x['t'] >= 2 else 'no pass'}", flush=True)
     age = []
