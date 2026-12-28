@@ -27,12 +27,13 @@ def test_rated_with_what_was_public_the_evening_before():
     closes = {s: {x: 10.0 for x in DAYS} for s in ["SPY", *NAMES]}
     D = {s: company(100 * i, last.toordinal()) for i, s in enumerate(NAMES[:5])}
     D["S0"] = company(900, d.toordinal(), before=-100)                                     # the great report comes on the day itself: too late
+    D["S1"] = company(100, last.toordinal(), before=990)                                   # the best company until its corrected report
     want = {d: {s: date(2025, 6, 2) for s in NAMES}}
     r = T.ratings(want, closes, D)[d]
     assert r["known"] == last.isoformat() and r["quality"]["S5"] is None and "S5" not in r["out"]      # no numbers: neither good nor bad
     assert r["out"] == ["S0", "S1"], r                                                     # the lower third of five, by middle rank
     both = T.ratings({DAYS[-3]: want[d], **want}, closes, D)
-    assert both[d] == r and both[DAYS[-3]]["quality"] != r["quality"] and both[DAYS[-3]]["known"] == DAYS[-4].isoformat()      # an older day catches up without the newer reports
+    assert both[d] == r and both[DAYS[-3]]["out"] == ["S0", "S2"] and both[DAYS[-3]]["known"] == DAYS[-4].isoformat()      # an older day catches up without the newer reports
 
 
 def test_every_list_is_rated_once():
