@@ -1,8 +1,13 @@
 """research_trending.py: the monthly search sees only the past, and changing setups costs money."""
+from importlib.util import find_spec
+
 import numpy as np
 
 import helpers  # noqa: F401  (puts the repo on sys.path)
 import research_trending as T
+
+
+have = lambda name: find_spec(name) is not None
 
 
 def test_search_chooses_from_the_past_only():
@@ -39,6 +44,9 @@ def test_learned_scores_never_use_unfinished_months():
     pct = {"x": 50 + 30 * good + rng.uniform(-20, 20, (n, k)), "y": rng.uniform(0, 100, (n, k)), "swing mix": np.zeros((n, k))}
     ok, dts, starts = np.ones((n, k), bool), [date(2020, 1, 1) + timedelta(days=i) for i in range(n)], [300, 321, 342]
     a = T.learned({"C": C}, pct, ok, dts, starts, "KPI")
+    for how in ("KPI", "TREES") if have("sklearn") else ("KPI",):
+        c = T.learned({"C": C}, pct, ok, dts, starts, how)
+        assert min(np.corrcoef(c[i], good)[0, 1] for i in (299, 330, 400)) > 0.7, how                  # what rose before is bought, not avoided
     D = C.copy()
     D[300:] *= rng.uniform(0.2, 5, (n - 300, k))
     b = T.learned({"C": D}, pct, ok, dts, starts, "KPI")

@@ -18,6 +18,7 @@ the months before it may choose, and the same search is repeated on random ranki
              Other windows and sizes are shown for information only."""
 from __future__ import annotations
 
+import sys
 import time
 from datetime import date
 from multiprocessing import get_context
@@ -248,5 +249,22 @@ def study():
     print(f"done in {time.time()-t0:.0f}s")
 
 
+def inside():
+    """mode daily_trending_inside: how well each signal, and the trained rankings, ordered the 150 most traded stocks (rank correlation with the next 21 sessions)."""
+    P = R.panel(R.load())
+    dts, ok = [date.fromordinal(int(d)) for d in P["days"]], P["group"]["active"]
+    sig, _ = signals(P)
+    pct = {k: R.pct_rank(np.where(ok, x, np.nan)) for k, x in sig.items()}
+    C, fwd = P["C"], np.full_like(P["C"], np.nan)
+    fwd[:-21] = C[21:] / C[:-21] - 1
+    y, yr = np.where(ok, fwd, np.nan), np.array([d.year for d in dts])
+    lo = int(np.argmax(P["days"] >= R.IS0))
+    starts = [i for i in range(lo + 1, len(dts)) if dts[i] >= FIRST and dts[i].month != dts[i - 1].month]
+    for k, x in {**{h: learned(P, pct, ok, dts, starts, h) for h in ("KPI", "TREES")}, **pct}.items():
+        ic = np.array([R.rank_corr(x[i], y[i]) for i in range(len(dts))])
+        m = np.array([np.nanmean(ic[np.array([d.year == a and d.month == b for d in dts])]) for a in range(2020, 2027) for b in range(1, 13) if (a, b) < (2026, 12)])
+        print(f"IC {k:13s} {np.nanmean(m):+.3f} (t {np.nanmean(m) / se(m[np.isfinite(m)]):+.1f}) | " + " ".join(f"{q % 100}:{np.nanmean(ic[yr == q]):+.2f}" for q in range(2019, 2027)), flush=True)
+
+
 if __name__ == "__main__":
-    study()
+    inside() if "--inside" in sys.argv else study()
