@@ -409,6 +409,18 @@ def main():
     pick = max(WAYS[1:], key=lambda w: rows[w][0]["s25"])
     print(f"PICK {name(pick)} (best in 2025) -> {rows[pick][0]}", flush=True)
 
+    close = {}
+    for t, *_, c, _v in SD.D["rows5"]["SPY"]:
+        close[datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(S.ET).date()] = c
+    spy = np.array([close[d] / close[p] - 1 if d in close and p in close else 0.0 for p, d in zip(sess[a - 1:], days)])
+    for way in dict.fromkeys((pick, WAYS[1])):                                # how much of it is just the market going up
+        r = rows[way][1]
+        X = np.column_stack([np.ones(len(r)), spy])
+        b, *_ = np.linalg.lstsq(X, r, rcond=None)
+        e = r - X @ b
+        err = (e @ e / (len(r) - 2) * np.linalg.inv(X.T @ X)[0, 0]) ** 0.5
+        print(f"MARKET {name(way)}: moves {b[1]:+.2f} for 1 of SPY, without that {b[0]*1e4:+.2f} +- {err*1e4:.2f} bps a day | SPY itself {RM.summary(spy, days)}", flush=True)
+
     # the orders behind the picked way and behind today's way
     result = {}
     for way in dict.fromkeys((pick, WAYS[1])):
