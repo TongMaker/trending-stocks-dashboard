@@ -70,7 +70,7 @@ const PLAN = [
   ["small", "Small companies", "--s3", [["2018-02", "2018-12", "tune"], ["2019-01", "2026-12", "roll"]], "The weights are learned again every month from the 36 months before, so every month since 2019 is a test month. The rest of the rule (ten companies, keep until place 30, 15% stop) was chosen on Nov 2023 to Jun 2025, so this part is less strictly tested."],
   ["options", "Options", "--s5", [["2018-01", "2024-01", "tune"], ["2024-02", "2026-12", "check"]], "Chosen on 2018 to 2023 with calculated option prices, checked with real option prices since Feb 2024. Later I also calculated 2009 to 2026: about zero."],
   ["crypto", "Crypto", "--s7", [["2021-04", "2025-01", "tune"], ["2025-01", "2026-12", "check"]], "The rule was chosen on Apr 2021 to 2024 and checked on 2025 and 2026. The coin weights are learned again every month."],
-  ["small5", "Small 5-minute", "--s2", [["2024-01", "2026-01", "tune"], ["2026-01", "2026-12", "check"]], "205 setups were compared. None was positive after costs in both periods, so this bot is paused."],
+  ["small5", "Small 5-minute", "--s2", [["2024-01", "2026-01", "tune"], ["2026-01", "2026-12", "check"]], "205 setups were compared. None was positive after costs in both periods, and none of 36 ways to trade them made money in both 2025 and 2026, so this bot is paused."],
   ["trend5", "Trending stocks", "--s1", [["2025-12", "2026-08", "tune"], ["2026-08", "2026-12", "check"]], "Only one year of 5-minute data was used. All five methods lost in the months after they were chosen, so this bot is paused."]
 ];
 function buildPlan() {
