@@ -11,3 +11,4 @@ research.json
 *.tmp
 finnhub_news.json.gz
 small_5min.pkl.gz
+sec_facts.json.gz

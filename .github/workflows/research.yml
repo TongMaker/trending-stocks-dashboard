@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, trending_news, trending_news_fetch, trending_news_filter, trending_news_live]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, small_quality_fetch, small_quality, trending_news, trending_news_fetch, trending_news_filter, trending_news_live]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -92,7 +92,7 @@ jobs:
         run: pip install numpy && python -u livecheck.py 2026-12-22
       - if: inputs.mode == 'order_check'
         run: pip install numpy && python -u tools/order_check.py
-      - if: startsWith(inputs.mode, 'daily_')           # full-market daily bars since 2018, downloaded once by daily_fetch
+      - if: startsWith(inputs.mode, 'daily_') || startsWith(inputs.mode, 'small_quality')           # full-market daily bars since 2018, downloaded once by daily_fetch
         uses: actions/cache/restore@v4
         with: { path: us_daily.npz, key: us-daily-none, restore-keys: us-daily- }
       - if: inputs.mode == 'daily_crypto_retrain'          # dry run of retrain.yml: prints, commits nothing
@@ -107,6 +107,14 @@ jobs:
         run: pip install numpy && python -u research_allhistory.py ${{ inputs.mode }}
       - if: startsWith(inputs.mode, 'daily_') && inputs.mode != 'daily_allhist' && inputs.mode != 'daily_crypto_retrain' && inputs.mode != 'daily_crypto_guide' && inputs.mode != 'daily_window' && inputs.mode != 'daily_step'
         run: pip install numpy scikit-learn && python -u research_daily.py ${{ inputs.mode }}
+      - if: startsWith(inputs.mode, 'small_quality')      # what the companies reported to the SEC: downloaded once by small_quality_fetch (~15 min)
+        uses: actions/cache/restore@v4
+        with: { path: sec_facts.json.gz, key: sec-facts-none, restore-keys: sec-facts- }
+      - if: startsWith(inputs.mode, 'small_quality')
+        run: pip install numpy && python -u research_quality.py ${{ inputs.mode == 'small_quality_fetch' && '--fetch' || '' }}
+      - if: ${{ always() && hashFiles('sec_facts.json.gz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: sec_facts.json.gz, key: "sec-facts-${{ hashFiles('sec_facts.json.gz') }}" }
       # saved under the hash of its content: a run that downloaded nothing new leaves no second copy (GitHub deletes the oldest beyond 10 GB)
       - if: ${{ always() && hashFiles('us_daily.npz') != '' }}
         uses: actions/cache/save@v4
