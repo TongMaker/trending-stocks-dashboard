@@ -12,6 +12,7 @@ Saved every evening by `journal.py`, one folder per month. Times are UTC, amount
 | `equity.csv` | account value every 15 minutes of the session | |
 | `cash.csv` | fees, dividends and interest | |
 | `decisions.jsonl` | every day's rankings with the values and weights behind them | what the bots knew when they decided |
-| `compare.json` | live results next to the backtest on the same days | made by `livecheck.py`, shown on the dashboard under Strategies |
+| `quality.jsonl` | every day's small-company list, rated by what the companies had reported to the SEC by the evening before | `out`: the worst third, left out by the ranking that is only followed (`tracked.py`) |
+| `compare.json` | live results next to the backtest on the same days | made by `livecheck.py`, shown on the dashboard under Strategies and, for the followed ranking (`tracked`), under Trading |
 
 `BTC/USD` orders tagged `ct-` (bot `other`) were a test of the order path, not a trading decision.

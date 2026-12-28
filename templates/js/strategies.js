@@ -35,6 +35,7 @@ const SMALL_TXT=T=>({
     "<b>Limits.</b> Some companies that failed early have no price data, which flatters every rule here except SPY.",
     "<b>Trading time.</b> The bot itself trades from 10:35 AM ET instead of at the open, because the gap between buying and selling prices is about 0.06% then, against 0.4% at 9:31.",
     "<b>The 5-minute bot.</b> Tested separately on 747 days (Jan 2024 – Dec 2026) with measured price gaps: none of 205 setups made money after costs, and neither did switching every week to the setups that had worked best lately. On Dec 28, 36 ways to trade them were compared: waiting for a better price, only stocks with a small price gap, fewer trades. None made money in both 2025 and 2026. It is paused.",
+    "<b>Company numbers.</b> On Dec 28 seven numbers from the companies' SEC reports were tested. They do help to rank, but add almost nothing to calm prices and closeness to the high. Leaving out the weakest third did better in the test (+169% against +121%), which was only noticed afterwards. It is tracked without trading on the Trading tab.",
     "<b>Tested and rejected.</b> Buying at the close and selling at the next open: it gained about 0.2% per night before costs, but selling right at the open costs about 0.7%."]});
 const CRYPTO_TXT=T=>({
   note:`$${compact.format(T.capital)} per rule, each on its own. Cost: 0.25% fee plus half of each coin's price gap on every buy and every sell.`,

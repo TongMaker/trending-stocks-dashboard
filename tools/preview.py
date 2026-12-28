@@ -210,9 +210,12 @@ def _line(drift):
 
 
 _a, _b = _line(0.002), _line(0.001)
+_t = [round(x + _g.gauss(0, .003) * i ** .5, 5) for i, x in enumerate(_b)]
 _cost = {"measured": 4.4, "assumed": 30, "n": 57, "enough": True}
 payload["compare"] = {"as_of": payload["updated"], "start": _days[0], "bots": {                       # its three states: running, just started, paused
-    "small": {"capital": 10085.0, "days": 25, "live": _a[-1], "test": _b[-1], "free": _b[-1] + .004, "normal": [-.1234, .1511], "gap_error": .04, "cost": _cost, "line": {"d": _days, "live": _a, "test": _b}},
+    "small": {"capital": 10085.0, "days": 25, "live": _a[-1], "test": _b[-1], "free": _b[-1] + .004, "normal": [-.1234, .1511], "gap_error": .04, "cost": _cost, "line": {"d": _days, "live": _a, "test": _b},
+              "tracked": {"until": "2027-06-30", "days": 25, "d": _days, "line": _t, "now": _b, "gap_error": .015, "only": _names[10:12], "instead": _names[3:5], "rated": _days[-1],
+                          "out": [[_names[3], 4, 31.2, True], [_names[4], 5, 28.7, True], [_names[8], 9, 35.0, False], [_names[15], 16, 22.4, False]]}},
     "daily": {"capital": 70595.0, "days": 0, "live": 0.0, "test": 0.0, "free": 0.0, "normal": None, "cost": {"measured": .2, "assumed": 3, "n": 4, "enough": False}, "line": {"d": _days[:1], "live": [0.0], "test": [0.0]}},
     "crypto": {"capital": 2017.0, "days": 1, "live": 0.0, "test": .0021, "free": .0021, "normal": [-.0711, .0742], "cost": {"assumed": 38.2, "n": 0, "enough": False}, "line": {"d": _days[:2], "live": [0.0, 0.0], "test": [0.0, .0021]}},
     "trending_5min": {"cost": {"measured": 1.3, "assumed": 3, "n": 46, "enough": True}}}}

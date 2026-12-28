@@ -285,7 +285,7 @@ dialog::backdrop{background:rgba(4,5,7,.55);backdrop-filter:blur(3px)}
   .tape{padding:0 6px 5px}.wrap{padding:12px 12px 24px}
 }
 @media (max-width:700px){
-  .grid{gap:10px}.tiles,.tiles.hero{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.hero .tile:first-child,.tiles.hero .tile:last-child:nth-child(even){grid-column:1/-1}
+  .grid{gap:10px}.tiles,.tiles.hero{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles:not(.hero)[style*="--n:3"] .tile:last-child{grid-column:1/-1}.tiles.hero .tile:first-child,.tiles.hero .tile:last-child:nth-child(even){grid-column:1/-1}
   .tile{padding:11px 14px}.tile .v{font-size:19px}
   .bots{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .cells{grid-template-columns:repeat(2,minmax(0,1fr))}.cells div{padding:8px 14px}.cells .l,.cells .v{padding:0}
