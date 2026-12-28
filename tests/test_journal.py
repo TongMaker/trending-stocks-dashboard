@@ -24,8 +24,8 @@ def page(updated, net=5.0):
     none = {"trades": 0, "wins": 0, "net_pnl": 0.0}
     bot = lambda positions=(), trades=(), stats=none, **more: {"status": "market closed", "positions": list(positions), "trades": list(trades), "stats": stats, **more}
     return {"updated": updated, "code": "abc1234", "account": {"equity": 100800.0},
-            "small_caps": {"as_of": "2026-12-24T09:00:00Z", "as_of_day": "2026-12-24", "default_weights": {"high": 2.5, "new": 0}, "universe": {"candidates": 2},
-                           "rows": [{"sym": "AAA", "price": 20.6, "pct": {"high": 91, "new": 12}}]},
+            "small_caps": {"as_of": "2026-12-24T09:00:00Z", "as_of_day": "2026-12-24", "default_weights": {"high": 2.5, "new": 0}, "universe": {"candidates": 2, "rest": {"BBB": "2024-05-06"}},
+                           "rows": [{"sym": "AAA", "first": "2025-02-03", "price": 20.6, "pct": {"high": 91, "new": 12}}]},
             "bots": {
                 "trending_5min": bot(stats={"trades": 18, "wins": 6, "net_pnl": -4.68}, universe=["NVDA"]),
                 "small": bot([position("AAA", "swing", "long", 10.0, 20.1, "2026-12-23T15:01:01Z", 20.6, 5.0, 17.09)],
@@ -129,7 +129,7 @@ def test_days_come_from_the_page_after_the_close_and_are_caught_up():
         t = J.load("trades")
         assert len(t) == 1 and t[0]["reason"] == "left top 30"                            # on three pages, kept once
         x = J.decisions()
-        assert [r["day"] for r in x] == ["2026-12-22", "2026-12-23", "2026-12-24"] and x[2]["small"]["ranking"] == [["AAA", 20.6, 91]] and x[2]["small"]["columns"] == ["symbol", "price", "high"]
+        assert [r["day"] for r in x] == ["2026-12-22", "2026-12-23", "2026-12-24"] and x[2]["small"]["all"] == {"AAA": "2025-02-03", "BBB": "2024-05-06"} and x[2]["small"]["ranking"] == [["AAA", 20.6, 91]] and x[2]["small"]["columns"] == ["symbol", "price", "high"]
         assert x[2]["status"]["small"] == "market closed" and x[2]["daily"]["schedule"] == {"buy_open": "2026-12-24"} and x[2]["five_minute"]["trending"] == ["NVDA"]
         first = files()
         run()

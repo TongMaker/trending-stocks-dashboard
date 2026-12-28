@@ -371,7 +371,8 @@ def run(upto: date | None = None):
         out_rows.append({k: (round(v, 5) if isinstance(v, float) else v) for k, v in r.items() if k not in UNSHOWN}
                         | {"pct": {k: round(v, 2) for k, v in r["pct"].items()}, "score": round(r["score"], 2), "w": [round(x, 3) for x in wk], "w_end": bars[-1]["d"].isoformat()})
     res = {"version": VERSION, "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"), "as_of_day": today.isoformat(),
-           "universe": {"assets": len(uni), "with_history": len(monthly), "newer": len(newer), "candidates": len(rows)},
+           "universe": {"assets": len(uni), "with_history": len(monthly), "newer": len(newer), "candidates": len(rows),
+                        "rest": {r["sym"]: r["first"] for r in rows[TOP_ROWS:]}},                    # candidates beyond `rows`: the record needs them all (tracked.py)
            "rules": {"new_years": NEW_YEARS, "min_price": MIN_PRICE, "min_dollar_volume": MIN_DV, "min_range": MIN_RANGE},
            "kpis": [{"key": k, "label": l} for k, l in KPIS], "default_weights": DEFAULT_WEIGHTS,
            "rows": out_rows, "market": market, "validation": val, "profiles": prof}

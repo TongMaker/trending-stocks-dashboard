@@ -6,6 +6,7 @@ the backtests also run on the days since START, with the rankings the bots reall
   test    the backtest engine from START's close on, starting with the bot's real holdings; `free` = the same without costs
   normal  where the result should lie after that many days if the long backtest is right: average +- 2 standard deviations of its months
   cost    what the fills cost against the middle of bid and ask, next to what the test charges per buy or sell
+  tracked the test engine with the ranking that is only followed (tracked.py), next to the live ranking
 live - free = real costs and timing, free - test = costs the test charges. Shares of the money the bot may use. Measured costs are a lower limit:
 paper orders do not move the market. They are reported here, not fed into the tests by themselves.
   python livecheck.py              update data/live/compare.json
@@ -81,8 +82,9 @@ def scaler(split, raw):
 
 
 # ---------------------------------------------------------------- the engines
-def small_test(split, spy, days, lists, held, capital, scale, close, cost):
-    """research_daily.book, the engine behind the small-company backtest, on the recorded rankings. -> daily returns after START."""
+def small_test(split, spy, days, lists, held, capital, scale, close, cost, holds=None):
+    """research_daily.book, the engine behind the small-company backtest, on the recorded rankings. -> daily returns after START.
+    holds: a list that receives the symbols the engine holds at the end."""
     import research_daily as R
     import small_swing as B
     syms = sorted({s for v in lists.values() for s in v} | {h["symbol"] for h in held})
@@ -100,7 +102,10 @@ def small_test(split, spy, days, lists, held, capital, scale, close, cost):
         s, k = h["symbol"], scale(h["symbol"], START)
         pos[col[s]] = (float(h["qty"]) / k / capital, float(h["entry"]) * k, close(s, START) or float(h["entry"]) * k)
     P = {"days": np.array([d.toordinal() for d in all_days]), "O": grid(0), "L": grid(2), "C": grid(3), "bench": {"SPY": (None, np.array([spy[d][3] for d in all_days]))}}
-    r = R.book(P, rank, n=B.TOP, keep=B.KEEP, stop=B.STOP, weak=B.WEAK, cost=cost, start=START.toordinal() + 1, pos0=pos)
+    acct = {"costs": 0.0, "deals": []}
+    r = R.book(P, rank, n=B.TOP, keep=B.KEEP, stop=B.STOP, weak=B.WEAK, cost=cost, start=START.toordinal() + 1, pos0=pos, acct=acct)
+    if holds is not None:
+        holds += sorted(syms[j] for j in acct["open"])
     return [float(r[all_days.index(d)]) for d in days[1:]]
 
 
@@ -157,6 +162,27 @@ def crypto_test(now):
 
 
 # ---------------------------------------------------------------- results
+def follow(lists, run, days, live, held):
+    """The ranking of tracked.py next to the live one. run(lists, holds): the same engine; live: (its returns, what it holds now) with the live
+    ranking; held: what the bot really holds."""
+    import small_swing as B
+    import tracked
+    marks, mark, cut = tracked.rated(), None, {}
+    for d in sorted(lists):                                              # a list without a rating keeps the last one; before the first, nothing is left out
+        mark = marks.get(d, mark)
+        cut[d] = [s for s in lists[d] if not mark or s not in mark["out"]]
+    mine = []
+    line = lambda r: [0.0, *(round(float(x) - 1, 5) for x in np.cumprod(1 + np.array(r)))]
+    out = {"until": tracked.UNTIL.isoformat(), "days": len(days) - 1, "d": [d.isoformat() for d in days], "line": line(run(cut, mine)), "now": line(live[0]),
+           "only": [s for s in mine if s not in live[1]], "instead": [s for s in live[1] if s not in mine]}
+    if mark and (day := date.fromisoformat(mark["day"])) in lists:
+        out.update(rated=mark["day"], out=[[s, i, mark["quality"].get(s), s in held] for i, s in enumerate(lists[day][:B.KEEP], 1) if s in mark["out"]])
+    if out["days"] >= 20:
+        gap = np.diff(np.array(out["line"]) - np.array(out["now"]))
+        out["gap_error"] = round(float(gap.std(ddof=1) * len(gap) ** 0.5), 5)
+    return out
+
+
 def costs(bot, assumed, coin=False):
     """What the bot's buys and sells cost against the middle of bid and ask (hundredths of a percent), weighted by their size."""
     rows = [(f(r["cost_bps"]), f(r["qty"]) * f(r["price"])) for r in J.load("fills") if r["bot"] == bot and r["cost_bps"]]
@@ -213,8 +239,20 @@ def stocks(now, equity):
         raise RuntimeError("the starting day is not over yet")
     close, scale, out = last(split), scaler(split, raw), {}
     cap = equity * B.ALLOC
-    r, r0 = (small_test(split, spy, days, lists, mine, cap, scale, close, c) for c in (0.003, 0.0))
+    test = lambda ranking, holds=None, c=0.003: small_test(split, spy, days, ranking, mine, cap, scale, close, c, holds)
+    theirs = []
+    r, r0 = test(lists, theirs), test(lists, c=0.0)
     out["small"] = entry(days, live_line(fills["small"], close, days, scale), r, r0, cap, months_of("small"), 21, costs("small", 30))
+    try:
+        own = {}
+        for _, s, q, _ in fills["small"]:
+            own[s] = own.get(s, 0.0) + q
+        out["small"]["tracked"] = follow(lists, test, days, (r, theirs), {s for s, q in own.items() if q > 1e-9})
+    except Exception as e:                                               # the ranking that is only followed must not cost the live comparison its update
+        traceback.print_exc()
+        print(f"::warning::tracked ranking failed: {str(e)[:200]}")
+        old = ((read_json(OUT).get("bots") or {}).get("small") or {}).get("tracked")
+        out["small"].update({"tracked": old} if old else {})
     cap = equity * SW.ALLOC * len(SW.KEYS)
     ind = W.add_daily_indicators(W.daily_bars(A.bars(["SPY"], "1Day", "2016-01-01T00:00:00Z", adjustment="all", **A.full_market())["SPY"]))
     W.mark_plain(ind, A.bars(["SPY"], "1Day", "2016-01-01T00:00:00Z", **A.full_market())["SPY"])
@@ -268,6 +306,9 @@ def main(practice=None):
         print(json.dumps(out))
     else:
         write_json(OUT, out)
+    t = (out["bots"].get("small") or {}).get("tracked")
+    if t:
+        print(f"[livecheck] without weak companies {t['line'][-1]*100:+.2f}%, live ranking {t['now'][-1]*100:+.2f}% | only there {t['only']}, instead of {t['instead']} | left out of the top 30 {t.get('out')}")
     for k, b in out["bots"].items():
         c = b["cost"]
         print(f"[livecheck] {k}: " + (f"{b['days']} days | live {b['live']*100:+.2f}% | test {b['test']*100:+.2f}% (without costs {b['free']*100:+.2f}%) | normal {b['normal']} | " if "live" in b else "")

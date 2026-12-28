@@ -23,6 +23,10 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -q huggingface_hub numpy && python -u journal.py
       - run: python -I tests/run.py -f test_journal.py      # never commit with a broken journal
+      - run: python -u tracked.py                           # company quality of today's small-company list, from the SEC: a ranking that is only followed
+        continue-on-error: true                             # caught up by the next run
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       - run: python -u livecheck.py                         # live results next to the backtest on the same days
         continue-on-error: true                             # the record is saved either way
       - name: Save the record

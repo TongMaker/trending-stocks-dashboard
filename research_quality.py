@@ -126,33 +126,44 @@ def facts(cik, a, b):
     return out
 
 
-def fetch():
-    import research_daily as R
-    t0 = time.time()
-    P = R.panel(R.load())
-    ever = np.flatnonzero(P["hold"].any(0))
-    syms, first, dead, names = ([str(P["syms"][j]) for j in ever], [int(P["first"][j]) for j in ever], [bool(P["dead"][j]) for j in ever], [str(P["name"][j]) for j in ever])
+def directory(names):
+    """Where to look a company up: ({ticker: number}, {plain name: numbers}) of the SEC, for these names."""
     tick = {v["ticker"]: int(v["cik_str"]) for v in Sec.get("https://www.sec.gov/files/company_tickers.json").values()}
     want, byname = {plain(n) for n in names if plain(n)}, {}
     for l in Sec.get("https://www.sec.gov/Archives/edgar/cik-lookup-data.txt", text=True).splitlines():
         p = l.rstrip(":").rsplit(":", 1)
         if len(p) == 2 and p[1].isdigit() and (n := plain(p[0])) in want:
             byname.setdefault(n, set()).add(int(p[1]))
+    return tick, byname
+
+
+def lookup(sym, name, first, dead, book, upto):
+    """The SEC's filings and numbers of the company behind a ticker first traded on ordinal day `first`; None if no filer fits."""
+    tick, byname = book
+    ids = ([tick[sym]] if sym in tick else []) + sorted(byname.get(plain(name), ()), reverse=True)[:8]
+    best = (0,)
+    for cik in dict.fromkeys(ids):
+        got = filings(cik, first - 400)
+        if got:
+            e = evidence(got[2], first, tick.get(sym) == cik and (not dead or plain(got[1]) == plain(name)))
+            best = max(best, (e, cik, got), key=lambda x: x[0])
+    if best[0] < 2:
+        return None
+    e, cik, (sic, _, rows) = best
+    return {"cik": cik, "sic": sic, "sure": e, "forms": rows, "facts": facts(cik, first, upto)}
+
+
+def fetch():
+    import research_daily as R
+    t0 = time.time()
+    P = R.panel(R.load())
+    ever = np.flatnonzero(P["hold"].any(0))
+    syms, first, dead, names = ([str(P["syms"][j]) for j in ever], [int(P["first"][j]) for j in ever], [bool(P["dead"][j]) for j in ever], [str(P["name"][j]) for j in ever])
+    book = tick, byname = directory(names)
     print(f"{len(syms)} companies ever ranked, {sum(dead)} delisted | names known to the SEC {sum(plain(n) in byname for n in names)}, tickers {sum(s in tick for s in syms)} | {time.time()-t0:.0f}s", flush=True)
 
     def one(k):
-        s, f = syms[k], first[k]
-        ids = ([tick[s]] if s in tick else []) + sorted(byname.get(plain(names[k]), ()), reverse=True)[:8]
-        best = (0,)
-        for cik in dict.fromkeys(ids):
-            got = filings(cik, f - 400)
-            if got:
-                e = evidence(got[2], f, tick.get(s) == cik and (not dead[k] or plain(got[1]) == plain(names[k])))
-                best = max(best, (e, cik, got), key=lambda x: x[0])
-        if best[0] < 2:
-            return s, None
-        e, cik, (sic, name, rows) = best
-        return s, {"cik": cik, "sic": sic, "sure": e, "forms": rows, "facts": facts(cik, f, f + 1096 + 40)}
+        return syms[k], lookup(syms[k], names[k], first[k], dead[k], book, first[k] + 1096 + 40)
     out = {}
     with ThreadPoolExecutor(6) as ex:
         for n, (s, v) in enumerate(ex.map(one, range(len(syms))), 1):
@@ -280,6 +291,12 @@ def quality(parts, ok, least=3):
         return np.where(n >= least, np.nansum(pct, 0) / n, np.nan)
 
 
+def strong(Q, ok):
+    """False for the worst third by quality; a company without enough numbers stays."""
+    import research_daily as R
+    return np.where(np.isfinite(Q), R.pct_rank(np.where(ok, Q, np.nan)) >= 100 / 3, True)
+
+
 def capped(rank, group, n, most):
     """The same list, but its first n places hold at most `most` stocks of one group; who is passed over follows right behind them."""
     out = rank.copy()
@@ -347,11 +364,10 @@ def study():
             part = [np.nanmean(v[[a <= d <= b for d in dts]]) for a, b in periods]
             print(f"IC {k:8s} {x.mean():+.4f} (t {x.mean()/se(x):+.1f}) | " + " ".join(f"{p:+.3f}" for p in part))
     live = M.walk()
-    third = np.where(np.isfinite(Q), R.pct_rank(np.where(ok, Q, np.nan)) >= 100 / 3, True)
     centre = lambda s: s / np.nanstd(s, axis=1, keepdims=True)
     q0 = np.where(ok, np.where(np.isfinite(Q), Q, 50.0), np.nan)
     S = {"live": live, "MAIN": one.walk(), "parts": all7.walk(), "half": centre(live - np.nanmean(live, axis=1, keepdims=True)) + centre(q0 - np.nanmean(q0, axis=1, keepdims=True)),
-         "filter": np.where(third, live, np.nan)}
+         "filter": np.where(strong(Q, ok), live, np.nan)}
     sic = np.array([(D.get(s) or {}).get("sic", "")[:2] for s in syms])
     IC = {k: monthly(np.array([M.corr(s[i], i) for i in range(len(days))])) for k, s in S.items()}
     rk = {}

@@ -260,7 +260,7 @@ def snapshot(day, p):
     sc, small, coins, daily, opt = (p.get("small_caps") or {}, *(bots.get(k) or {} for k in ("small", "crypto", "daily", "options")))
     use = [k for k, v in (sc.get("default_weights") or {}).items() if v]
     out = {"day": day, "page": page, "code": p.get("code"), "status": {k: b.get("status") for k, b in bots.items()},
-           "small": {"built": sc.get("as_of"), "for": sc.get("as_of_day"), "candidates": (sc.get("universe") or {}).get("candidates"), "weights": {k: sc["default_weights"][k] for k in use}, "spy": small.get("trend"),
+           "small": {"built": sc.get("as_of"), "for": sc.get("as_of_day"), "candidates": (sc.get("universe") or {}).get("candidates"), "all": {**{r["sym"]: r.get("first") for r in sc.get("rows") or []}, **((sc.get("universe") or {}).get("rest") or {})}, "weights": {k: sc["default_weights"][k] for k in use}, "spy": small.get("trend"),
                      "columns": ["symbol", "price", *use], "ranking": [[r["sym"], r.get("price"), *((r.get("pct") or {}).get(k) for k in use)] for r in (sc.get("rows") or [])[:90]]},
            "crypto": {"filter": coins.get("filter"), "weights": coins.get("weights"), "kpis": coins.get("kpis"), "ranking": [[r["sym"], r.get("score"), r.get("price"), r.get("note")] for r in coins.get("ranking") or []]},
            "daily": {"schedule": daily.get("schedule")}, "options": {"gate": opt.get("gate"), "books": [{k: b.get(k) for k in ("key", "alloc", "filter_ok", "filter_note")} for b in opt.get("books") or []]},

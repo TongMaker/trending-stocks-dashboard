@@ -156,3 +156,29 @@ def test_a_day_is_over_twenty_minutes_after_its_own_close():
         assert last(18, 19) == 23 and last(18, 20) == 24          # the session ended at 18:00
     finally:
         L.A.bars, L.A.trade = old
+
+
+def test_the_followed_ranking_differs_only_by_the_companies_left_out():
+    M, days, rng = market()
+    order, lists = list(NAMES), {}
+    for d in days:
+        rng.shuffle(order)
+        lists[d] = list(order)
+    held = [("small", s, 20.0, M[s][days[0]][3]) for s in NAMES[:3]]
+    fills = [("small", days[0], s, q, p, 0.0) for _, s, q, p in held]
+    now, bad = datetime(days[-1].year, days[-1].month, days[-1].day, 21, 45, tzinfo=timezone.utc), NAMES[::3]
+
+    def run(marks):
+        with record(fills, lists, held) as root, prices(M, now):
+            for d, out in marks.items():
+                J.write(os.path.join(root, f"{d:%Y-%m}", "quality.jsonl"), json.dumps({"day": d.isoformat(), "quality": {s: 10.0 for s in out}, "out": out}) + "\n")
+            return L.stocks(now, 100000.0)["small"]
+    same, late, all_ = run({}), run({days[5]: bad}), run({days[1]: bad})
+    t = same["tracked"]
+    assert t["line"] == t["now"] == same["line"]["test"] and t["only"] == t["instead"] == [] and "out" not in t      # nothing rated yet: the live ranking
+    t = late["tracked"]
+    assert t["now"] == same["line"]["test"] and t["line"][:5] == t["now"][:5] and t["line"] != t["now"]      # rated from day 5 on, kept until the next rating
+    t = all_["tracked"]
+    assert not set(t["only"]) & set(bad) and len(t["only"]) == len(t["instead"]) > 0
+    assert t["rated"] == days[1].isoformat() and [x[0] for x in t["out"]] == [s for s in lists[days[1]][:30] if s in bad] and {x[3] for x in t["out"] if x[0] in NAMES[:3]} <= {True}
+    assert all_["test"] == same["test"] and all_["live"] == same["live"]                          # the comparison of the bot itself does not change

@@ -385,6 +385,8 @@ def book(P, rank, n=10, keep=30, stop=0.15, weak=0.5, cost=SM_COST, sizing="equa
         out[i], eq0 = eq / eq0 - 1, eq
     if log is not None:
         log += [(len(days) - 1, j, q * (last - px)) for j, (q, px, last) in pos.items()]
+    if acct is not None:
+        acct["open"] = pos
     return out
 
 

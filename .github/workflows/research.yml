@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_trending, daily_trending_inside, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, small_quality_fetch, small_quality, trending_news, trending_news_fetch, trending_news_filter, trending_news_live]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_trending, daily_trending_inside, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, small_quality_fetch, small_quality, small_quality_live, trending_news, trending_news_fetch, trending_news_filter, trending_news_live]
 jobs:
   research:
     runs-on: ubuntu-latest
@@ -112,8 +112,10 @@ jobs:
       - if: startsWith(inputs.mode, 'small_quality')      # what the companies reported to the SEC: downloaded once by small_quality_fetch (~15 min)
         uses: actions/cache/restore@v4
         with: { path: sec_facts.json.gz, key: sec-facts-none, restore-keys: sec-facts- }
-      - if: startsWith(inputs.mode, 'small_quality')
+      - if: startsWith(inputs.mode, 'small_quality') && inputs.mode != 'small_quality_live'
         run: pip install numpy && python -u research_quality.py ${{ inputs.mode == 'small_quality_fetch' && '--fetch' || '' }}
+      - if: inputs.mode == 'small_quality_live'            # the nightly rating (tracked.py) against the study's numbers, and today's list: saves nothing
+        run: pip install numpy huggingface_hub && python -u tracked.py --check
       - if: ${{ always() && hashFiles('sec_facts.json.gz') != '' }}
         uses: actions/cache/save@v4
         with: { path: sec_facts.json.gz, key: "sec-facts-${{ hashFiles('sec_facts.json.gz') }}" }
