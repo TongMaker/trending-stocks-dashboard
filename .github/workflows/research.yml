@@ -6,11 +6,11 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, trending_news, trending_news_fetch, trending_news_filter, trending_news_live]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, trending_news, trending_news_fetch, trending_news_filter, trending_news_live]
 jobs:
   research:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.mode == 'trending_news_fetch' && 240 || 90 }}
+    timeout-minutes: ${{ (inputs.mode == 'trending_news_fetch' || inputs.mode == 'cheap_fetch') && 240 || 90 }}
     env:
       ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
@@ -70,6 +70,14 @@ jobs:
         run: python -u tools/live_page.py --print && npm i --no-save --silent playwright-core && node tools/live_click.js
       - if: inputs.mode == 'intraday_memory'
         run: pip install numpy && python -u research_memory.py
+      - if: startsWith(inputs.mode, 'cheap_')            # bars, lists and measured price gaps: downloaded once by cheap_fetch (~70 min)
+        uses: actions/cache/restore@v4
+        with: { path: small_5min.pkl.gz, key: small-5min-none, restore-keys: small-5min- }
+      - if: startsWith(inputs.mode, 'cheap_')
+        run: pip install numpy && python -u research_cheap.py ${{ inputs.mode == 'cheap_fetch' && '--fetch' || '' }}
+      - if: ${{ always() && hashFiles('small_5min.pkl.gz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: small_5min.pkl.gz, key: "small-5min-${{ hashFiles('small_5min.pkl.gz') }}" }
       - if: startsWith(inputs.mode, 'trending_news')     # a year of headlines with their tone: downloaded once by trending_news_fetch (~80 min)
         uses: actions/cache/restore@v4
         with: { path: finnhub_news.json.gz, key: finnhub-news-none, restore-keys: finnhub-news- }
