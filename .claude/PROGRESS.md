@@ -1,15 +1,16 @@
 # Progress log
 
-## Current state (2026-12-27, 05:12 ET, Sunday, page data of 05:02 ET; next session Mon Dec 28, 09:30 ET)
-- **Account $100,818.72** (paper). Gain since each bot started, open and closed together: options +$547.00 (the open put, sold at $10.52, now $5.05), daily SPY +$209.26 (68 SPY
-  bought at $737.15), small companies multi-day about +$59 (three closed trades +$46.80, ten holdings +$12.09), small 5-minute −$6.71, trending −$4.68, crypto $0 (no trade yet, waits for
-  Bitcoin above its 100-day average). Both 5-minute bots paused and flat.
-- **Holdings of the small-company bot:** MBGL HNGE MMED CON SUNB VYLR MICC WHK ALH AII, each with its 15% stop resting at Alpaca (last checked Dec 24, 13:20 ET).
-- **Live program:** run 52078787656 on 915766d. **The journal's own schedule works now** (runs of Dec 26–27 started by themselves; on Dec 24 it had not).
-- **Monday (row 56):** by the prices of Dec 24 the small-company bot sells WHK and AII (under $10M traded a day) from 10:35 ET and buys two others. Check: the ten stops after the open, these
-  two sales, the evening record.
-- **Market filter ON for the first time on Monday:** SPY closed at $740.23 against a 200-day average of $737.04: the small-company bot buys at full instead of half size and the daily bot
-  keeps its SPY past Jan 7. **The options bot still opens nothing** until its old put ends on Jan 22, 2027 (it ties up $72,600; the limit is ~$25,200).
+## Current state (2026-12-28, 22:00 ET, Monday evening; next session Tue Dec 29, 09:30 ET)
+- **Account $100,729.02** (paper, evening prices). Gain since each bot started, open and closed together: options +$590.00 (one open put), daily SPY +$112.70 (68 SPY bought at $737.15),
+  small companies multi-day +$22.75 (five closed trades +$43.17, ten holdings −$20.42), small 5-minute −$6.71, trending −$4.68, crypto $0 (no trade yet, waits for Bitcoin above its
+  100-day average). Both 5-minute bots paused and flat.
+- **Holdings of the small-company bot:** MBGL HNGE MMED CON SUNB VYLR MICC ALH SOLV MDLN, each with its 15% stop resting at Alpaca (checked Dec 28, evening). As planned it sold WHK (−$3.80)
+  and AII (+$0.17) at 10:35 ET on Dec 28 and bought SOLV and MDLN at full size.
+- **First day of "live against the test" (Dec 28):** small companies live −0.38%, test −0.35%; SPY −0.16% both. **First day of the tracked ranking (row 67):** −0.11% against −0.35% for the
+  live ranking in the same calculation; it holds CURB and RAL instead of SOLV and VYLR. One day says nothing.
+- **Live program:** run 52399482859 on 0038fa6. **The journal's own schedule** starts hours late (between 20:00 and 22:00 ET); on Dec 28 it was started by hand at 21:47 ET.
+- **Market filter ON:** SPY closed at $738.58 against a 200-day average of $737.40, only 0.2% above. Below it the small-company bot buys half size; the daily bot sells its SPY only outside
+  the month turn (until Jan 7). **The options bot still opens nothing** until its old put ends on Jan 22, 2027 (it ties up $72,600; the limit is ~$25,200).
 - **Dec 28, before the open: three studies, no rule changed** (rows 64–66): cheaper trading for the small 5-minute methods, company accounts and 20 stocks for the multi-day bot, trending stocks held
   for days or weeks. Only candidate for new months: the live small-company ranking without the worst third by company quality;
   since Dec 28 it is **tracked without orders** (row 67, `tracked.py`, Trading → Small companies), verdict after June 30, 2027.
@@ -65,8 +66,7 @@
 - **Open items:** paper fills omit regulatory fees/slippage (backtests include them); real-time option data
   needs an OPRA agreement (historical bars only); 1-min SIP data ($99/mo) for a fair intraday test; options and TOM
   together can exceed equity on month-end days (margin); small samples (TOM ~12 trades/yr);
-  first real crypto trade still to come;
-  **on Dec 28 check:** the ten stops after the open, the sale of WHK and AII from 10:35 ET, the evening record (`journal.yml` starts by its own schedule since the night of Dec 24, hours late).
+  first real crypto trade still to come.
   Four 45-day covered-call rules in the option test still skip 11–15 openings (no price for the wanted contract that day; cause not
   examined, not traded by the bot). The guide's numbers are of Dec 24 and are refreshed by hand (row 59).
   Waiting for the user: new option trades yes or no (before Jan 22), 5-minute bots back on, fixed instead of trained weights (no answer = trained).
