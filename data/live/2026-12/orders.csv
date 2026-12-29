@@ -120,6 +120,12 @@ be8cc5b7-2ddb-4747-a8b6-96a65f7e091d,small,CHYM,sell,market,day,14,,,2026-12-24T
 b8a14dc7-c165-411d-8cb3-62a963e7f345,small,ALH,buy,market,day,18,,,2026-12-24T16:25:57.503Z,2026-12-24T16:25:59.706Z,,filled,18,26.83,,,ss-ALH-1798129557
 18132f85-f103-4ad7-9bb3-8577d0734f74,small,WHK,buy,market,day,19,,,2026-12-24T16:25:57.583Z,2026-12-24T16:25:59.289Z,,filled,19,26.65,,,ss-WHK-1798129557
 3c808fb6-3ea2-43b1-a49d-53258baa1f92,small,AII,buy,market,day,17,,,2026-12-24T16:25:57.686Z,2026-12-24T16:26:00.644Z,,filled,17,29.52,,,ss-AII-1798129557
-4c2f42ee-ba07-4994-b24e-1d68e327ba68,small,WHK,sell,stop,gtc,19,,22.65,2026-12-24T16:26:54.178Z,,,new,0,,,,ssx-stop-WHK-1798129614
+4c2f42ee-ba07-4994-b24e-1d68e327ba68,small,WHK,sell,stop,gtc,19,,22.65,2026-12-24T16:26:54.178Z,,2026-12-28T15:35:19.477Z,canceled,0,,,,ssx-stop-WHK-1798129614
 b6bc8b21-290f-45d6-a15c-f173bda5cc60,small,ALH,sell,stop,gtc,18,,22.81,2026-12-24T16:26:54.191Z,,,new,0,,,,ssx-stop-ALH-1798129614
-36eba6ae-29c2-4772-a931-4eea801b5dba,small,AII,sell,stop,gtc,17,,25.09,2026-12-24T16:26:54.216Z,,,new,0,,,,ssx-stop-AII-1798129614
+36eba6ae-29c2-4772-a931-4eea801b5dba,small,AII,sell,stop,gtc,17,,25.09,2026-12-24T16:26:54.216Z,,2026-12-28T15:35:21.598Z,canceled,0,,,,ssx-stop-AII-1798129614
+51fc81ac-cf07-408e-9402-e0d02a6f076c,small,WHK,sell,market,day,19,,,2026-12-28T15:35:21.211Z,2026-12-28T15:35:22.368Z,,filled,19,26.45,,,ssx-left_top_30-WHK-1798472121
+9496c308-c0ab-4052-aec1-5b454ebcb368,small,AII,sell,market,day,17,,,2026-12-28T15:35:23.054Z,2026-12-28T15:35:25.687Z,,filled,17,29.53,,,ssx-left_top_30-AII-1798472122
+7d0e1af5-159d-4d88-b5fb-c380237ffcc6,small,SOLV,buy,market,day,11,,,2026-12-28T15:35:23.492Z,2026-12-28T15:35:24.097Z,,filled,11,90.39,,,ss-SOLV-1798472123
+9c2f7e7d-5b84-4eae-8f51-791384aec16d,small,MDLN,buy,market,day,23,,,2026-12-28T15:35:23.704Z,2026-12-28T15:35:25.048Z,,filled,23,42.36,,,ss-MDLN-1798472123
+8600f303-5267-4873-8083-bea1c7a9790a,small,SOLV,sell,stop,gtc,11,,76.83,2026-12-28T15:36:18.612Z,,,new,0,,,,ssx-stop-SOLV-1798472178
+4c097e92-2ad3-42f5-bb24-ef486b53460c,small,MDLN,sell,stop,gtc,23,,36.01,2026-12-28T15:36:18.756Z,,,new,0,,,,ssx-stop-MDLN-1798472178
