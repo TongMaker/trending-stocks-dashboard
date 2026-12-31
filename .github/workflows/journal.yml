@@ -27,6 +27,8 @@ jobs:
         continue-on-error: true                             # caught up by the next run
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      - run: python -u tracked_qqq.py                       # the QQQ rule that is only followed: today's session, no orders
+        continue-on-error: true                             # caught up by the next run
       - run: python -u livecheck.py                         # live results next to the backtest on the same days
         continue-on-error: true                             # the record is saved either way
       - name: Save the record

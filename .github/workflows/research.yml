@@ -6,7 +6,7 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_trending, daily_trending_inside, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, small_quality_fetch, small_quality, small_quality_live, trending_news, trending_news_fetch, trending_news_filter, trending_news_live, math_fetch, math_play_fetch, math_signals, math_funds, math_learn, math_today, math_noise, math_play]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_trending, daily_trending_inside, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, small_quality_fetch, small_quality, small_quality_live, trending_news, trending_news_fetch, trending_news_filter, trending_news_live, math_fetch, math_play_fetch, math_signals, math_funds, math_learn, math_today, math_noise, math_noise_live, math_play]
       group:
         description: "math_signals, math_learn: only this group (fund, trend or small); empty = all, one after the other"
         default: ""
@@ -139,6 +139,8 @@ jobs:
       - if: ${{ always() && inputs.mode == 'math_noise' && hashFiles('noise.npz') != '' }}
         uses: actions/cache/save@v4
         with: { path: noise.npz, key: "us-noise-${{ hashFiles('noise.npz') }}" }
+      - if: inputs.mode == 'math_noise_live'              # the evening calculation of the followed QQQ rule against the study's own result: saves nothing
+        run: pip install numpy && python -u tracked_qqq.py --check
       - if: inputs.mode == 'math_play'                    # opening minutes of the stocks in play of the whole market: downloaded once by math_play_fetch (~1 hour, 2 while the market is open)
         uses: actions/cache/restore@v4
         with: { path: us_play.npz, key: us-play-none, restore-keys: us-play- }

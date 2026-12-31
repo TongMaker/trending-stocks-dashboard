@@ -987,17 +987,26 @@ def yearly(M, x):
     return " ".join(f"{k}: {np.prod(1 + x[y == k]) - 1:+.1%}" for k in np.unique(y))
 
 
+def noise_lines(G, j, at=KS, last=14, width=1.0):
+    """What the noise-area rule looks at, for fund j at the start of the bars `at`: price, upper line, lower line, the day's average price so far (VWAP),
+    each as log distance from the day's open [day of the fund, time]. The two lines are known in the morning, the other two at that moment."""
+    M, flat = G.M, np.flatnonzero(G.i == j)
+    rows = G.rows[flat]
+    on, x = M.on[rows][:, None], M.S[rows][:, at]
+    band = width * mean(np.abs(G.past(M.S[:, at], last)[flat]), least=min(10, last))
+    tp, V = (M.H[rows] + M.L[rows] + M.C[rows]) / 3, M.V[rows]
+    w = np.log(np.cumsum(tp * V, 1) / np.maximum(np.cumsum(V, 1), 1) / M.open[rows][:, None])[:, at - 1]
+    return x, np.maximum(0, -on) + band, np.minimum(0, -on) - band, w
+
+
 def noise_area(G, j, last=14, width=1.0, vwap=True, times=range(1, K)):
     """The published noise-area rule on fund j -> positions [day, time], and the factor that sizes a day to 2% risk (at most 4 x): long while the price is above
     both the usual distance from the open (of the last `last` days, at that time of day) and the day's average price, short below both; looked at every half hour from 10:00."""
     M, flat = G.M, np.flatnonzero(G.i == j)
     d, rows = G.d[flat], G.rows[flat]
-    S, on, x = M.S[rows], M.on[rows], M.S[rows][:, KS]
-    band = width * mean(np.abs(G.past(M.S[:, KS], last)[flat]), least=min(10, last))
-    top, bottom = np.maximum(0, -on)[:, None] + band, np.minimum(0, -on)[:, None] - band
+    S, on = M.S[rows], M.on[rows]
+    x, top, bottom, w = noise_lines(G, j, KS, last, width)
     if vwap:
-        tp, V = (M.H[rows] + M.L[rows] + M.C[rows]) / 3, M.V[rows]
-        w = np.log(np.cumsum(tp * V, 1) / np.maximum(np.cumsum(V, 1), 1) / M.open[rows][:, None])[:, KS - 1]
         top, bottom = np.maximum(top, w), np.minimum(bottom, w)
     p, now = np.zeros((G.D, K), np.float32), np.zeros(len(d))
     for q in range(K):

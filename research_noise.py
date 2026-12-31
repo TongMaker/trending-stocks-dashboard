@@ -84,6 +84,14 @@ def orders(p):
     return [(int(a), int(b), float(turn[a, b])) for a, b in zip(d, q)]
 
 
+def best(name, day, minute, sec, long=2):
+    """(bid, ask) of the whole market at that moment: the median of the quotes in the next `long` seconds; None without any."""
+    end = 60 * minute + sec + long
+    j = A.patient(A.DATA + "/v2/stocks/quotes" + A._q({"symbols": name, "start": utc(day, minute, sec), "end": utc(day, end // 60, end % 60), "feed": "sip", "limit": 200}), pace(2.0))
+    v = [(x["bp"], x["ap"]) for x in (j.get("quotes") or {}).get(name) or [] if x["ap"] >= x["bp"] > 0]
+    return tuple(float(x) for x in np.median(v, axis=0)) if v else None
+
+
 def quoted(G, j, p, sample=250):
     """What real orders would have paid against the price the test uses, bps per order: 5 and 60 seconds after the decision, last 250 sessions."""
     M, name = G.M, G.M.names[G.who[-1, j]]
@@ -96,9 +104,7 @@ def quoted(G, j, p, sample=250):
         ref = float(M.px[M.row[M.names.index(name), d], (minute - 570) // 5])
         out = [side]
         for sec in (5, 60):
-            j_ = A.patient(A.DATA + "/v2/stocks/quotes" + A._q({"symbols": name, "start": utc(M.date[d], minute, sec), "end": utc(M.date[d], minute, sec + 2), "feed": "sip", "limit": 200}), pace(2.0))
-            v = [(x["bp"], x["ap"]) for x in (j_.get("quotes") or {}).get(name) or [] if x["ap"] >= x["bp"] > 0]
-            b, a = np.median(v, axis=0) if v else (np.nan, np.nan)
+            b, a = best(name, M.date[d], minute, sec) or (np.nan, np.nan)
             out += [np.sign(side) * ((a if side > 0 else b) / ref - 1) * 1e4, 1e4 * (a - b) / (a + b)]
         return out
     with ThreadPoolExecutor(4) as ex:
