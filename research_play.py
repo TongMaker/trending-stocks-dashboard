@@ -13,6 +13,7 @@ stop at 10% of the average daily range (14 days) from the entry; everything else
 Grid around it: 5 / 10 / 20 stocks x stop 10% / 25% / 50% / 100% of the range x both sides / long only x entry until 10:00 / any time = 48 setups.
 Money: an equal part per stock, less if the stop would cost more than 1% of that part; 100% of the money at most (the published version with up to 4 x is shown too).
 Costs: entries and stops pay what the 500 real breakouts paid one second after the trade that set them off (by thirds of the daily range), sales at the close half the gap.
+On a pretend market without any effect both directions lose exactly these costs (checked before the first run).
 Two results: the published rule on the time after its publication (Mar 2024 - Dec 2026), and the monthly search of research_math.py (the 5 best setups of the last
 1 / 3 / 6 / 12 / 24 months trade the next month; window chosen on Mar 2020 - Dec 2022, checked on 2023-26). They pass with the same five conditions; t >= 2.6, because
 they make ten routes in total. Random yardstick: the same trades with a coin toss for the direction."""
@@ -162,14 +163,17 @@ def fetch():
 
 
 # ---------------------------------------------------------------- the study
-def trade(m, side, px, k, dist):
-    """One trade in 1-minute bars from minute k, stop `dist` (share of the price) away: (result if stopped within the entry minute, result if not, 0 = that is open /
-    1 = certainly stopped / 2 = certainly not, was the later exit a stop). Results as shares of the entry price, before costs."""
+def trade(m, side, px, k, dist, way=None):
+    """One trade in 1-minute bars from minute k, in which the price broke through px (upwards or downwards: way, normally the trade's own side), stop `dist` (share of
+    the price) away: (result if stopped within the entry minute, result if not, 0 = that is open / 1 = certainly stopped / 2 = certainly not, was the later exit a stop).
+    Results as shares of the entry price, before costs."""
+    way = way or side
     o, h, low, c = m[0], m[1], m[2], m[3]
-    entry = max(px, o[k]) if side > 0 else min(px, o[k])                                               # opened beyond the order: filled there
+    entry = max(px, o[k]) if way > 0 else min(px, o[k])                                                # opened beyond the order: filled there
     stop = entry * (1 - side * dist)
     worst = low if side > 0 else h
-    known = 1 if side * (c[k] - stop) <= 0 else 0 if side * (worst[k] - stop) <= 0 else 2
+    after = way != side or entry != px                                                                 # prices beyond px, or a whole minute beyond it, come after the entry
+    known = 2 if side * (worst[k] - stop) > 0 else 1 if after or side * (c[k] - stop) <= 0 else 0
     with np.errstate(invalid="ignore"):
         hit = np.flatnonzero(side * (worst[k + 1:] - stop) <= 0)
     if len(hit):
@@ -186,7 +190,8 @@ def trades(z):
     cut = np.quantile(R[np.isfinite(R)], [1 / 3, 2 / 3])
     third = lambda x: np.searchsorted(cut, x)
     ft = third(R[f[:, 0].astype(int), f[:, 1].astype(int)])
-    slip = np.array([np.clip(f[ft == t, 5], -50, 200).mean() for t in range(3)]) / 1e4                  # paid beyond the order's price
+    jump = np.array([max(0, 1e4 * s * (B[int(a), int(b), 0, int(k)] / first_five(B[int(a), int(b)])[1] - 1)) for a, b, k, s in f[:, :4]])     # the bars show it: not twice
+    slip = np.array([np.clip((f[:, 5] - jump)[ft == t], -50, 200).mean() for t in range(3)]) / 1e4      # paid beyond the order's price, or beyond the first price of the minute
     gap = np.array([np.clip(f[ft == t, 7], 0, 200).mean() for t in range(3)]) / 1e4
     back = f[:, 8] / R[f[:, 0].astype(int), f[:, 1].astype(int)]                                      # came back within the entry minute, in average daily ranges
     p_stop = []
@@ -195,6 +200,7 @@ def trades(z):
         n = np.array(open_)
         p_stop.append(float((back[n] >= x).mean()) if n.sum() >= 10 else 1.0)
     print("costs by thirds of the daily range, bps: beyond the order " + " / ".join(f"{1e4*v:.1f}" for v in slip) + ", half gap " + " / ".join(f"{1e4*v:.1f}" for v in gap)
+          + f" | {np.mean(jump > 0):.0%} of the minutes opened beyond the order, on average by {jump[jump > 0].mean() if (jump > 0).any() else 0:.1f}"
           + " | stopped within the first minute where the bar leaves it open: " + ", ".join(f"stop {x:.0%} {p:.0%}" for x, p in zip(STOPS, p_stop)), flush=True)
     ev, res = [], []
     for i in range(len(B)):
@@ -210,10 +216,11 @@ def trades(z):
                 t = third(R[i, j])
                 for a, x in enumerate(STOPS):
                     for b, side in enumerate((f5[0], -f5[0])):
-                        lost, later, known, stopped = trade(B[i, j], side, f5[1], k, x * R[i, j])
+                        lost, later, known, stopped = trade(B[i, j], side, f5[1], k, x * R[i, j], f5[0])
                         p = (p_stop[a], 1.0, 0.0)[known]
                         gross = p * lost + (1 - p) * later
-                        cost = slip[t] + p * slip[t] + (1 - p) * (slip[t] if stopped else gap[t])
+                        enter = 2 * gap[t] - slip[t] if b else slip[t]                              # the other direction trades at the other side of the same quotes
+                        cost = enter + p * slip[t] + (1 - p) * (slip[t] if stopped else gap[t])
                         r[a, b] = gross - cost, gross - 1.5 * cost, gross
             res.append(r)
     return np.array(ev), np.array(res)

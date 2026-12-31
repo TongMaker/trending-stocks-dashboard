@@ -40,12 +40,25 @@ def test_a_trade_by_hand():
     m = minutes([100, 101, 100, 100.5, 100.8, 105, 105])
     m[0, 5] = 104                                                                               # opens above the order: filled there
     assert np.isclose(P.trade(m, 1, 101, 5, .5)[1], 105 / 104 - 1)
-    m[2, 5] = 90                                                                                # the low of the entry minute is below the stop, before or after the entry?
+    m[2, 5] = 90                                                                                # that whole minute comes after the entry: its low has hit the stop
+    assert P.trade(m, 1, 101, 5, .1)[2] == 1
+    m[0, 5] = 100.8                                                                             # opens below the order: was that low before or after the entry?
     assert P.trade(m, 1, 101, 5, .1)[2] == 0
-    m[3, 5] = 91                                                                                # it even ends there: certainly stopped
+    m[3, 5] = 90.5                                                                              # it even ends there: certainly stopped
     assert P.trade(m, 1, 101, 5, .1)[2] == 1
     down = minutes([100, 99, 99.5, 98.5, 98, 97.5, 97, 96])
     assert np.isclose(P.trade(down, -1, 98, 5, .05)[1], 1 - 96 / 98)                            # short: earns when it falls
+
+
+def test_the_other_direction_enters_at_the_same_price():
+    if np is None:
+        return
+    m = minutes([100, 101, 100, 100.5, 100.8, 105, 102])
+    m[0, 5] = 104                                                                               # up through 101 with a jump to 104: a short sale gets 104 too, not 101
+    lost, later, known, stopped = P.trade(m, -1, 101, 5, .5, way=1)
+    assert known == 2 and np.isclose(later, 1 - 102 / 104)
+    m[0, 5] = 100.8                                                                             # without the jump: sold at 101, and the high of 105 can only come after it
+    assert P.trade(m, -1, 101, 5, .02, way=1)[2] == 1 and np.isclose(P.trade(m, -1, 101, 5, .5, way=1)[1], 1 - 102 / 101)
 
 
 def test_money_per_stock_and_setups():
