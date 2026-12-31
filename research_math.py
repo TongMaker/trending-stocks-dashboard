@@ -177,7 +177,7 @@ def gap_model(z, gi, months):
     at, h = z["quote_at"], z["quote"]
     use = at[:, 0] == gi
     at, h = at[use], np.minimum(h[use], 150.0)
-    minutes = np.array([a * 60 + b + 2 for a, b in MOMENTS])
+    minutes = np.array([a * 60. + b + 2 for a, b in MOMENTS])
     n = int(z["names"].shape[0])
     X = np.full((months, n, len(MOMENTS)), np.nan, np.float32)
     X[at[:, 1], at[:, 3], at[:, 2]] = h
@@ -195,7 +195,7 @@ def gap_model(z, gi, months):
     group = np.array([np.nanmedian(out[m]) if np.isfinite(out[m]).any() else np.nan for m in range(months)])
     fill = np.where(np.isfinite(own)[None], own[None], 1.5 * np.where(np.isfinite(group), group, np.nanmedian(group))[:, None])
     out = np.where(np.isfinite(out), out, fill)
-    when = np.append(570 + 5 * KS, 570 + 5 * EXIT)
+    when = 570 + 5 * np.concatenate([KS, [EXIT]])
     return out, np.exp(np.interp(when, minutes, np.log(tod)))
 
 
@@ -987,26 +987,36 @@ def yearly(M, x):
     return " ".join(f"{k}: {np.prod(1 + x[y == k]) - 1:+.1%}" for k in np.unique(y))
 
 
+def noise_area(G, j, last=14, width=1.0, vwap=True, times=range(1, K)):
+    """The published noise-area rule on fund j -> positions [day, time], and the factor that sizes a day to 2% risk (at most 4 x): long while the price is above
+    both the usual distance from the open (of the last `last` days, at that time of day) and the day's average price, short below both; looked at every half hour from 10:00."""
+    M, flat = G.M, np.flatnonzero(G.i == j)
+    d, rows = G.d[flat], G.rows[flat]
+    S, on, x = M.S[rows], M.on[rows], M.S[rows][:, KS]
+    band = width * mean(np.abs(G.past(M.S[:, KS], last)[flat]), least=min(10, last))
+    top, bottom = np.maximum(0, -on)[:, None] + band, np.minimum(0, -on)[:, None] - band
+    if vwap:
+        tp, V = (M.H[rows] + M.L[rows] + M.C[rows]) / 3, M.V[rows]
+        w = np.log(np.cumsum(tp * V, 1) / np.maximum(np.cumsum(V, 1), 1) / M.open[rows][:, None])[:, KS - 1]
+        top, bottom = np.maximum(top, w), np.minimum(bottom, w)
+    p, now = np.zeros((G.D, K), np.float32), np.zeros(len(d))
+    for q in range(K):
+        if q in times:
+            now = (x[:, q] > top[:, q]) * 1. - (x[:, q] < bottom[:, q])
+        p[d, q] = now
+    risk = np.full(G.D, np.nan, np.float32)
+    risk[d] = np.sqrt(mean((G.past(M.on)[flat] + G.past(M.daymove)[flat])[:, :14] ** 2, least=10))
+    return p, np.nan_to_num(np.minimum(4, .02 / risk)), (S, on, d)
+
+
 def published(G, col):
     """The best-known rules for index funds exactly as published, 100% of the money and (noise area) sized to 2% daily risk with up to 4 x."""
     M = G.M
     after = lambda d: np.array([x >= d for x in M.date])
     for f in ("SPY", "QQQ", "IWM"):
         j = col[f]
-        flat = np.flatnonzero(G.i == j)
-        d, rows = G.d[flat], G.rows[flat]
-        S, on = M.S[rows], M.on[rows]
-        band = mean(np.abs(G.past(M.S[:, KS], 14)[flat]), least=10)
-        top, bottom = np.maximum(0, -on)[:, None] + band, np.minimum(0, -on)[:, None] - band
-        tp, V = (M.H[rows] + M.L[rows] + M.C[rows]) / 3, M.V[rows]
-        vwap = np.log(np.cumsum(tp * V, 1) / np.maximum(np.cumsum(V, 1), 1) / M.open[rows][:, None])[:, KS - 1]
-        x, p = S[:, KS], np.zeros((G.D, K), np.float32)
-        p[d] = (x > np.maximum(top, vwap)) * 1. - (x < np.minimum(bottom, vwap))       # beyond both the band and the day's average price, else out; every half hour
-        p[:, 0] = 0                                                                   # from 10:00
+        p, lev, (S, on, d) = noise_area(G, j)
         g, c = fund_result(G, j, p)
-        cc = np.full(G.D, np.nan, np.float32)
-        cc[d] = np.sqrt(mean((G.past(M.on)[flat] + G.past(M.daymove)[flat])[:, :14] ** 2, least=10))
-        lev = np.nan_to_num(np.minimum(4, .02 / cc))
         first30, rod = np.zeros((G.D, K), np.float32), np.zeros((G.D, K), np.float32)
         first30[d, K - 1], rod[d, K - 1] = np.sign(on + S[:, 6]), np.sign(on + S[:, 72])
         for label, (g_, c_), day in (("noise area (Zarattini 2024), 1 x", (g, c), date(2024, 5, 1)), ("noise area, 2% risk, up to 4 x", (g * lev, c * lev), date(2024, 5, 1)),

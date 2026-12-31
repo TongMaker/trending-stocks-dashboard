@@ -34,11 +34,11 @@ def utc(d, minute, second=0):
     return (datetime(d.year, d.month, d.day, minute // 60, minute % 60, tzinfo=ET).astimezone(timezone.utc) + timedelta(seconds=second)).strftime(Z)
 
 
-def sessions(until):
+def sessions(until, start=START):
     """[(day, number of 5-minute bars of its regular session)] from Alpaca's calendar."""
-    cal = A.trade("GET", "/v2/calendar", start=START, end=until)
+    cal = A.trade("GET", "/v2/calendar", start=start, end=until)
     m = lambda s: int(s[:2]) * 60 + int(s[3:5])
-    return [(date.fromisoformat(c["date"]), (m(c["close"]) - m(c["open"])) // 5) for c in cal if START <= c["date"] <= until]
+    return [(date.fromisoformat(c["date"]), (m(c["close"]) - m(c["open"])) // 5) for c in cal if start <= c["date"] <= until]
 
 
 def monthly(P):
