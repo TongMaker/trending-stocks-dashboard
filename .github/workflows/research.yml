@@ -6,11 +6,11 @@ on:
         description: "swing | intraday | both | picks (top-picks lists and bots on picks)"
         default: swing
         type: choice
-        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_trending, daily_trending_inside, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, small_quality_fetch, small_quality, small_quality_live, trending_news, trending_news_fetch, trending_news_filter, trending_news_live]
+        options: [swing, intraday, both, picks, sip, blend, nm, bench, improve, earnings, options, options_strikes, smallswing, smallrefine, smallconc, stops_small, stops_intraday, crypto, crypto_refine, crypto_live, smallday_probe, smallday, daily_fetch, daily_legs, daily_small, daily_check, daily_quotes, daily_timing, daily_rolling, daily_compare, daily_live, daily_listed, daily_weights, daily_trending, daily_trending_inside, daily_allhist, crypto_allhist, daily_crypto_retrain, daily_window, crypto_window, daily_step, crypto_step, daily_crypto_guide, order_check, live_page, livecheck, intraday_memory, cheap_fetch, cheap_run, small_quality_fetch, small_quality, small_quality_live, trending_news, trending_news_fetch, trending_news_filter, trending_news_live, math_fetch, math_play_fetch, math_signals, math_funds, math_learn, math_play]
 jobs:
   research:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (inputs.mode == 'trending_news_fetch' || inputs.mode == 'cheap_fetch') && 240 || 90 }}
+    timeout-minutes: ${{ (inputs.mode == 'trending_news_fetch' || inputs.mode == 'cheap_fetch') && 240 || startsWith(inputs.mode, 'math_') && 330 || 90 }}
     env:
       ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
@@ -92,7 +92,7 @@ jobs:
         run: pip install numpy && python -u livecheck.py 2026-12-22
       - if: inputs.mode == 'order_check'
         run: pip install numpy && python -u tools/order_check.py
-      - if: startsWith(inputs.mode, 'daily_') || startsWith(inputs.mode, 'small_quality')           # full-market daily bars since 2018, downloaded once by daily_fetch
+      - if: startsWith(inputs.mode, 'daily_') || startsWith(inputs.mode, 'small_quality') || (startsWith(inputs.mode, 'math_') && endsWith(inputs.mode, '_fetch'))      # full-market daily bars since 2018, downloaded once by daily_fetch
         uses: actions/cache/restore@v4
         with: { path: us_daily.npz, key: us-daily-none, restore-keys: us-daily- }
       - if: inputs.mode == 'daily_crypto_retrain'          # dry run of retrain.yml: prints, commits nothing
@@ -119,6 +119,14 @@ jobs:
       - if: ${{ always() && hashFiles('sec_facts.json.gz') != '' }}
         uses: actions/cache/save@v4
         with: { path: sec_facts.json.gz, key: "sec-facts-${{ hashFiles('sec_facts.json.gz') }}" }
+      - if: startsWith(inputs.mode, 'math_')              # 5-minute bars since 2018 with measured price gaps: downloaded once by math_fetch (~70 min)
+        uses: actions/cache/restore@v4
+        with: { path: us_5min.npz, key: us-5min-none, restore-keys: us-5min- }
+      - if: inputs.mode == 'math_fetch'
+        run: pip install numpy && python -u intraday_data.py
+      - if: ${{ always() && inputs.mode == 'math_fetch' && hashFiles('us_5min.npz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: us_5min.npz, key: "us-5min-${{ hashFiles('us_5min.npz') }}" }
       # saved under the hash of its content: a run that downloaded nothing new leaves no second copy (GitHub deletes the oldest beyond 10 GB)
       - if: ${{ always() && hashFiles('us_daily.npz') != '' }}
         uses: actions/cache/save@v4
