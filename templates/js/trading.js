@@ -67,6 +67,7 @@ const what=r=>mname(r.method)+(r.side==="short"&&!r.legs?", short":""), many=r=>
 const who=r=>{const w=what(r),one=st.b!=="all";return one||r.bot==="options"?w:w===BNAME[r.bot]?w:`${BNAME[r.bot]}, ${w}`;};
 const reason=r=>{const t=String(r.reason||"").replace(/_/g," ").replace(/^eod$/,"end of day");return t?t[0].toUpperCase()+t.slice(1):"—";};
 function botCards(){
+  const gain=v=>v==null?"—":Math.abs(v)<.005?"$0":susd(v,Math.abs(v)<999.5?2:0);              // small cards: from $1,000 on without cents
   const A=acct(),h1=((A.history||{})["1D"]||{}).e||[],n=sum(BOTS,k=>(rep(k).positions||[]).length);
   const card=(k,dot,note,v,tot,line,base)=>el("button",{class:"bot","aria-pressed":String(st.b===k),"data-f":"bot"+k,onclick:()=>{st.b=k;update();}},el("span",{class:"n"},k!=="all"&&key(`var(${BCOL[k]})`),el("b",{text:BNAME[k]}),el("span",{class:"dot "+dot,title:note})),
     el("span",{class:"v num "+tone(v),text:gain(v)}),spark(line,base),el("small",{class:"num",text:tot}));
@@ -156,18 +157,42 @@ function watchBlock(k){
   return block({title:"What it is watching",sub:`the top ${L.length} of the ranking, ${ago_}`},table([{h:"#",f:r=>el("span",{class:"mut",text:r.rank})},{h:"Company",l:1,f:r=>two(el("span",{class:"sym",text:r.sym}),r.name||"",1)},{h:"Score",f:r=>r.score==null?"—":el("b",{text:r.score.toFixed(0)})},{h:"Price",f:r=>money(r.price??r.q.price)},{h:"Today",f:r=>r.q.chg!=null?pct(r.q.chg):"—",c:r=>r.q.chg!=null?cls(r.q.chg):""},{h:"6 months",f:r=>pc1(r.mom6),c:r=>r.mom6!=null?cls(r.mom6):""},{h:"What it does",l:1,f:note}],L,
     {card:r=>[`${r.rank}. ${r.sym}`,r.q.chg!=null?pct(r.q.chg):"",r.q.chg!=null?cls(r.q.chg):"",note(r),money(r.price??r.q.price)]}));
 }
-/* a second ranking that is only followed (tracked.py, livecheck.py): the same engine, start and costs, no orders */
+/* something that is only followed, without orders: its numbers, and its line next to a yardstick */
+const followed=(o,cells,lines,label,none)=>block({w:7,...o,note:`${o.note} No orders are sent.`},el("div",{class:"tiles",style:`--n:${cells.length}`},...cells.map(tile)),
+  ...(lines?[chart(h=>lineChart(h,{lines,height:210,base:0,yFmt:v=>v?pct(v,Math.abs(v)<10&&v%1?1:0):"0%",label})),el("div",{class:"legend"},...lines.map(l=>el("span",{},key(l.color,1),l.name)))]:[empty(none)]));
+const dayLab=(p,l)=>(l?utc.long:utc.day)(p.x), afterDays=n=>`after ${n} day${n===1?"":"s"}`;
+/* a second ranking (tracked.py, livecheck.py): the same engine, start and costs */
 function trackBlocks(){
   const C=DATA.compare||{},X=((C.bots||{}).small||{}).tracked;if(!X)return [];
-  const n=X.days,end=a=>a[a.length-1]*100,a=end(X.line),b=end(X.now),lab=(p,l)=>(l?utc.long:utc.day)(p.x),name=s=>{const r=((DATA.small_caps||{}).rows||[]).find(r=>r.sym===s);return r?r.name||"":"";};
-  const lines=n?[mkLine("No weak companies",dayPts(X.d,i=>X.line[i]*100),css("--s3"),{on:1,xl:lab}),mkLine("Live ranking",dayPts(X.d,i=>X.now[i]*100),css("--mut"),{dash:1,xl:lab})]:null;
+  const n=X.days,end=a=>a[a.length-1]*100,a=end(X.line),b=end(X.now),name=s=>{const r=((DATA.small_caps||{}).rows||[]).find(r=>r.sym===s);return r?r.name||"":"";};
+  const lines=n?[mkLine("No weak companies",dayPts(X.d,i=>X.line[i]*100),css("--s3"),{on:1,xl:dayLab}),mkLine("Live ranking",dayPts(X.d,i=>X.now[i]*100),css("--mut"),{dash:1,xl:dayLab})]:null;
   const verdict=n<20?"After so few days the difference is mostly chance.":Math.abs(a-b)>200*(X.gap_error||0)?"The difference is larger than chance explains.":"The difference is no larger than chance explains.",syms=L=>L.length?L.join(", "):"none";
-  return [block({w:7,title:"Tracked, not traded: no weak companies",sub:`since ${dayFull(C.start)}`,note:`Both lines use the prices and costs of the backtest and started with the bot's holdings, so only the ranking differs. ${n?verdict+" ":""}It is judged after ${dayFull(X.until)}. No orders are sent.`},
-      el("div",{class:"tiles",style:"--n:3"},...[["No weak companies",n?pct(a):"—",n?cls(a):"",n?`after ${n} day${n===1?"":"s"}`:"starts next day"],["Live ranking",n?pct(b):"—",n?cls(b):"","same calculation"],["Difference",n?pct(a-b):"—",n?cls(a-b):"","of the money it may use"]].map(tile)),
-      ...(lines?[chart(h=>lineChart(h,{lines,height:210,base:0,yFmt:v=>v?pct(v,Math.abs(v)<10&&v%1?1:0):"0%",label:"Gain without weak companies and with the live ranking"})),el("div",{class:"legend"},...lines.map(l=>el("span",{},key(l.color,1),l.name)))]:[empty("The first result comes in the evening after the next trading day.")])),
+  return [followed({title:"Tracked, not traded: no weak companies",sub:`since ${dayFull(C.start)}`,note:`Both lines use the prices and costs of the backtest and started with the bot's holdings, so only the ranking differs. ${n?verdict+" ":""}It is judged after ${dayFull(X.until)}.`},
+      [["No weak companies",n?pct(a):"—",n?cls(a):"",n?afterDays(n):"starts next day"],["Live ranking",n?pct(b):"—",n?cls(b):"","same calculation"],["Difference",n?pct(a-b):"—",n?cls(a-b):"","of the money it may use"]],
+      lines,"Gain without weak companies and with the live ranking","The first result comes in the evening after the next trading day."),
     block({w:5,title:"What it leaves out",sub:X.rated?`from the top 30 of ${dayFull(X.rated)}`:"",note:`Quality runs from 0 to 100 and compares what companies report to the SEC: profit, cash flow, sales growth, new shares sold and the reaction to the last report. The worst third of all candidates is left out.${n?` Now it would hold ${syms(X.only)} instead of ${syms(X.instead)}.`:""}`},
       table([{h:"#",f:r=>el("span",{class:"mut",text:r[1]})},{h:"Company",l:1,f:r=>two(el("span",{class:"sym",text:r[0]}),name(r[0]),1)},{h:"Quality",f:r=>r[2]==null?"—":r[2].toFixed(0)},{h:"Live bot",f:r=>r[3]?"Holds it":"—"}],X.out||[],
         {none:X.rated?"No company of the top 30 is in the worst third.":"The first rating comes this evening, after the market closes.",card:r=>[`${r[1]}. ${r[0]}`,`Quality ${r[2]==null?"—":r[2].toFixed(0)}`,"",name(r[0]),r[3]?"the live bot holds it":""]}))];
+}
+/* a rule for the Nasdaq fund (tracked_qqq.py): its result since the start, its trades, and what it saw in the last session */
+const hour=s=>{const [h,m]=s.split(":");return `${h%12||12}:${m} ${h<12?"AM":"PM"}`;}, tint=v=>`color-mix(in srgb,var(${v}) 34%,var(--panel))`;
+function ruleBlocks(){
+  const X=DATA.qqq_rule;if(!X)return [];
+  const n=X.days,D=X.last,C=X.cost,end=a=>a[a.length-1]*100,a=end(X.line),b=end(X.hold),col=s=>s>0?"--up":"--down",word=s=>s>0?"Long":"Short",cost=v=>(v/100).toFixed(3)+"%",T=X.recent.slice(0,phone()?6:12);
+  const lines=n?[mkLine("QQQ rule",dayPts(X.d,i=>X.line[i]*100),css("--s1"),{on:1,xl:dayLab}),mkLine("Holding QQQ",dayPts(X.d,i=>X.hold[i]*100),css("--mut"),{dash:1,xl:dayLab})]:null;
+  const verdict=X.worst<=X.drop?`It fell more than ${-X.drop*100}% below its highest point and is out.`:`${!n?"":n<20?"After so few days the result is mostly chance. ":Math.abs(X.t)<1.65?"So far the result is no larger than chance explains. ":`So far the ${X.t>0?"gain":"loss"} is larger than chance usually explains. `}It is judged after ${dayFull(X.until)}, or dropped when it stands ${-X.drop*100}% below its highest point.`;
+  const at=t=>(D.held.find(([f,to])=>f<=t&&t<to)||[])[2],line=(name,k,color,o)=>mkLine(name,D.t.map((t,i)=>({k:t,y:D[k][i],side:at(t)})),color,{xl:(p,l)=>l?hour(p.k):hour(p.k).replace(":00",""),...o});
+  const L=[line("QQQ","price",css("--s1"),{on:1,tag:1}),line("Average price of the day","average",css("--s4")),line("Usual range, top","top",css("--mut"),{dash:1}),line("Usual range, bottom","low",css("--mut"),{dash:1})];
+  return [followed({title:"Tracked, not traded: the QQQ rule",sub:`since ${dayFull(X.start)}`,note:`QQQ is the Nasdaq fund. During the day the rule buys it or bets against it, always with all of its money, and keeps nothing overnight. ${verdict}`},
+      [["QQQ rule",n?pct(a):"—",n?cls(a):"",n?`${n} day${n===1?"":"s"}, after costs`:`starts ${dayTxt(X.first)}`],["Holding QQQ",n?pct(b):"—",n?cls(b):"","same days"],["Trades",X.trades,"",X.trades?`${Math.round(X.won/X.trades*100)}% won`:"none yet"],["Worst fall",n?pct(X.worst*100,1):"—",X.worst<0?"down":"","from its highest point"]],
+      lines,"Gain of the QQQ rule and of holding QQQ",`The first day that counts is ${dayFull(X.first)}. Its result comes that evening.`),
+    block({w:5,title:"Its last trades",sub:T.length?`${T.length} of ${X.trades}`:"",note:`Every order is charged ${cost(C.assumed)}, as in the test.${C.n?` At the real prices five seconds after each decision, the ${C.n} orders so far would have cost ${cost(C.measured)} on average.`:""}`},
+      table([{h:"Day",l:1,f:r=>dayTxt(r.day)},{h:"Trade",l:1,f:r=>two(word(r.side),`${hour(r.from)} to ${hour(r.to)}`,1)},{h:"In and out",f:r=>two(money(r.entry),money(r.exit))},{h:"Gain",f:r=>pct(r.gain*100),c:r=>cls(r.gain)}],T,
+        {none:"No trade yet.",wide:380,card:r=>[`${word(r.side)}, ${dayTxt(r.day)}`,pct(r.gain*100),cls(r.gain),`${hour(r.from)} to ${hour(r.to)}`,`${money(r.entry)} to ${money(r.exit)}`]})),
+    block({title:"What the QQQ rule saw",sub:`${dayFull(D.day)}${D.day<=X.start?", before the start":""}`,note:`Gray: how far QQQ usually is from its opening price at that time of day. The rule looks every half hour from 10:00 AM to 3:30 PM. Above the gray area and the day's average price it is long, which earns when QQQ rises. Below both it is short, which earns when QQQ falls. Otherwise it waits. Everything is closed at 3:55 PM.${D.held.length?"":" On this day it did nothing."}`},
+      chart(h=>lineChart(h,{lines:L,between:[L[2],L[3]],zones:D.held.map(([from,to,s])=>({from,to,label:word(s),color:css(col(s))})),xAt:["10:00",...(phone()?[]:["11:00"]),"12:00",...(phone()?[]:["13:00"]),"14:00",...(phone()?[]:["15:00"]),"16:00"],height:phone()?230:290,yFmt:v=>"$"+(v%1?v.toFixed(1):v),tagFmt:money,label:"Price of QQQ, its usual range and the rule's trades in its last session",
+        rows:(p,l)=>[...(l===L[0]?[["Rule",p.side?word(p.side):"waits"]]:[]),[l.name,money(p.y),"",l.color]]})),
+      el("div",{class:"legend"},...L.slice(0,2).map(l=>el("span",{},key(l.color,1),l.name)),el("span",{},key(tint("--mut")),"Usual range"),...[1,-1].filter(s=>D.held.some(x=>x[2]===s)).map(s=>el("span",{},key(tint(col(s))),`The rule is ${word(s).toLowerCase()}`))))];
 }
 function coinBlock(X){
   const all=X.ranking||[],W=Object.entries(X.weights||{}).sort((a,b)=>b[1]-a[1]),rows=all.filter((r,i)=>i<12||/holding|buying|new high/.test(r.note)&&!/waiting/.test(r.note)),coin=r=>r.sym.split("/")[0],lab=k=>(X.labels||{})[k]||k;
@@ -190,5 +215,5 @@ function tradeView(){
   return [botCards(),...ks.filter(x=>rep(x).error).map(x=>el("div",{class:"b err"},el("b",{class:"down",text:`${BNAME[x]}: the last check failed. `}),rep(x).error)),numbers(k),
     ...(all?[gainBlock(k),nextBlock(ks),daylines(),moneyBlock(),g.length?block({w:3,title:"Market filters"},...g):null,...positionBlocks(pos)]:                    // one bot: its charts on the left, its plan and rules on the right
       [el("div",{class:"col c8"},gainBlock(k),...(x=>x.length?[el("div",{class:"grid grow"},...x)]:[])(positionBlocks(pos))),el("div",{class:"col c4"},nextBlock(ks),R.length?block({title:"How it trades"},defs(R)):null)]),
-    ...(k==="options"?optionBlocks():[]),openBlock(pos),all?null:watchBlock(k),...(k==="small"?trackBlocks():[]),...closedBlocks(tr,sum(ks,x=>stat(x).trades)),ordersBlock(ks),logBlock(ks)];
+    ...(k==="options"?optionBlocks():[]),openBlock(pos),all?null:watchBlock(k),...(k==="small"?trackBlocks():k==="trending_5min"?ruleBlocks():[]),...closedBlocks(tr,sum(ks,x=>stat(x).trades)),ordersBlock(ks),logBlock(ks)];
 }

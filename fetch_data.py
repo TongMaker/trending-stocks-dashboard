@@ -167,7 +167,8 @@ def collect():
          "fundamentals": fundamentals_of(list(syms)), "fundamentals_enabled": bool(os.environ.get("FINNHUB_API_KEY")),
          "tests": {**read_run("backtest"), **{k: t for k in ("small", "crypto") if (t := read_json(name(f"bt_{k}.json")))}},      # daily (backtest.py) and monthly (retrain.py) results
          "training": {k: trained[k] for k in ("month", "small", "crypto") if trained.get(k)},                                    # when the rankings were last trained, on what, and how the check went
-         "compare": read_json(name("live", "compare.json"))}                                                                    # live against the test (livecheck.py, daily)
+         "compare": read_json(name("live", "compare.json")),                                                                    # live against the test (livecheck.py, daily)
+         "qqq_rule": read_json(name("live", "qqq.json"))}                                                                       # a rule that is only followed (tracked_qqq.py, daily)
     f = p["fundamentals"]
     print(f"fundamentals: key {'set' if p['fundamentals_enabled'] else 'MISSING'} | {len(f)} symbols | with P/E {sum(1 for v in f.values() if v.get('pe') is not None)} | "
           f"ETFs {sum(1 for v in f.values() if v.get('etf'))}")

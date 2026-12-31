@@ -34,7 +34,7 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
   positions, trades (latest 60, newest first), stats, by_method, pending, actions` + the bot's own details. Rows come from `common.position` / `common.trip`.
   A failed round keeps the last good report with `status: error`. Also there: `account`, `picks`, `backtest`, `small_caps`, caches.
 - **page data** (`fetch_data.collect`, `DATA` in the scripts, data.json on the Space): `code, updated, feed, source · account · bots{name} · curves{name} ·
-  market{trend, small}{stocks, lists, picks} · small_caps · fundamentals · tests{trending_5min, daily, options, picks, small, crypto} · training · compare`.
+  market{trend, small}{stocks, lists, picks} · small_caps · fundamentals · tests{trending_5min, daily, options, picks, small, crypto} · training · compare · qqq_rule`.
 - **`data/`** — the permanent record, committed by the evening journal and the monthly training (columns: `data/live/README.md`): `trained.json` (weights), `bt_*.json`
   (test histories), `listed.json` (companies first listed long before their first price at Alpaca: never "new", live or in tests), `live/` (orders, fills, trades, decisions).
 
@@ -57,6 +57,7 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
 | journal.py | **permanent record of the live bots** (`journal.yml`, evenings, commits `data/live/<month>/`): orders, fills with bid/ask and cost, cash, closed trades with their best and worst moment, holdings, day results, rankings used (columns: `data/live/README.md`). Catches up missed days; never writes the account number | `load(name)`, `decisions()`, `private`, `quote` |
 | livecheck.py | **live against the test**: runs the backtest engines on the live days with the recorded rankings → `data/live/compare.json` → panel on the Strategies tab. Practice run: `research.yml` mode `livecheck` | `START`, `small_test`, `daily_test`, `crypto_test`, `live_line` |
 | tracked.py | **a ranking that is only followed, no orders**: rates every recorded small-company list by company quality (SEC filings known the evening before; `journal.yml`, needs the secret `SEC_USER_AGENT`) → `data/live/<month>/quality.jsonl`; `livecheck.follow` runs the engine with and without the worst third → blocks on the Trading tab. Judged after `UNTIL` by the rule in its docstring. `research.yml` mode `small_quality_live` checks it against the study | `ratings`, `collect`, `rated`, `UNTIL` |
+| tracked_qqq.py | **a rule that is only followed, no orders** (block trending): the noise area on QQQ through the study's own functions, one line per finished session (`journal.yml`) → `data/live/<month>/qqq.jsonl` + `qqq.json` → blocks on Trading → Trending stocks. Counted from Jan 4 2027, judged after `UNTIL` by the rule in its docstring. `research.yml` mode `math_noise_live` checks it against the study | `calculate`, `record`, `page`, `START`, `UNTIL`, `DROP` |
 | research_window.py / research_memory.py | how much history to learn from: rankings (`daily_window`, `crypto_window`) / 5-minute trading (`intraday_memory`) | `MEMORY` |
 | research_step.py | research: training window moved every day / week / month, for every window length (modes `daily_step`, `crypto_step`; 5-minute methods: `intraday_memory`) | `verdict` |
 | news.py / research_news.py | **news as a factor of the trending block** (Finnhub, one year back): collect → clean (`kind`) → tone → weight (`weigh`) → fade (`News`) → relative to the other stocks (`relative`). **Live since Dec 26, only while `INTRADAY_LIVE=on`:** live.py runs `news.py` in the background → `run/news.json`; trader.py opens no trade against the news (`against`) and none when it is older than 30 min / the study: events, learned model, top-10 list, signals, the rule in the engine, live = study (modes `trending_news_fetch`, ~50 min, then `trending_news`, `_filter`, `_live`) | `H`, `LIMIT`, `STALE`, `NAMES`, `ECHO`, `OPINION` |
@@ -92,7 +93,7 @@ Names, everywhere the same (`common.BOTS`): `trending_5min` · `small_5min` · `
 
 ## Rules
 - **One block at a time** (the user's rule, Dec 26 2026): blocks = trending · small companies · daily SPY · options · crypto · dashboard. When the user names a block, read and change only
-  that block. Trending = `picks.py`, `trader.py` + `strategy.py` (shared with the small 5-minute bot: keep that bot's behaviour unchanged), `news.py`, `research_news.py`, `metalabel.py`, its part of the page and its tests.
+  that block. Trending = `picks.py`, `trader.py` + `strategy.py` (shared with the small 5-minute bot: keep that bot's behaviour unchanged), `news.py`, `research_news.py`, `metalabel.py`, `tracked_qqq.py`, the intraday studies, its part of the page and its tests.
 - Paper trading only. Never put keys in code, commits, logs or chat; they live in repo secrets.
 - This sandbox cannot reach Alpaca: test with `tests/` mocks; run research/backtests via Actions.
 - After every meaningful change update `.claude/PROGRESS.md` (`.claude/skills/progress-log`).

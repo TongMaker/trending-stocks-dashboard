@@ -13,6 +13,8 @@ Saved every evening by `journal.py`, one folder per month. Times are UTC, amount
 | `cash.csv` | fees, dividends and interest | |
 | `decisions.jsonl` | every day's rankings with the values and weights behind them | what the bots knew when they decided |
 | `quality.jsonl` | every day's small-company list, rated by what the companies had reported to the SEC by the evening before | `out`: the worst third, left out by the ranking that is only followed (`tracked.py`) |
+| `qqq.jsonl` | every session of the QQQ rule that is only followed, from Jan 4 2027 (`tracked_qqq.py`), written once | `gain`, `cost`, `hold` (holding QQQ, close to close): shares of the money · `orders`: New York time, −2 to 2 (sold / bought), price of the calculation, bps it would have cost at the real quotes 5 seconds later |
+| `qqq.json` | the same rule as the dashboard shows it (Trading → Trending stocks): totals, last trades, drawing of the last session | made again every evening |
 | `compare.json` | live results next to the backtest on the same days | made by `livecheck.py`, shown on the dashboard under Strategies and, for the followed ranking (`tracked`), under Trading |
 
 `BTC/USD` orders tagged `ct-` (bot `other`) were a test of the order path, not a trading decision.

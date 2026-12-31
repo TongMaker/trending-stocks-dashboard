@@ -20,12 +20,12 @@ function niceTicks(min,max,count=5){
 const mkLine=(name,pts,color,o={})=>({name,pts,color,byKey:new Map(pts.map(p=>[p.k,p])),xl:(p,long)=>(long?utc.long:utc.mon)(p.x),...o});
 const dayPts=(d,y)=>d.map((k,i)=>({k,x:noon(k),y:y(i)}));
 
-/* line chart with crosshair. One line with a base: green above it, red below. candles, volume, marker {k,label} are optional */
+/* line chart with crosshair. One line with a base: green above it, red below. Optional: candles, volume, marker {k,label}, between [line, line] (the area between them), zones [{from,to,label,color}] (stretches of time), xAt [keys that get a label] */
 function lineChart(host,o){
   drawLines(host,o);
   later(()=>{const free=host.clientHeight-16-(o.height||300);if(free>20){host.replaceChildren();drawLines(host,{...o,height:(o.height||300)+free});}});       // a taller block next to it leaves room: use it
 }
-function drawLines(host,{lines,candles,height=300,yFmt=axPct,tagFmt,rows,base,volume,label,marker,onHover,live}){
+function drawLines(host,{lines,candles,height=300,yFmt=axPct,tagFmt,rows,base,volume,label,marker,onHover,live,between,zones=[],xAt}){
   const [svg,W]=svgIn(host,height,label),H=height,one=lines.length===1,L0=lines[0],toned=one&&base!=null,volH=volume?44:0,gap=volume?12:0;
   const keys=[...new Set(lines.flatMap(L=>L.pts.map(p=>p.k)))].sort((a,b)=>a<b?-1:a>b?1:0),ys=lines.flatMap(L=>L.pts.flatMap(p=>candles?[p.h,p.l]:[p.y]));if(base!=null)ys.push(base);
   let lo=Math.min(...ys),hi=Math.max(...ys);const pad=(hi-lo)*.08||Math.abs(hi)*.02||1;lo-=pad;hi+=pad;
@@ -34,10 +34,12 @@ function drawLines(host,{lines,candles,height=300,yFmt=axPct,tagFmt,rows,base,vo
   const xi=new Map(keys.map((k,i)=>[k,i])),N=Math.max(1,keys.length-1),bw=volume?Math.max(1,pw/(N+1)*.7):0,X=i=>m.l+bw/2+i/N*(pw-bw),Y=v=>m.t+(1-(v-lo)/(hi-lo))*ph,PX=p=>X(xi.get(p.k));
   const add=(...x)=>svg.append(...x),text=(x,y,s,a={})=>sv("text",{x,y,...a},s);
   ticks.forEach(t=>{add(sv("line",{class:"gridl",x1:m.l,x2:m.l+pw,y1:Y(t),y2:Y(t)}));if(!end||Math.abs(Y(t)-Y(end.y))>16)add(text(m.l+pw+10,Y(t)+4,yFmt(t)));});
-  const nT=Math.min(W<460?4:6,keys.length),lab=k=>{for(const L of lines){const p=L.byKey.get(k);if(p)return L.xl(p,false);}return "";};let seen="";
-  for(let j=0;j<nT;j++){const i=Math.round(j*(keys.length-1)/Math.max(1,nT-1)),s=lab(keys[i]);if(s!==seen)add(text(X(i),H-6,s,{"text-anchor":j===0?"start":j===nT-1?"end":"middle"}));seen=s;}
+  const nT=Math.min(W<460?4:6,keys.length),marks=xAt?xAt.map(k=>xi.get(k)):[...Array(nT)].map((_,j)=>Math.round(j*(keys.length-1)/Math.max(1,nT-1))),lab=k=>{for(const L of lines){const p=L.byKey.get(k);if(p)return L.xl(p,false);}return "";};let seen="";
+  marks.forEach(i=>{const s=lab(keys[i]);if(s!==seen)add(text(X(i),H-6,s,{"text-anchor":i===0?"start":i===keys.length-1?"end":"middle"}));seen=s;});
   if(marker){const mi=keys.findIndex(k=>k>=marker.k);if(mi>0){const x=X(mi);
     add(sv("rect",{x,y:m.t,width:m.l+pw-x,height:ph,fill:css("--acc"),opacity:.06}),sv("line",{x1:x,x2:x,y1:m.t,y2:foot,stroke:css("--acc"),"stroke-dasharray":"3 3",opacity:.7}),text(x+7,m.t+13,marker.label,{class:"t b"}));}}
+  zones.forEach(z=>{const a=X(xi.get(z.from)),b=X(xi.get(z.to));add(sv("rect",{x:a,y:m.t,width:b-a,height:ph,fill:z.color,opacity:.14}));if(b-a>z.label.length*8+8)add(text(a+6,m.t+14,z.label,{class:"t b"}));});
+  if(between){const at=L=>L.pts.map(p=>PX(p).toFixed(1)+","+Y(p.y).toFixed(1));add(sv("path",{d:"M"+[...at(between[0]),...at(between[1]).reverse()].join("L")+"Z",fill:css("--mut"),opacity:.13}));}
   if(base!=null)add(sv("line",{class:"base",x1:m.l,x2:m.l+pw,y1:Y(base),y2:Y(base)}));
   if(candles)L0.pts.forEach(p=>{const x=PX(p),w=Math.max(1.5,Math.min(13,bw*.92)),c=css(p.y>=p.o?"--up":"--down"),t=Y(Math.max(p.o,p.y));
     add(sv("line",{x1:x,x2:x,y1:Y(p.h),y2:Y(p.l),stroke:c,"stroke-width":w>4?1.4:1}),sv("rect",{x:x-w/2,y:t,width:w,height:Math.max(1,Y(Math.min(p.o,p.y))-t),rx:w>6?1.5:0,fill:c}));});

@@ -32,7 +32,7 @@ from common import ET, now_utc, write_json
 from intraday_data import BARS, FILE as STUDY, sessions, slots, utc
 
 NAME, FILE, OUT = "QQQ", "qqq.jsonl", "qqq.json"
-START, UNTIL, DROP = date(2026, 12, 31), date(2029, 12, 31), 0.18            # START: counted from this close on
+START, FIRST, UNTIL, DROP = date(2026, 12, 31), date(2027, 1, 4), date(2029, 12, 31), 0.18      # counted from START's close on; FIRST = the session after it
 HALF_GAP = 0.2                                                              # bps; with R.SLIP["fund"] the .7 bps of the docstring
 BEFORE = timedelta(days=50)                                                 # sessions needed before a day: 20 for the usual moves
 AT = np.append(R.KS, R.EXIT)                                                # 5-minute bars at whose start the rule may trade; the last one is the exit
@@ -119,7 +119,7 @@ def page(rows, last):
     worth, T = np.cumprod([1.0, *(1 + net)]), [t for r in rows for t in trades(r)]
     paid = [(abs(o[1]), o[3]) for r in rows for o in r["orders"] if o[3] is not None]
     line = lambda w: [round(float(x) - 1, 6) for x in w]
-    out = {"as_of": now_utc().isoformat(timespec="seconds"), "start": START.isoformat(), "until": UNTIL.isoformat(), "drop": -DROP, "days": len(rows), "d": [START.isoformat(), *(r["day"] for r in rows)],
+    out = {"as_of": now_utc().isoformat(timespec="seconds"), "start": START.isoformat(), "first": FIRST.isoformat(), "until": UNTIL.isoformat(), "drop": -DROP, "days": len(rows), "d": [START.isoformat(), *(r["day"] for r in rows)],
            "line": line(worth), "hold": line(np.cumprod([1.0, *(1 + hold)])), "worst": round(float((worth / np.maximum.accumulate(worth)).min() - 1), 5), "trades": len(T), "won": sum(t["gain"] > 0 for t in T),
            "recent": T[-12:][::-1], "cost": {"assumed": HALF_GAP + R.SLIP["fund"], "n": len(paid)}, "last": last}
     if paid:

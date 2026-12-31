@@ -19,6 +19,8 @@ sys.path.insert(0, ROOT)
 import alpaca_api as A  # noqa: E402
 import backtest as BT  # noqa: E402
 import strategy as S  # noqa: E402
+import numpy as np  # noqa: E402
+import tracked_qqq as Q  # noqa: E402
 from render import render_html  # noqa: E402
 
 REUSE = "--reuse" in sys.argv
@@ -219,6 +221,13 @@ payload["compare"] = {"as_of": payload["updated"], "start": _days[0], "bots": { 
     "daily": {"capital": 70595.0, "days": 0, "live": 0.0, "test": 0.0, "free": 0.0, "normal": None, "cost": {"measured": .2, "assumed": 3, "n": 4, "enough": False}, "line": {"d": _days[:1], "live": [0.0], "test": [0.0]}},
     "crypto": {"capital": 2017.0, "days": 1, "live": 0.0, "test": .0021, "free": .0021, "normal": [-.0711, .0742], "cost": {"assumed": 38.2, "n": 0, "enough": False}, "line": {"d": _days[:2], "live": [0.0, 0.0], "test": [0.0, .0021]}},
     "trending_5min": {"cost": {"measured": 1.3, "assumed": 3, "n": 46, "enough": True}}}}
+Q.now_utc = lambda: NOW                                                                                # the QQQ rule that is only followed, on made-up prices
+_cal = [(d, 78) for d in sessions(date(2026, 10, 19), date(2027, 2, 3))]
+_bars = {}
+for r in intraday_rows("QQQ", 120, seed=5, start=_cal[0][0], vol=.0006):
+    _bars.setdefault(r["t"][:10], []).append({**r, **{k: r[k] * 7.2 for k in "ohlc"}})
+_x = Q.calculate(_cal, np.stack([Q.slots(d, _bars[d.isoformat()], n) for d, n in _cal])[:, None])
+payload["qqq_rule"] = Q.page([{**r, "orders": [[*o, round(_g.gauss(.4, .3), 2)] for o in r["orders"]]} for d, r in Q.record(_cal, *_x).items() if d > Q.START], Q.drawing(_cal, *_x[:2]))
 with open(out, "w", encoding="utf-8") as fh:
     fh.write(render_html(payload))
 print("wrote", out, f"({os.path.getsize(out)//1024} KB)")
