@@ -123,12 +123,20 @@ jobs:
       - if: ${{ always() && hashFiles('sec_facts.json.gz') != '' }}
         uses: actions/cache/save@v4
         with: { path: sec_facts.json.gz, key: "sec-facts-${{ hashFiles('sec_facts.json.gz') }}" }
-      - if: startsWith(inputs.mode, 'math_')              # 5-minute bars since 2018 with measured price gaps: downloaded once by math_fetch (~70 min)
+      - if: startsWith(inputs.mode, 'math_') && !startsWith(inputs.mode, 'math_play')              # 5-minute bars since 2018 with measured price gaps: downloaded once by math_fetch (~70 min)
         uses: actions/cache/restore@v4
         with: { path: us_5min.npz, key: us-5min-none, restore-keys: us-5min- }
       - if: inputs.mode == 'math_signals' || inputs.mode == 'math_learn' || inputs.mode == 'math_funds'
         run: pip install numpy scikit-learn && python -u research_math.py "$MODE" $GROUP
         env: { MODE: "${{ inputs.mode }}", GROUP: "${{ inputs.group }}" }
+      - if: inputs.mode == 'math_play'                    # opening minutes of the stocks in play of the whole market: downloaded once by math_play_fetch (~60 min)
+        uses: actions/cache/restore@v4
+        with: { path: us_play.npz, key: us-play-none, restore-keys: us-play- }
+      - if: startsWith(inputs.mode, 'math_play')
+        run: pip install numpy && python -u research_play.py ${{ inputs.mode == 'math_play_fetch' && '--fetch' || '' }}
+      - if: ${{ always() && inputs.mode == 'math_play_fetch' && hashFiles('us_play.npz') != '' }}
+        uses: actions/cache/save@v4
+        with: { path: us_play.npz, key: "us-play-${{ hashFiles('us_play.npz') }}" }
       - if: inputs.mode == 'math_fetch'
         run: pip install numpy && python -u intraday_data.py
       - if: ${{ always() && inputs.mode == 'math_fetch' && hashFiles('us_5min.npz') != '' }}
