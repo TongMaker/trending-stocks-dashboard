@@ -1000,13 +1000,9 @@ def published(G, col):
         top, bottom = np.maximum(0, -on)[:, None] + band, np.minimum(0, -on)[:, None] - band
         tp, V = (M.H[rows] + M.L[rows] + M.C[rows]) / 3, M.V[rows]
         vwap = np.log(np.cumsum(tp * V, 1) / np.maximum(np.cumsum(V, 1), 1) / M.open[rows][:, None])[:, KS - 1]
-        x, now, p = S[:, KS], np.zeros(len(flat), np.float32), np.zeros((G.D, K), np.float32)
-        for q in range(1, K):                                                        # 10:00 ... 15:30
-            up, down = x[:, q] > top[:, q], x[:, q] < bottom[:, q]
-            now = np.where((now > 0) & (x[:, q] < np.maximum(top[:, q], vwap[:, q])), 0, now)
-            now = np.where((now < 0) & (x[:, q] > np.minimum(bottom[:, q], vwap[:, q])), 0, now)
-            now = np.where(up, 1, np.where(down, -1, now)).astype(np.float32)
-            p[d, q] = now
+        x, p = S[:, KS], np.zeros((G.D, K), np.float32)
+        p[d] = (x > np.maximum(top, vwap)) * 1. - (x < np.minimum(bottom, vwap))       # beyond both the band and the day's average price, else out; every half hour
+        p[:, 0] = 0                                                                   # from 10:00
         g, c = fund_result(G, j, p)
         cc = np.full(G.D, np.nan, np.float32)
         cc[d] = np.sqrt(mean((G.past(M.on)[flat] + G.past(M.daymove)[flat])[:, :14] ** 2, least=10))
