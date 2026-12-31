@@ -22,26 +22,20 @@ import sys
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date
 
 import numpy as np
 
 import alpaca_api as A
 import research_math as R
-from intraday_data import BARS, ET, FILE, FUNDS, MOMENTS, sessions, slots, utc
+from intraday_data import BARS, FILE, FUNDS, MOMENTS, pace, sessions, slots, utc
 
 EARLY, MINE, LIVE = "noise.npz", "QQQ", ("QQQ", "SPY")
 
 
-def pace():
-    """Seconds between two requests: 140 a minute at night, 30 a minute while the market is open, because the live bots share the limit of 200."""
-    now = datetime.now(ET)
-    return 2.0 if now.weekday() < 5 and 565 <= now.hour * 60 + now.minute < 962 else .42
-
-
 def fetch(until):
     """5-minute bars of the 40 funds 2016-2017 (full market) and of QQQ and SPY since Aug 2020 (IEX only): {name: array}."""
-    get = lambda url: A.patient(url, pace())
+    get = lambda url: A.patient(url, pace(2.0))
     out = {}
     for label, names, feed, start, end in (("early", FUNDS, "sip", "2016-01-04", "2017-12-29"), ("iex", list(LIVE), "iex", "2020-08-03", until)):
         cal = sessions(end, start)
@@ -102,7 +96,7 @@ def quoted(G, j, p, sample=250):
         ref = float(M.px[M.row[M.names.index(name), d], (minute - 570) // 5])
         out = [side]
         for sec in (5, 60):
-            j_ = A.patient(A.DATA + "/v2/stocks/quotes" + A._q({"symbols": name, "start": utc(M.date[d], minute, sec), "end": utc(M.date[d], minute, sec + 2), "feed": "sip", "limit": 200}), pace())
+            j_ = A.patient(A.DATA + "/v2/stocks/quotes" + A._q({"symbols": name, "start": utc(M.date[d], minute, sec), "end": utc(M.date[d], minute, sec + 2), "feed": "sip", "limit": 200}), pace(2.0))
             v = [(x["bp"], x["ap"]) for x in (j_.get("quotes") or {}).get(name) or [] if x["ap"] >= x["bp"] > 0]
             b, a = np.median(v, axis=0) if v else (np.nan, np.nan)
             out += [np.sign(side) * ((a if side > 0 else b) / ref - 1) * 1e4, 1e4 * (a - b) / (a + b)]

@@ -27,7 +27,7 @@ from datetime import date, datetime, timedelta
 import numpy as np
 
 import alpaca_api as A
-from intraday_data import ET, Z, sessions, utc
+from intraday_data import ET, Z, pace, sessions, utc
 
 FILE, TOP, MIN = "us_play.npz", 25, 390
 PRICE, MONEY, MOVES, DAYS, LEAST, SAMPLE = 5.0, 25e6, .015, 14, 5, 500
@@ -66,7 +66,8 @@ def breakout(m, side, px):
 
 def fetch():
     import research_daily as RD
-    t0 = time.time()
+    t0, ask = time.time(), A.patient
+    A.patient = lambda url: ask(url, pace())                                                          # A.bars(long=True) uses it too
     d = RD.load()
     syms = [str(s) for s in d["syms"]]
     C = candidates(d)

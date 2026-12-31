@@ -1,5 +1,5 @@
 """research.yml mode math_fetch: 5-minute bars of the full market since 2018 for three groups, with the gap between bid and ask measured on real quotes.
-Downloaded once (~70 min, not during market hours), kept in the Actions cache, read by research_math.py.
+Downloaded once (almost 3 hours: Alpaca counts the minutes behind every 5-minute bar, not during market hours), kept in the Actions cache, read by research_math.py.
 
 The lists of a month are made at the last close of the month before, from data up to that day, companies that no longer exist included (us_daily.npz):
   trend  the 100 most traded US companies (price >= $5)
@@ -32,6 +32,12 @@ Z = "%Y-%m-%dT%H:%M:%SZ"
 def utc(d, minute, second=0):
     """ISO time (UTC) of a minute of the day in New York."""
     return (datetime(d.year, d.month, d.day, minute // 60, minute % 60, tzinfo=ET).astimezone(timezone.utc) + timedelta(seconds=second)).strftime(Z)
+
+
+def pace(busy=1.0):
+    """Seconds between two requests of a study: 140 a minute while the market is closed, fewer while it is open, because the live bots share the limit of 200."""
+    now = datetime.now(ET)
+    return busy if now.weekday() < 5 and 565 <= now.hour * 60 + now.minute < 962 else .42
 
 
 def sessions(until, start=START):
